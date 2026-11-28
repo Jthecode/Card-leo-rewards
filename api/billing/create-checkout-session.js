@@ -1,2225 +1,1474 @@
-// api/billing/create-checkout-session.js
-
-import crypto from "node:crypto";
-import Stripe from "stripe";
-
-import {
-  supabaseAdmin,
-} from "../../lib/supabase-admin.js";
-
-/* ==========================================================================
-   CARD LEO REWARDS
-   CREATE STRIPE CHECKOUT SESSION
-
-   ROUTE
-   -----
-   POST /api/billing/create-checkout-session
-
-   PRICING
-   -------
-   $25.00 one-time activation fee
-
-   $20.00 recurring monthly membership
-
-   BILLING
-   -------
-   Monthly membership bills on the 10th.
-
-   The member pays the activation fee during Checkout.
-
-   The recurring $20 membership begins on the next eligible 10th.
-
-   Stripe requires trial_end to be at least 48 hours in the future, so if
-   the upcoming 10th is too close, Card Leo automatically moves the first
-   recurring billing date to the following month's 10th.
-
-   IMPORTANT
-   ---------
-   This route does NOT activate membership.
-
-   Successful payment activation is handled by:
-
-     api/billing/webhook.js
-
-   The webhook remains responsible for:
-
-   - payment confirmation
-   - member activation
-   - Access Perks enrollment
-   - Growth Pool contribution
-   - downstream provisioning
-
-============================================================================ */
-
-/* ==========================================================================
-   STRIPE
-============================================================================ */
-
-const STRIPE_SECRET_KEY =
-  process.env.STRIPE_SECRET_KEY ||
-  "";
-
-const stripe =
-  STRIPE_SECRET_KEY
-    ? new Stripe(
-        STRIPE_SECRET_KEY,
-        {
-          apiVersion:
-            "2024-06-20",
-        }
-      )
-    : null;
-
-/* ==========================================================================
-   SITE
-============================================================================ */
-
-const CARDLEO_SITE_URL =
-  (
-    process.env
-      .CARDLEO_SITE_URL ||
-    "https://www.cardleorewards.com"
-  ).replace(
-    /\/+$/,
-    ""
-  );
-
-const DEFAULT_SUCCESS_URL =
-  process.env
-    .CARDLEO_SUCCESS_URL ||
-  `${CARDLEO_SITE_URL}/thank-you.html?payment=success&membership=activated`;
-
-const DEFAULT_CANCEL_URL =
-  process.env
-    .CARDLEO_CANCEL_URL ||
-  `${CARDLEO_SITE_URL}/signup.html?payment=cancelled`;
-
-/* ==========================================================================
-   STRIPE PRICES
-============================================================================ */
-
-const ACTIVATION_PRICE_ID =
-  process.env
-    .CARDLEO_ACTIVATION_PRICE_ID ||
-  "";
-
-const MONTHLY_PRICE_ID =
-  process.env
-    .CARDLEO_MONTHLY_PRICE_ID ||
-  "";
-
-/* ==========================================================================
-   CARD LEO BILLING RULES
-============================================================================ */
-
-const ACTIVATION_FEE_AMOUNT =
-  25;
-
-const MONTHLY_FEE_AMOUNT =
-  20;
-
-const BILLING_DAY =
-  10;
-
-/*
- * Stripe requires trial_end to be at least two days in the future.
+/**
+ * Card Leo Rewards — File 18: regular membership checkout.
+ * $25 enrollment now; $20/month begins on the next eligible 10th, 14:00 UTC.
+ * No activation, Access provisioning, commissions or pool credits happen here.
+ * File 19 must verify provider payments through File 7.
  *
- * Use 48 hours + 5 minutes to avoid hitting the exact boundary.
+ * Ownership: verified member session OR matching signup email/ID and password.
+ * Email alone is never authentication. Registration belongs to File 15.
+ * Durable attempt data extends the existing notes text; prior notes are kept.
+ * Never log raw bodies, password hashes, cookies or provider errors.
  */
+import crypto from "node:crypto";
+import { PROGRAM_RULES } from "../../lib/program-rules.js";
+import { isValidEmail } from "../../lib/validation.js";
+import { getSignupIntent } from "../signup.js";
+import { applyRateLimit } from "../../lib/rate-limit.js";
 
-const MINIMUM_TRIAL_SECONDS =
-  (
-    48 *
-    60 *
-    60
-  ) +
-  (
-    5 *
-    60
-  );
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SIGNUP_PREFIX = "cardleo_signup_v1:";
+const BILLING_PREFIX = "cardleo_regular_checkout_v1:";
+const text = v => typeof v === "string" ? v.trim() : "";
+const objectId = v => v && typeof v === "object" ? v.id : v;
+const ACTIVE_HOLDS = ["held", "checkout_created", "payment_pending", "paid"];
+const ENROLLMENT_CENTS = PROGRAM_RULES.regular.enrollmentCents;
+const MONTHLY_CENTS = PROGRAM_RULES.regular.monthlyCents;
 
-/* ==========================================================================
-   MEMBER STATUS
-============================================================================ */
-
-const ACTIVE_PAYMENT_STATUSES =
-  new Set([
-    "paid",
-    "active",
-    "current",
-    "succeeded",
-    "complete",
-    "completed",
-  ]);
-
-const ACTIVE_MEMBERSHIP_STATUSES =
-  new Set([
-    "active",
-    "activated",
-    "approved",
-    "paid",
-    "current",
-  ]);
-
-const ACTIVE_SUBSCRIPTION_STATUSES =
-  new Set([
-    "active",
-    "trialing",
-  ]);
-
-/* ==========================================================================
-   GENERAL HELPERS
-============================================================================ */
-
-function normalizeString(
-  value
-) {
-  return String(
-    value ?? ""
-  ).trim();
+class BillingCheckoutError extends Error {
+  constructor(status, code, message, details = null) {
+    super(message);
+    this.name = "BillingCheckoutError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
 }
 
-function normalizeLower(
-  value
-) {
-  return normalizeString(
-    value
-  ).toLowerCase();
+function problem(status, code, message, details) {
+  return new BillingCheckoutError(status, code, message, details);
 }
 
-function normalizeEmail(
-  value
-) {
-  return normalizeLower(
-    value
+function unavailable() {
+  return problem(
+    503,
+    "REGULAR_CHECKOUT_UNAVAILABLE",
+    "Checkout is temporarily unavailable. Retry the same request; do not start another payment."
   );
 }
 
-function isValidEmail(
-  value
-) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-    value
-  );
-}
-
-function isObject(
-  value
-) {
-  return (
-    Boolean(value) &&
-    typeof value ===
-      "object" &&
-    !Array.isArray(value)
-  );
-}
-
-function nowIso() {
-  return new Date()
-    .toISOString();
-}
-
-/* ==========================================================================
-   RESPONSE
-============================================================================ */
-
-function sendJson(
-  res,
-  statusCode,
-  payload
-) {
-  res.statusCode =
-    statusCode;
-
-  res.setHeader(
-    "Content-Type",
-    "application/json; charset=utf-8"
-  );
-
-  res.setHeader(
-    "Cache-Control",
-    "no-store, no-cache, must-revalidate, proxy-revalidate"
-  );
-
-  res.setHeader(
-    "Pragma",
-    "no-cache"
-  );
-
-  res.setHeader(
-    "Expires",
-    "0"
-  );
-
-  return res.end(
-    JSON.stringify(
-      payload
-    )
-  );
-}
-
-function success(
-  res,
-  payload
-) {
-  return sendJson(
-    res,
-    200,
-    {
-      success:
-        true,
-
-      ok:
-        true,
-
-      ...payload,
-    }
-  );
-}
-
-function badRequest(
-  res,
-  message,
-  extra = {}
-) {
-  return sendJson(
-    res,
-    400,
-    {
-      success:
-        false,
-
-      ok:
-        false,
-
-      message,
-
-      ...extra,
-    }
-  );
-}
-
-function conflict(
-  res,
-  message,
-  extra = {}
-) {
-  return sendJson(
-    res,
+function review() {
+  return problem(
     409,
-    {
-      success:
-        false,
-
-      ok:
-        false,
-
-      message,
-
-      ...extra,
-    }
+    "REGULAR_CHECKOUT_RECONCILIATION_REQUIRED",
+    "The previous checkout must be reconciled before another payment can be started."
   );
 }
 
-function serverError(
-  res,
-  message,
-  extra = {}
-) {
-  return sendJson(
-    res,
-    500,
-    {
-      success:
-        false,
-
-      ok:
-        false,
-
-      message,
-
-      ...extra,
-    }
+function signIn() {
+  return problem(
+    401,
+    "MEMBER_LOGIN_REQUIRED",
+    "Sign in or supply your signup email and matching password to continue checkout."
   );
 }
 
-/* ==========================================================================
-   REQUEST ORIGIN
-============================================================================ */
+function sha256(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
 
-function getOrigin(
-  req
-) {
-  const forwardedProto =
-    normalizeString(
-      req?.headers?.[
-        "x-forwarded-proto"
-      ]
-    )
-      .split(",")[0]
-      .trim();
+function sameSecret(a, b) {
+  const x = Buffer.from(a || "");
+  const y = Buffer.from(b || "");
 
-  const forwardedHost =
-    normalizeString(
-      req?.headers?.[
-        "x-forwarded-host"
-      ]
-    )
-      .split(",")[0]
-      .trim();
+  return (
+    x.length > 0 &&
+    x.length === y.length &&
+    crypto.timingSafeEqual(x, y)
+  );
+}
 
-  const host =
-    forwardedHost ||
-    normalizeString(
-      req?.headers?.host
-    ) ||
-    "www.cardleorewards.com";
+function parseBody(req) {
+  let body = req.body;
 
-  const protocol =
-    forwardedProto ||
-    (
-      process.env.NODE_ENV ===
-        "production"
-        ? "https"
-        : "http"
+  if (Buffer.isBuffer(body)) {
+    body = body.toString("utf8");
+  }
+
+  if (typeof body === "string") {
+    if (Buffer.byteLength(body) > 16384) {
+      throw problem(
+        413,
+        "CHECKOUT_BODY_TOO_LARGE",
+        "The checkout request is too large."
+      );
+    }
+
+    try {
+      body = JSON.parse(body);
+    } catch {
+      throw problem(
+        400,
+        "INVALID_CHECKOUT_BODY",
+        "Provide a valid JSON checkout object."
+      );
+    }
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw problem(
+      400,
+      "INVALID_CHECKOUT_BODY",
+      "Provide a valid checkout object."
     );
+  }
 
-  return `${protocol}://${host}`;
+  let encoded;
+
+  try {
+    encoded = JSON.stringify(body);
+  } catch {
+    throw problem(
+      400,
+      "INVALID_CHECKOUT_BODY",
+      "Provide a valid checkout object."
+    );
+  }
+
+  if (Buffer.byteLength(encoded) > 16384) {
+    throw problem(
+      413,
+      "CHECKOUT_BODY_TOO_LARGE",
+      "The checkout request is too large."
+    );
+  }
+
+  return body;
 }
 
-/* ==========================================================================
-   BODY
-============================================================================ */
+export function getNextBillingDayUnixTimestamp(nowMs = Date.now()) {
+  if (!Number.isFinite(nowMs)) {
+    throw unavailable();
+  }
 
-async function readJsonBody(
-  req
-) {
+  const date = new Date(nowMs);
+  let month = date.getUTCMonth();
+
+  // Allow more than Stripe's minimum 48-hour trial window.
+  const minimum = nowMs + (48 * 60 * 60 + 5 * 60) * 1000;
+
+  let candidate = Date.UTC(
+    date.getUTCFullYear(),
+    month,
+    PROGRAM_RULES.regular.monthlyBillingDay,
+    14
+  );
+
+  while (candidate <= minimum) {
+    month += 1;
+
+    candidate = Date.UTC(
+      date.getUTCFullYear(),
+      month,
+      PROGRAM_RULES.regular.monthlyBillingDay,
+      14
+    );
+  }
+
+  return Math.floor(candidate / 1000);
+}
+
+function siteOrigin(env, live) {
+  let url;
+
+  try {
+    url = new URL(
+      text(env.CARDLEO_SITE_URL) ||
+      text(env.APP_BASE_URL) ||
+      "https://www.cardleorewards.com"
+    );
+  } catch {
+    throw unavailable();
+  }
+
+  const local =
+    !live &&
+    url.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
   if (
-    isObject(
-      req?.body
+    (url.protocol !== "https:" && !local) ||
+    url.username ||
+    url.password
+  ) {
+    throw unavailable();
+  }
+
+  return url.origin;
+}
+
+function checkOrigin(req, origin) {
+  const o = req.headers?.origin;
+  const site = req.headers?.["sec-fetch-site"];
+
+  if (
+    Array.isArray(o) ||
+    Array.isArray(site) ||
+    (
+      o &&
+      ![
+        origin,
+        "https://cardleorewards.com",
+        "https://www.cardleorewards.com",
+      ].includes(o)
+    ) ||
+    (
+      !o &&
+      site &&
+      !["same-origin", "none"].includes(site)
     )
   ) {
-    return req.body;
+    throw problem(
+      403,
+      "ORIGIN_NOT_ALLOWED",
+      "This checkout request origin is not allowed."
+    );
+  }
+}
+
+function redirect(raw, fallback, origin, success = false) {
+  let url;
+
+  try {
+    const value = text(raw);
+
+    if (/[\\\r\n]/.test(value)) {
+      throw new Error();
+    }
+
+    url = new URL(value || fallback, origin);
+
+    if (
+      url.origin !== origin ||
+      url.username ||
+      url.password
+    ) {
+      throw new Error();
+    }
+  } catch {
+    url = new URL(fallback, origin);
+  }
+
+  if (success) {
+    url.searchParams.delete("membership");
+    url.searchParams.set("payment", "processing");
+    url.searchParams.set("session_id", "{CHECKOUT_SESSION_ID}");
+  }
+
+  return url
+    .toString()
+    .replace(/%7BCHECKOUT_SESSION_ID%7D/g, "{CHECKOUT_SESSION_ID}");
+}
+
+function notesDocument(row) {
+  if (
+    typeof row.notes === "string" &&
+    row.notes.startsWith(SIGNUP_PREFIX)
+  ) {
+    const intent = getSignupIntent(row);
+
+    if (!intent || intent.status !== "complete") {
+      throw problem(
+        409,
+        "SIGNUP_SETUP_INCOMPLETE",
+        "Complete signup and referral setup before starting checkout."
+      );
+    }
+
+    if (intent.requestedMembershipType === "founder") {
+      throw problem(
+        409,
+        "FOUNDER_CHECKOUT_REQUIRED",
+        "Use founder checkout for the one-time lifetime package.",
+        {
+          checkoutEndpoint: "/api/founders/create-checkout-session",
+        }
+      );
+    }
+
+    return {
+      prefix: SIGNUP_PREFIX,
+      document: JSON.parse(row.notes.slice(SIGNUP_PREFIX.length)),
+    };
   }
 
   if (
-    typeof req?.body ===
-      "string"
+    typeof row.notes === "string" &&
+    row.notes.startsWith(BILLING_PREFIX)
   ) {
     try {
-      const parsed =
-        JSON.parse(
-          req.body
-        );
-
-      return isObject(
-        parsed
-      )
-        ? parsed
-        : {};
-    } catch {
-      return {};
-    }
-  }
-
-  const chunks =
-    [];
-
-  for await (
-    const chunk
-    of req
-  ) {
-    chunks.push(
-      Buffer.isBuffer(
-        chunk
-      )
-        ? chunk
-        : Buffer.from(
-            chunk
-          )
-    );
-  }
-
-  const raw =
-    Buffer
-      .concat(
-        chunks
-      )
-      .toString(
-        "utf8"
+      const document = JSON.parse(
+        row.notes.slice(BILLING_PREFIX.length)
       );
-
-  if (!raw) {
-    return {};
-  }
-
-  try {
-    const parsed =
-      JSON.parse(
-        raw
-      );
-
-    return isObject(
-      parsed
-    )
-      ? parsed
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-/* ==========================================================================
-   SAFE REDIRECT URL
-
-   Prevent arbitrary external success/cancel redirects.
-
-   Allowed:
-   - relative Card Leo paths
-   - CARDLEO_SITE_URL
-   - current request origin
-
-============================================================================ */
-
-function safeUrl(
-  value,
-  fallback,
-  origin
-) {
-  const raw =
-    normalizeString(
-      value
-    );
-
-  if (!raw) {
-    return fallback;
-  }
-
-  if (
-    raw.startsWith("/") &&
-    !raw.startsWith("//")
-  ) {
-    return `${origin}${raw}`;
-  }
-
-  try {
-    const url =
-      new URL(
-        raw
-      );
-
-    const approvedOrigins =
-      new Set([
-        new URL(
-          CARDLEO_SITE_URL
-        ).origin,
-
-        new URL(
-          origin
-        ).origin,
-      ]);
-
-    if (
-      !approvedOrigins.has(
-        url.origin
-      )
-    ) {
-      return fallback;
-    }
-
-    if (
-      ![
-        "http:",
-        "https:",
-      ].includes(
-        url.protocol
-      )
-    ) {
-      return fallback;
-    }
-
-    return url.toString();
-  } catch {
-    return fallback;
-  }
-}
-
-/* ==========================================================================
-   MEMBER INPUT
-============================================================================ */
-
-function getFullName(
-  payload
-) {
-  const fullName =
-    normalizeString(
-      payload.fullName ||
-      payload.full_name
-    );
-
-  if (fullName) {
-    return fullName;
-  }
-
-  return [
-    payload.firstName ||
-      payload.first_name,
-
-    payload.lastName ||
-      payload.last_name,
-  ]
-    .map(
-      normalizeString
-    )
-    .filter(Boolean)
-    .join(" ");
-}
-
-function getSignupId(
-  payload
-) {
-  return normalizeString(
-    payload.signup_id ||
-    payload.signupId ||
-    payload.id ||
-    payload.member_id ||
-    payload.memberId
-  );
-}
-
-function getReferralName(
-  payload
-) {
-  return normalizeString(
-    payload.referralName ||
-    payload.referral_name ||
-    payload.sponsor_name ||
-    payload.sponsorName
-  );
-}
-
-function getFirstName(
-  payload
-) {
-  return normalizeString(
-    payload.firstName ||
-    payload.first_name
-  );
-}
-
-function getLastName(
-  payload
-) {
-  return normalizeString(
-    payload.lastName ||
-    payload.last_name
-  );
-}
-
-function getPhone(
-  payload
-) {
-  return normalizeString(
-    payload.phone
-  );
-}
-
-/* ==========================================================================
-   DATABASE COMPATIBILITY
-============================================================================ */
-
-function isMissingOptionalColumn(
-  error
-) {
-  const code =
-    String(
-      error?.code ||
-      ""
-    );
-
-  const message =
-    String(
-      error?.message ||
-      ""
-    ).toLowerCase();
-
-  const details =
-    String(
-      error?.details ||
-      ""
-    ).toLowerCase();
-
-  return (
-    code ===
-      "42703" ||
-
-    code ===
-      "PGRST204" ||
-
-    message.includes(
-      "does not exist"
-    ) ||
-
-    message.includes(
-      "could not find"
-    ) ||
-
-    message.includes(
-      "schema cache"
-    ) ||
-
-    details.includes(
-      "does not exist"
-    ) ||
-
-    details.includes(
-      "could not find"
-    ) ||
-
-    details.includes(
-      "schema cache"
-    )
-  );
-}
-
-/* ==========================================================================
-   NEXT BILLING DATE
-
-   Returns the next BILLING_DAY that is safely more than 48 hours away.
-
-   Example:
-
-   August 8:
-     August 10 can be used only if it remains more than 48 hours away.
-
-   August 9:
-     September 10 is used.
-
-   This avoids Stripe:
-
-     "trial_end date has to be at least 2 days in the future"
-
-============================================================================ */
-
-function getNextBillingDayUnixTimestamp(
-  dayOfMonth =
-    BILLING_DAY
-) {
-  const now =
-    new Date();
-
-  const minimumAllowedTime =
-    now.getTime() +
-    (
-      MINIMUM_TRIAL_SECONDS *
-      1000
-    );
-
-  let year =
-    now.getUTCFullYear();
-
-  let month =
-    now.getUTCMonth();
-
-  let billingDate =
-    new Date(
-      Date.UTC(
-        year,
-        month,
-        dayOfMonth,
-        14,
-        0,
-        0
-      )
-    );
-
-  /*
-   * This month's billing date already passed.
-   */
-
-  if (
-    billingDate.getTime() <=
-    now.getTime()
-  ) {
-    month +=
-      1;
-
-    billingDate =
-      new Date(
-        Date.UTC(
-          year,
-          month,
-          dayOfMonth,
-          14,
-          0,
-          0
-        )
-      );
-  }
-
-  /*
-   * Upcoming billing date exists but is too close to Stripe's
-   * minimum trial_end window.
-   */
-
-  if (
-    billingDate.getTime() <=
-    minimumAllowedTime
-  ) {
-    month +=
-      1;
-
-    billingDate =
-      new Date(
-        Date.UTC(
-          year,
-          month,
-          dayOfMonth,
-          14,
-          0,
-          0
-        )
-      );
-  }
-
-  return Math.floor(
-    billingDate.getTime() /
-    1000
-  );
-}
-
-function formatDateFromUnix(
-  unixTimestamp
-) {
-  const date =
-    new Date(
-      Number(
-        unixTimestamp
-      ) *
-      1000
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return "";
-  }
-
-  return date
-    .toISOString()
-    .slice(
-      0,
-      10
-    );
-}
-
-/* ==========================================================================
-   SIGNUP LOOKUP
-============================================================================ */
-
-async function findSignup({
-  signupId,
-  email,
-}) {
-  if (signupId) {
-    const {
-      data,
-      error,
-    } =
-      await supabaseAdmin
-        .from(
-          "signups"
-        )
-        .select("*")
-        .eq(
-          "id",
-          signupId
-        )
-        .maybeSingle();
-
-    if (error) {
-      throw error;
-    }
-
-    if (data?.id) {
-      return data;
-    }
-  }
-
-  if (email) {
-    const {
-      data,
-      error,
-    } =
-      await supabaseAdmin
-        .from(
-          "signups"
-        )
-        .select("*")
-        .ilike(
-          "email",
-          email
-        )
-        .maybeSingle();
-
-    if (error) {
-      throw error;
-    }
-
-    if (data?.id) {
-      return data;
-    }
-  }
-
-  return null;
-}
-
-/* ==========================================================================
-   CREATE SIGNUP
-============================================================================ */
-
-async function createSignupIfMissing(
-  payload
-) {
-  const email =
-    normalizeEmail(
-      payload.email
-    );
-
-  const firstName =
-    getFirstName(
-      payload
-    );
-
-  const lastName =
-    getLastName(
-      payload
-    );
-
-  const fullName =
-    getFullName(
-      payload
-    );
-
-  const phone =
-    getPhone(
-      payload
-    );
-
-  const referralName =
-    getReferralName(
-      payload
-    );
-
-  if (
-    !email ||
-    !isValidEmail(
-      email
-    )
-  ) {
-    return null;
-  }
-
-  const existing =
-    await findSignup({
-      signupId:
-        getSignupId(
-          payload
-        ),
-
-      email,
-    });
-
-  if (existing?.id) {
-    return existing;
-  }
-
-  const insertPayload = {
-    first_name:
-      firstName,
-
-    last_name:
-      lastName,
-
-    full_name:
-      fullName,
-
-    email,
-
-    phone,
-
-    referral_name:
-      referralName,
-
-    status:
-      "payment_pending",
-
-    payment_status:
-      "unpaid",
-
-    membership_status:
-      "payment_pending",
-
-    approval_status:
-      "pending",
-
-    activation_fee_amount:
-      ACTIVATION_FEE_AMOUNT,
-
-    monthly_fee_amount:
-      MONTHLY_FEE_AMOUNT,
-
-    billing_day:
-      BILLING_DAY,
-
-    portal_login_url:
-      "/login.html",
-
-    source:
-      "stripe-checkout",
-
-    signup_page:
-      "stripe-checkout",
-
-    agreed:
-      true,
-  };
-
-  let result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .insert(
-        insertPayload
-      )
-      .select("*")
-      .maybeSingle();
-
-  /*
-   * Compatibility for an older signups schema.
-   */
-
-  if (
-    result.error &&
-    isMissingOptionalColumn(
-      result.error
-    )
-  ) {
-    const fallbackPayload = {
-      first_name:
-        firstName,
-
-      last_name:
-        lastName,
-
-      email,
-
-      phone,
-
-      referral_name:
-        referralName,
-
-      status:
-        "payment_pending",
-
-      portal_login_url:
-        "/login.html",
-
-      source:
-        "stripe-checkout",
-
-      signup_page:
-        "stripe-checkout",
-
-      agreed:
-        true,
-    };
-
-    result =
-      await supabaseAdmin
-        .from(
-          "signups"
-        )
-        .insert(
-          fallbackPayload
-        )
-        .select("*")
-        .maybeSingle();
-  }
-
-  if (result.error) {
-    /*
-     * A simultaneous checkout request may have inserted the same email.
-     * Re-read before treating it as fatal.
-     */
-
-    const afterInsert =
-      await findSignup({
-        signupId:
-          "",
-
-        email,
-      });
-
-    if (afterInsert?.id) {
-      return afterInsert;
-    }
-
-    throw result.error;
-  }
-
-  return (
-    result.data ||
-    null
-  );
-}
-
-/* ==========================================================================
-   ACTIVE MEMBERSHIP CHECK
-============================================================================ */
-
-function memberLooksActive(
-  signup
-) {
-  const paymentStatus =
-    normalizeLower(
-      signup
-        ?.payment_status
-    );
-
-  const membershipStatus =
-    normalizeLower(
-      signup
-        ?.membership_status
-    );
-
-  return (
-    ACTIVE_PAYMENT_STATUSES.has(
-      paymentStatus
-    ) &&
-    ACTIVE_MEMBERSHIP_STATUSES.has(
-      membershipStatus
-    )
-  );
-}
-
-/* ==========================================================================
-   STRIPE CUSTOMER
-============================================================================ */
-
-async function retrieveStripeCustomer(
-  customerId
-) {
-  const safeCustomerId =
-    normalizeString(
-      customerId
-    );
-
-  if (!safeCustomerId) {
-    return null;
-  }
-
-  try {
-    const customer =
-      await stripe
-        .customers
-        .retrieve(
-          safeCustomerId
-        );
-
-    if (
-      customer?.deleted
-    ) {
-      return null;
-    }
-
-    return customer;
-  } catch {
-    return null;
-  }
-}
-
-async function findStripeCustomerByEmail(
-  email
-) {
-  const escapedEmail =
-    email.replaceAll(
-      '"',
-      '\\"'
-    );
-
-  try {
-    const result =
-      await stripe
-        .customers
-        .search({
-          query:
-            `email:"${escapedEmail}"`,
-
-          limit:
-            1,
-        });
-
-    return (
-      result.data?.[0] ||
-      null
-    );
-  } catch (
-    error
-  ) {
-    /*
-     * Stripe Search can occasionally be unavailable or eventually
-     * consistent. Fall back to list().
-     */
-
-    console.warn(
-      "Card Leo Stripe customer search fallback:",
-      error?.message ||
-      error
-    );
-
-    const result =
-      await stripe
-        .customers
-        .list({
-          email,
-
-          limit:
-            1,
-        });
-
-    return (
-      result.data?.[0] ||
-      null
-    );
-  }
-}
-
-async function findOrCreateStripeCustomer({
-  email,
-  fullName,
-  phone,
-  signupId,
-  existingCustomerId,
-}) {
-  let customer =
-    await retrieveStripeCustomer(
-      existingCustomerId
-    );
-
-  if (!customer) {
-    customer =
-      await findStripeCustomerByEmail(
-        email
-      );
-  }
-
-  if (customer?.id) {
-    customer =
-      await stripe
-        .customers
-        .update(
-          customer.id,
-          {
-            email,
-
-            name:
-              fullName ||
-              customer.name ||
-              undefined,
-
-            phone:
-              phone ||
-              customer.phone ||
-              undefined,
-
-            metadata: {
-              ...(
-                customer.metadata ||
-                {}
-              ),
-
-              signup_id:
-                signupId ||
-                customer
-                  .metadata
-                  ?.signup_id ||
-                "",
-
-              source:
-                "card-leo-rewards",
-            },
-          }
-        );
-
-    return customer;
-  }
-
-  return stripe
-    .customers
-    .create({
-      email,
-
-      name:
-        fullName ||
-        undefined,
-
-      phone:
-        phone ||
-        undefined,
-
-      metadata: {
-        signup_id:
-          signupId ||
-          "",
-
-        source:
-          "card-leo-rewards",
-      },
-    });
-}
-
-/* ==========================================================================
-   EXISTING SUBSCRIPTION
-
-   Prevent a paid active member from accidentally starting a second
-   subscription.
-============================================================================ */
-
-async function getExistingActiveSubscription(
-  signup
-) {
-  const subscriptionId =
-    normalizeString(
-      signup
-        ?.stripe_subscription_id
-    );
-
-  if (!subscriptionId) {
-    return null;
-  }
-
-  try {
-    const subscription =
-      await stripe
-        .subscriptions
-        .retrieve(
-          subscriptionId
-        );
-
-    if (
-      ACTIVE_SUBSCRIPTION_STATUSES.has(
-        normalizeLower(
-          subscription?.status
-        )
-      )
-    ) {
-      return subscription;
-    }
-  } catch (
-    error
-  ) {
-    console.warn(
-      "Card Leo existing subscription check failed:",
-      error?.message ||
-      error
-    );
-  }
-
-  return null;
-}
-
-/* ==========================================================================
-   UPDATE SIGNUP BEFORE CHECKOUT
-============================================================================ */
-
-async function updateSignupBeforeCheckout({
-  signupId,
-  email,
-  stripeCustomerId,
-  stripeSessionId,
-  firstMonthlyChargeDate,
-}) {
-  if (
-    !signupId &&
-    !email
-  ) {
-    return;
-  }
-
-  const updatePayload = {
-    status:
-      "payment_pending",
-
-    payment_status:
-      "unpaid",
-
-    membership_status:
-      "payment_pending",
-
-    approval_status:
-      "pending",
-
-    activation_fee_amount:
-      ACTIVATION_FEE_AMOUNT,
-
-    monthly_fee_amount:
-      MONTHLY_FEE_AMOUNT,
-
-    billing_day:
-      BILLING_DAY,
-
-    portal_login_url:
-      "/login.html",
-
-    stripe_customer_id:
-      stripeCustomerId,
-
-    stripe_checkout_session_id:
-      stripeSessionId,
-
-    updated_at:
-      nowIso(),
-  };
-
-  /*
-   * If your signups schema contains this field it is useful for the admin
-   * portal; compatibility fallback below handles databases without it.
-   */
-
-  if (
-    firstMonthlyChargeDate
-  ) {
-    updatePayload
-      .first_monthly_charge_date =
-        firstMonthlyChargeDate;
-  }
-
-  let query =
-    supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        updatePayload
-      );
-
-  if (signupId) {
-    query =
-      query.eq(
-        "id",
-        signupId
-      );
-  } else {
-    query =
-      query.ilike(
-        "email",
-        email
-      );
-  }
-
-  let result =
-    await query;
-
-  if (
-    result.error &&
-    isMissingOptionalColumn(
-      result.error
-    )
-  ) {
-    const fallbackPayload = {
-      status:
-        "payment_pending",
-
-      portal_login_url:
-        "/login.html",
-
-      stripe_customer_id:
-        stripeCustomerId,
-
-      stripe_checkout_session_id:
-        stripeSessionId,
-
-      updated_at:
-        nowIso(),
-    };
-
-    let fallbackQuery =
-      supabaseAdmin
-        .from(
-          "signups"
-        )
-        .update(
-          fallbackPayload
-        );
-
-    if (signupId) {
-      fallbackQuery =
-        fallbackQuery.eq(
-          "id",
-          signupId
-        );
-    } else {
-      fallbackQuery =
-        fallbackQuery.ilike(
-          "email",
-          email
-        );
-    }
-
-    result =
-      await fallbackQuery;
-  }
-
-  if (result.error) {
-    console.error(
-      "Card Leo checkout signup update failed:",
-      result.error
-    );
-  }
-}
-
-/* ==========================================================================
-   CHECKOUT IDEMPOTENCY
-============================================================================ */
-
-function buildCheckoutIdempotencyKey({
-  signupId,
-  email,
-}) {
-  const identity =
-    normalizeString(
-      signupId
-    ) ||
-    normalizeEmail(
-      email
-    );
-
-  const timeWindow =
-    Math.floor(
-      Date.now() /
-      (
-        5 *
-        60 *
-        1000
-      )
-    );
-
-  const digest =
-    crypto
-      .createHash(
-        "sha256"
-      )
-      .update(
-        [
-          "cardleo",
-          "checkout",
-          identity,
-          String(
-            timeWindow
-          ),
-        ].join(":")
-      )
-      .digest(
-        "hex"
-      )
-      .slice(
-        0,
-        48
-      );
-
-  return `cardleo_checkout_${digest}`;
-}
-
-/* ==========================================================================
-   SAFE CHECKOUT RESPONSE
-============================================================================ */
-
-function buildCheckoutResponse({
-  session,
-  stripeCustomerId,
-  signupId,
-  firstMonthlyChargeDate,
-}) {
-  return {
-    message:
-      "Stripe Checkout session created.",
-
-    checkout_url:
-      session.url,
-
-    checkoutUrl:
-      session.url,
-
-    url:
-      session.url,
-
-    session_id:
-      session.id,
-
-    sessionId:
-      session.id,
-
-    stripe_customer_id:
-      stripeCustomerId,
-
-    signup_id:
-      signupId ||
-      "",
-
-    pricing: {
-      activationFee:
-        ACTIVATION_FEE_AMOUNT,
-
-      monthlyFee:
-        MONTHLY_FEE_AMOUNT,
-
-      billingDay:
-        BILLING_DAY,
-
-      currency:
-        "USD",
-    },
-
-    activation_fee_amount:
-      ACTIVATION_FEE_AMOUNT,
-
-    monthly_fee_amount:
-      MONTHLY_FEE_AMOUNT,
-
-    billing_day:
-      BILLING_DAY,
-
-    first_monthly_charge_date:
-      firstMonthlyChargeDate,
-
-    billing_note:
-      `Member pays $${ACTIVATION_FEE_AMOUNT} today. The $${MONTHLY_FEE_AMOUNT} monthly membership starts on the next eligible ${BILLING_DAY}th.`,
-
-    provisioning: {
-      activatedAtCheckout:
-        false,
-
-      activationHandledByWebhook:
-        true,
-
-      accessPerksHandledByWebhook:
-        true,
-
-      growthPoolHandledByWebhook:
-        true,
-    },
-  };
-}
-
-/* ==========================================================================
-   HANDLER
-============================================================================ */
-
-export default async function handler(
-  req,
-  res
-) {
-  if (
-    req.method !==
-    "POST"
-  ) {
-    res.setHeader(
-      "Allow",
-      "POST"
-    );
-
-    return sendJson(
-      res,
-      405,
-      {
-        success:
-          false,
-
-        ok:
-          false,
-
-        message:
-          "Method not allowed. Use POST.",
-      }
-    );
-  }
-
-  try {
-    /* ======================================================================
-       STRIPE CONFIGURATION
-    ====================================================================== */
-
-    if (!stripe) {
-      return serverError(
-        res,
-        "Missing STRIPE_SECRET_KEY. Add it in Vercel Environment Variables and redeploy.",
-        {
-          code:
-            "STRIPE_NOT_CONFIGURED",
-        }
-      );
-    }
-
-    if (
-      !ACTIVATION_PRICE_ID ||
-      !MONTHLY_PRICE_ID
-    ) {
-      return serverError(
-        res,
-        "Missing CARDLEO_ACTIVATION_PRICE_ID or CARDLEO_MONTHLY_PRICE_ID.",
-        {
-          code:
-            "STRIPE_PRICE_NOT_CONFIGURED",
-        }
-      );
-    }
-
-    /* ======================================================================
-       REQUEST
-    ====================================================================== */
-
-    const payload =
-      await readJsonBody(
-        req
-      );
-
-    const origin =
-      getOrigin(
-        req
-      );
-
-    const email =
-      normalizeEmail(
-        payload.email
-      );
-
-    const firstName =
-      getFirstName(
-        payload
-      );
-
-    const lastName =
-      getLastName(
-        payload
-      );
-
-    const fullName =
-      getFullName(
-        payload
-      );
-
-    const phone =
-      getPhone(
-        payload
-      );
-
-    const referralName =
-      getReferralName(
-        payload
-      );
-
-    /* ======================================================================
-       VALIDATION
-    ====================================================================== */
-
-    if (
-      !email ||
-      !isValidEmail(
-        email
-      )
-    ) {
-      return badRequest(
-        res,
-        "A valid email address is required to start checkout.",
-        {
-          code:
-            "VALID_EMAIL_REQUIRED",
-        }
-      );
-    }
-
-    /* ======================================================================
-       FIND / CREATE SIGNUP
-    ====================================================================== */
-
-    const signup =
-      await createSignupIfMissing({
-        ...payload,
-
-        email,
-
-        firstName,
-
-        first_name:
-          firstName,
-
-        lastName,
-
-        last_name:
-          lastName,
-
-        fullName,
-
-        full_name:
-          fullName,
-
-        phone,
-
-        referralName,
-
-        referral_name:
-          referralName,
-      });
-
-    if (!signup?.id) {
-      return serverError(
-        res,
-        "Card Leo could not create or locate your membership signup.",
-        {
-          code:
-            "SIGNUP_NOT_AVAILABLE",
-        }
-      );
-    }
-
-    const signupId =
-      signup.id;
-
-    /* ======================================================================
-       PREVENT DUPLICATE ACTIVE MEMBERSHIP
-    ====================================================================== */
-
-    if (
-      memberLooksActive(
-        signup
-      )
-    ) {
-      const activeSubscription =
-        await getExistingActiveSubscription(
-          signup
-        );
 
       if (
-        activeSubscription
-          ?.id
+        document.version !== 1 ||
+        !Object.hasOwn(document, "priorNotes")
       ) {
-        return conflict(
-          res,
-          "This Card Leo membership is already active.",
-          {
-            code:
-              "MEMBERSHIP_ALREADY_ACTIVE",
-
-            signup_id:
-              signupId,
-
-            membership_status:
-              signup
-                .membership_status,
-
-            payment_status:
-              signup
-                .payment_status,
-
-            portal_login_url:
-              signup
-                .portal_login_url ||
-              "/login.html",
-          }
-        );
+        throw new Error();
       }
+
+      return {
+        prefix: BILLING_PREFIX,
+        document,
+      };
+    } catch {
+      throw review();
     }
-
-    /* ======================================================================
-       URLS
-    ====================================================================== */
-
-    const successUrl =
-      safeUrl(
-        payload.success_url ||
-        payload.successUrl,
-
-        DEFAULT_SUCCESS_URL,
-
-        origin
-      );
-
-    const cancelUrl =
-      safeUrl(
-        payload.cancel_url ||
-        payload.cancelUrl,
-
-        DEFAULT_CANCEL_URL,
-
-        origin
-      );
-
-    /* ======================================================================
-       STRIPE CUSTOMER
-    ====================================================================== */
-
-    const stripeCustomer =
-      await findOrCreateStripeCustomer({
-        email,
-
-        fullName,
-
-        phone,
-
-        signupId,
-
-        existingCustomerId:
-          signup
-            .stripe_customer_id,
-      });
-
-    const stripeCustomerId =
-      stripeCustomer?.id ||
-      "";
-
-    if (
-      !stripeCustomerId
-    ) {
-      return serverError(
-        res,
-        "Unable to create the Card Leo Stripe customer.",
-        {
-          code:
-            "STRIPE_CUSTOMER_FAILED",
-        }
-      );
-    }
-
-    /* ======================================================================
-       FIRST MONTHLY BILLING DATE
-    ====================================================================== */
-
-    const firstMonthlyChargeUnix =
-      getNextBillingDayUnixTimestamp(
-        BILLING_DAY
-      );
-
-    const firstMonthlyChargeDate =
-      formatDateFromUnix(
-        firstMonthlyChargeUnix
-      );
-
-    /* ======================================================================
-       CHECKOUT IDEMPOTENCY
-    ====================================================================== */
-
-    const idempotencyKey =
-      buildCheckoutIdempotencyKey({
-        signupId,
-        email,
-      });
-
-    /* ======================================================================
-       STRIPE CHECKOUT
-
-       PAYMENT FLOW
-       ------------
-
-       TODAY
-       -----
-       $25 activation fee
-
-       FIRST ELIGIBLE 10TH
-       -------------------
-       $20 recurring membership
-
-       FUTURE MONTHS
-       -------------
-       $20 monthly
-
-       IMPORTANT
-       ---------
-       The Checkout Session does NOT activate Card Leo membership itself.
-
-       api/billing/webhook.js performs activation after Stripe confirms
-       successful payment.
-    ====================================================================== */
-
-    const session =
-      await stripe
-        .checkout
-        .sessions
-        .create(
-          {
-            mode:
-              "subscription",
-
-            customer:
-              stripeCustomerId,
-
-            client_reference_id:
-              signupId,
-
-            payment_method_types: [
-              "card",
-            ],
-
-            line_items: [
-              {
-                price:
-                  MONTHLY_PRICE_ID,
-
-                quantity:
-                  1,
-              },
-
-              {
-                price:
-                  ACTIVATION_PRICE_ID,
-
-                quantity:
-                  1,
-              },
-            ],
-
-            success_url:
-              `${successUrl}${
-                successUrl.includes(
-                  "?"
-                )
-                  ? "&"
-                  : "?"
-              }session_id={CHECKOUT_SESSION_ID}`,
-
-            cancel_url:
-              cancelUrl,
-
-            allow_promotion_codes:
-              false,
-
-            /*
-             * Keep payment method attached to the subscription/customer so
-             * the recurring membership can bill on the first eligible 10th.
-             */
-
-            payment_method_collection:
-              "always",
-
-            subscription_data: {
-              trial_end:
-                firstMonthlyChargeUnix,
-
-              trial_settings: {
-                end_behavior: {
-                  missing_payment_method:
-                    "cancel",
-                },
-              },
-
-              metadata: {
-                signup_id:
-                  signupId,
-
-                member_id:
-                  signupId,
-
-                email,
-
-                source:
-                  "card-leo-rewards",
-
-                membership:
-                  "card-leo-rewards",
-
-                activation_fee_amount:
-                  String(
-                    ACTIVATION_FEE_AMOUNT
-                  ),
-
-                monthly_fee_amount:
-                  String(
-                    MONTHLY_FEE_AMOUNT
-                  ),
-
-                billing_day:
-                  String(
-                    BILLING_DAY
-                  ),
-
-                first_monthly_charge_date:
-                  firstMonthlyChargeDate,
-
-                first_monthly_charge_day:
-                  String(
-                    BILLING_DAY
-                  ),
-              },
-            },
-
-            metadata: {
-              signup_id:
-                signupId,
-
-              member_id:
-                signupId,
-
-              email,
-
-              first_name:
-                firstName,
-
-              last_name:
-                lastName,
-
-              full_name:
-                fullName,
-
-              phone,
-
-              referral_name:
-                referralName,
-
-              source:
-                "card-leo-rewards",
-
-              membership:
-                "card-leo-rewards",
-
-              activation_fee_amount:
-                String(
-                  ACTIVATION_FEE_AMOUNT
-                ),
-
-              monthly_fee_amount:
-                String(
-                  MONTHLY_FEE_AMOUNT
-                ),
-
-              billing_day:
-                String(
-                  BILLING_DAY
-                ),
-
-              first_monthly_charge_date:
-                firstMonthlyChargeDate,
-
-              growth_pool_contribution_amount:
-                "2.00",
-
-              growth_pool_trigger:
-                "initial_paid_membership_activation",
-
-              growth_pool_handled_by:
-                "webhook",
-            },
-          },
-
-          {
-            idempotencyKey,
-          }
-        );
-
-    if (
-      !session?.id ||
-      !session?.url
-    ) {
-      return serverError(
-        res,
-        "Stripe did not return a valid checkout session.",
-        {
-          code:
-            "INVALID_STRIPE_CHECKOUT_SESSION",
-        }
-      );
-    }
-
-    /* ======================================================================
-       UPDATE SIGNUP
-    ====================================================================== */
-
-    await updateSignupBeforeCheckout({
-      signupId,
-
-      email,
-
-      stripeCustomerId,
-
-      stripeSessionId:
-        session.id,
-
-      firstMonthlyChargeDate,
-    });
-
-    /* ======================================================================
-       SUCCESS
-    ====================================================================== */
-
-    console.log(
-      "Card Leo checkout session created:",
-      {
-        signupId,
-
-        email,
-
-        stripeCustomerId,
-
-        stripeSessionId:
-          session.id,
-
-        firstMonthlyChargeDate,
-
-        billingDay:
-          BILLING_DAY,
-      }
-    );
-
-    return success(
-      res,
-      buildCheckoutResponse({
-        session,
-
-        stripeCustomerId,
-
-        signupId,
-
-        firstMonthlyChargeDate,
-      })
-    );
-  } catch (
-    error
+  }
+
+  return {
+    prefix: BILLING_PREFIX,
+    document: {
+      version: 1,
+      priorNotes: row.notes ?? null,
+    },
+  };
+}
+
+function validatedAttempt(document, owner) {
+  const a = document.regularCheckout;
+
+  if (a == null) {
+    return null;
+  }
+
+  if (
+    a.version !== 1 ||
+    a.memberId !== owner ||
+    !UUID.test(a.id || "") ||
+    !Number.isSafeInteger(a.expiresAt) ||
+    !Number.isSafeInteger(a.trialEnd) ||
+    !Number.isFinite(Date.parse(a.createdAt)) ||
+    !/^price_[A-Za-z0-9_]+$/.test(a.activationPriceId || "") ||
+    !/^price_[A-Za-z0-9_]+$/.test(a.monthlyPriceId || "") ||
+    (
+      a.customerId !== null &&
+      !/^cus_[A-Za-z0-9_]+$/.test(a.customerId || "")
+    ) ||
+    (
+      a.sessionId !== null &&
+      !/^cs_[A-Za-z0-9_]+$/.test(a.sessionId || "")
+    )
   ) {
-    console.error(
-      "Card Leo create checkout session error:",
-      error
-    );
+    throw review();
+  }
 
-    /*
-     * Never expose Stripe keys, raw request objects or Supabase secrets.
-     */
+  return a;
+}
 
-    return serverError(
-      res,
-      error?.type ===
-        "StripeInvalidRequestError"
-        ? (
-            error?.message ||
-            "Stripe rejected the checkout configuration."
-          )
-        : "Unable to create a secure checkout session right now.",
-      {
-        code:
-          error?.code ||
-          "CREATE_CHECKOUT_SESSION_FAILED",
+export function createRegularCheckoutHandler({
+  env = process.env,
 
-        ...(process.env
-          .NODE_ENV ===
-        "development"
-          ? {
-              debug:
-                error?.message ||
-                "Unknown error",
-            }
-          : {}),
-      }
+  getClient = async () =>
+    (await import("../../lib/supabase-admin.js")).supabaseAdmin,
+
+  authenticate = async req =>
+    (await import("../../lib/member-entitlements.js"))
+      .getAuthenticatedMember(req),
+
+  getEntitlements = async id =>
+    (await import("../../lib/member-entitlements.js"))
+      .getMemberEntitlements(id),
+
+  getStripe = async key => {
+    const { default: Stripe } = await import("stripe");
+
+    return new Stripe(key, {
+      apiVersion: "2025-02-24.acacia",
+      timeout: 10000,
+      maxNetworkRetries: 0,
+    });
+  },
+
+  rateLimit = (req, res) =>
+    applyRateLimit(req, res, {
+      prefix: "regular-checkout",
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+      includeMethod: true,
+    }),
+
+  now = () => Date.now(),
+  makeId = () => crypto.randomUUID(),
+  timeoutMs = 12000,
+} = {}) {
+  if (
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 30000
+  ) {
+    throw new TypeError("Invalid checkout timeout.");
+  }
+
+  async function bounded(request) {
+    let timer;
+
+    try {
+      return await Promise.race([
+        Promise.resolve(request),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(unavailable()),
+            timeoutMs
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function execute(query) {
+    return bounded(
+      query.abortSignal(AbortSignal.timeout(timeoutMs))
     );
   }
+
+  async function read(query) {
+    const r = await execute(query);
+
+    if (r.error) {
+      throw unavailable();
+    }
+
+    return r.data;
+  }
+
+  function current() {
+    const t = now();
+
+    if (!Number.isFinite(t)) {
+      throw unavailable();
+    }
+
+    return t;
+  }
+
+  async function load(client, owner) {
+    const row = await read(
+      client
+        .from("signups")
+        .select("*")
+        .eq("id", owner)
+        .maybeSingle()
+    );
+
+    if (!row || row.id !== owner) {
+      throw unavailable();
+    }
+
+    return row;
+  }
+
+  async function ownerContext(req, body, client) {
+    let c;
+
+    try {
+      c = await bounded(authenticate(req));
+    } catch (error) {
+      if (
+        error?.name !== "MemberAccessError" ||
+        error.status !== 401 ||
+        req.headers?.authorization ||
+        req.headers?.Authorization
+      ) {
+        if (
+          error?.name === "MemberAccessError" &&
+          [401, 403].includes(error.status)
+        ) {
+          throw signIn();
+        }
+
+        throw unavailable();
+      }
+
+      if (
+        typeof body.password !== "string" ||
+        body.password.length < 8 ||
+        body.password.length > 128
+      ) {
+        throw signIn();
+      }
+
+      const candidateId = text(
+        body.signup_id ||
+        body.signupId ||
+        body.memberId ||
+        body.member_id ||
+        body.id
+      );
+
+      const email = text(body.email).toLowerCase();
+      let rows;
+
+      if (candidateId && UUID.test(candidateId)) {
+        rows = await read(
+          client
+            .from("signups")
+            .select("*")
+            .eq("id", candidateId)
+            .limit(2)
+        );
+      } else if (isValidEmail(email)) {
+        rows = await read(
+          client
+            .from("signups")
+            .select("*")
+            .ilike(
+              "email",
+              email.replace(/[\\%_]/g, "\\$&")
+            )
+            .limit(2)
+        );
+      } else {
+        throw signIn();
+      }
+
+      if (
+        !Array.isArray(rows) ||
+        rows.length !== 1 ||
+        !sameSecret(
+          rows[0].password_hash,
+          sha256(body.password)
+        ) ||
+        (
+          email &&
+          text(rows[0].email).toLowerCase() !== email
+        )
+      ) {
+        throw signIn();
+      }
+
+      c = await bounded(getEntitlements(rows[0].id));
+    }
+
+    if (
+      !UUID.test(c?.member?.id || "") ||
+      c.entitlements?.canAccessPortal !== true
+    ) {
+      throw signIn();
+    }
+
+    for (
+      const key of [
+        "signup_id",
+        "signupId",
+        "memberId",
+        "member_id",
+        "id",
+      ]
+    ) {
+      if (
+        body[key] != null &&
+        text(body[key]).toLowerCase() !== c.member.id
+      ) {
+        throw problem(
+          403,
+          "CHECKOUT_IDENTITY_MISMATCH",
+          "Checkout must belong to the authenticated account."
+        );
+      }
+    }
+
+    if (
+      body.email != null &&
+      text(body.email).toLowerCase() !==
+        text(c.member.email).toLowerCase()
+    ) {
+      throw problem(
+        403,
+        "CHECKOUT_IDENTITY_MISMATCH",
+        "Checkout must belong to the authenticated account."
+      );
+    }
+
+    return c;
+  }
+
+  async function saveAttempt(
+    client,
+    row,
+    container,
+    attempt,
+    fields = {}
+  ) {
+    const notes =
+      container.prefix +
+      JSON.stringify({
+        ...container.document,
+        regularCheckout: attempt,
+      });
+
+    if (notes.length > 12000) {
+      throw review();
+    }
+
+    let q = client
+      .from("signups")
+      .update({
+        ...fields,
+        notes,
+        updated_at: new Date(current()).toISOString(),
+      })
+      .eq("id", row.id);
+
+    q =
+      row.notes == null
+        ? q.is("notes", null)
+        : q.eq("notes", row.notes);
+
+    const result = await execute(
+      q.select("*").maybeSingle()
+    );
+
+    if (result.error) {
+      if (
+        ["42703", "PGRST204"].includes(result.error.code)
+      ) {
+        throw problem(
+          503,
+          "CHECKOUT_SCHEMA_UPDATE_REQUIRED",
+          "The signup table needs its billing identity and notes fields before checkout can continue."
+        );
+      }
+
+      throw unavailable();
+    }
+
+    return result.data || load(client, row.id);
+  }
+
+  function validatePrice(p, priceId, recurring, live) {
+    if (
+      !p ||
+      p.id !== priceId ||
+      p.active !== true ||
+      p.livemode !== live ||
+      p.currency !== PROGRAM_RULES.currency ||
+      p.unit_amount !==
+        (recurring ? MONTHLY_CENTS : ENROLLMENT_CENTS) ||
+      p.billing_scheme !== "per_unit" ||
+      (
+        recurring
+          ? (
+            p.type !== "recurring" ||
+            p.recurring?.interval !== "month" ||
+            p.recurring?.interval_count !== 1
+          )
+          : (
+            p.type !== "one_time" ||
+            p.recurring != null
+          )
+      )
+    ) {
+      throw problem(
+        503,
+        "MEMBERSHIP_PRICE_MISMATCH",
+        "Configure a one-time $25 enrollment price and a recurring $20 monthly USD price."
+      );
+    }
+  }
+
+  function metadataFor(owner, attempt) {
+    return {
+      signup_id: owner,
+      member_id: owner,
+      cardleo_membership_type: "regular",
+      source: "card-leo-rewards",
+      membership: "card-leo-rewards",
+      activation_fee_amount: String(ENROLLMENT_CENTS / 100),
+      monthly_fee_amount: String(MONTHLY_CENTS / 100),
+      billing_day: String(
+        PROGRAM_RULES.regular.monthlyBillingDay
+      ),
+      first_monthly_charge_date: new Date(
+        attempt.trialEnd * 1000
+      ).toISOString().slice(0, 10),
+      growth_pool_contribution_amount: "2.00",
+      growth_pool_trigger: "each_paid_monthly_period",
+      growth_pool_handled_by: "webhook",
+    };
+  }
+
+  function assertCustomer(
+    customer,
+    customerId,
+    owner,
+    live
+  ) {
+    const ids = [
+      customer?.metadata?.signup_id,
+      customer?.metadata?.member_id,
+    ].filter(Boolean);
+
+    if (
+      !customer ||
+      customer.id !== customerId ||
+      customer.deleted ||
+      customer.livemode !== live ||
+      ids.some(v => v !== owner)
+    ) {
+      throw review();
+    }
+  }
+
+  function assertSession(
+    session,
+    owner,
+    customerId,
+    live
+  ) {
+    const ids = [
+      session?.metadata?.signup_id,
+      session?.metadata?.member_id,
+    ].filter(Boolean);
+
+    if (
+      !session ||
+      !/^cs_[A-Za-z0-9_]+$/.test(session.id || "") ||
+      session.object !== "checkout.session" ||
+      session.mode !== "subscription" ||
+      session.currency !== PROGRAM_RULES.currency ||
+      session.livemode !== live ||
+      session.amount_total !== ENROLLMENT_CENTS ||
+      !Number.isSafeInteger(session.expires_at) ||
+      objectId(session.customer) !== customerId ||
+      session.client_reference_id !== owner ||
+      !ids.length ||
+      ids.some(v => v !== owner) ||
+      (
+        session.metadata?.cardleo_membership_type &&
+        session.metadata.cardleo_membership_type !== "regular"
+      )
+    ) {
+      throw review();
+    }
+  }
+
+  function checkoutResponse(
+    res,
+    session,
+    owner,
+    customerId,
+    trialEnd
+  ) {
+    const completed = session.status === "complete";
+    let url = null;
+
+    if (!completed) {
+      if (
+        session.status !== "open" ||
+        session.expires_at * 1000 <= current()
+      ) {
+        throw review();
+      }
+
+      let parsed;
+
+      try {
+        parsed = new URL(session.url);
+      } catch {
+        throw review();
+      }
+
+      if (
+        parsed.protocol !== "https:" ||
+        parsed.hostname !== "checkout.stripe.com" ||
+        parsed.username ||
+        parsed.password
+      ) {
+        throw review();
+      }
+
+      url = parsed.toString();
+    }
+
+    return res.status(200).json({
+      success: true,
+      ok: true,
+      message: completed
+        ? "Checkout completed. Payment verification is pending."
+        : "Stripe Checkout session created.",
+
+      checkout_url: url,
+      checkoutUrl: url,
+      url,
+
+      session_id: session.id,
+      sessionId: session.id,
+
+      stripe_customer_id: customerId,
+      signup_id: owner,
+
+      pricing: {
+        activationFee: ENROLLMENT_CENTS / 100,
+        monthlyFee: MONTHLY_CENTS / 100,
+        billingDay: PROGRAM_RULES.regular.monthlyBillingDay,
+        currency: "USD",
+      },
+
+      activation_fee_amount: ENROLLMENT_CENTS / 100,
+      monthly_fee_amount: MONTHLY_CENTS / 100,
+      billing_day: PROGRAM_RULES.regular.monthlyBillingDay,
+
+      first_monthly_charge_date: trialEnd
+        ? new Date(trialEnd * 1000).toISOString().slice(0, 10)
+        : session.metadata?.first_monthly_charge_date || null,
+
+      billing_note:
+        "$25 enrollment now. $20 monthly begins on the next eligible 10th.",
+
+      paymentVerificationPending: completed,
+
+      provisioning: {
+        activatedAtCheckout: false,
+        activationHandledByWebhook: true,
+        accessPerksHandledByWebhook: true,
+        growthPoolHandledByWebhook: true,
+      },
+    });
+  }
+
+  async function subscriptionsExist(stripe, customerId) {
+    // Any existing subscription requires its own invoice/reactivation workflow.
+    // Failure or ambiguous pagination must not become permission to bill again.
+    const list = await bounded(
+      stripe.subscriptions.list({
+        customer: customerId,
+        status: "all",
+        limit: 100,
+      })
+    );
+
+    if (
+      !Array.isArray(list.data) ||
+      typeof list.has_more !== "boolean"
+    ) {
+      throw review();
+    }
+
+    return list.has_more || list.data.length > 0;
+  }
+
+  return async function handler(req, res) {
+    res.setHeader(
+      "Content-Type",
+      "application/json; charset=utf-8"
+    );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store, no-cache, must-revalidate"
+    );
+
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+
+    function fail(error) {
+      return res.status(error.status).json({
+        success: false,
+        ok: false,
+        code: error.code,
+        error: error.code.toLowerCase(),
+        message: error.message,
+        ...(error.details
+          ? { details: error.details }
+          : {}),
+      });
+    }
+
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST");
+
+      return fail(
+        problem(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Method not allowed. Use POST."
+        )
+      );
+    }
+
+    try {
+      const limit = await bounded(rateLimit(req, res));
+
+      if (res.writableEnded) {
+        return;
+      }
+
+      if (limit?.allowed !== true) {
+        throw problem(
+          429,
+          "RATE_LIMITED",
+          "Too many checkout requests. Please try again later."
+        );
+      }
+
+      const body = parseBody(req);
+      const client = await bounded(getClient());
+      const context = await ownerContext(req, body, client);
+      const owner = context.member.id;
+
+      if (
+        context.entitlements.isLifetimeFounder ||
+        context.entitlements.membershipType === "founder"
+      ) {
+        throw problem(
+          409,
+          "FOUNDER_EXEMPT_FROM_REGULAR_FEES",
+          "Founders do not pay regular enrollment or monthly membership fees."
+        );
+      }
+
+      let row = await load(client, owner);
+      let container = notesDocument(row);
+
+      const founder = await read(
+        client
+          .from("clr_founder_reservations")
+          .select("id")
+          .eq("signup_id", owner)
+          .in("status", ACTIVE_HOLDS)
+          .limit(1)
+      );
+
+      if (!Array.isArray(founder)) {
+        throw unavailable();
+      }
+
+      if (founder.length) {
+        throw problem(
+          409,
+          "FOUNDER_CHECKOUT_REQUIRED",
+          "This account has a founder reservation or purchase. Continue its founder workflow."
+        );
+      }
+
+      const c = await read(
+        client
+          .from("clr_program_configuration")
+          .select(
+            "financial_processing_enabled,expected_stripe_livemode"
+          )
+          .eq("id", 1)
+          .maybeSingle()
+      );
+
+      if (c?.financial_processing_enabled !== true) {
+        throw problem(
+          503,
+          "CHECKOUT_DISABLED",
+          "Financial processing is not enabled yet."
+        );
+      }
+
+      const key = text(env.STRIPE_SECRET_KEY);
+      const match = /^(?:sk|rk)_(test|live)_.+$/.exec(key);
+
+      if (
+        !match ||
+        typeof c.expected_stripe_livemode !== "boolean" ||
+        (match[1] === "live") !== c.expected_stripe_livemode
+      ) {
+        throw problem(
+          503,
+          "STRIPE_MODE_MISMATCH",
+          "The Stripe key and database payment environment must match."
+        );
+      }
+
+      const origin = siteOrigin(
+        env,
+        c.expected_stripe_livemode
+      );
+
+      checkOrigin(req, origin);
+
+      const enrollments = await read(
+        client
+          .from("clr_payments")
+          .select("id")
+          .eq("signup_id", owner)
+          .eq("payment_kind", "enrollment")
+          .in("status", [
+            "paid",
+            "partially_refunded",
+            "refunded",
+            "disputed",
+          ])
+          .limit(1)
+      );
+
+      if (!Array.isArray(enrollments)) {
+        throw unavailable();
+      }
+
+      if (
+        enrollments.length ||
+        text(row.stripe_subscription_id) ||
+        row.activation_fee_paid === true ||
+        row.activation_paid_at ||
+        ["paid", "current", "active"].includes(
+          text(row.payment_status).toLowerCase()
+        )
+      ) {
+        throw problem(
+          409,
+          "MEMBERSHIP_BILLING_ACTION_REQUIRED",
+          "Enrollment or subscription history exists. Use billing/reactivation instead of paying enrollment again.",
+          {
+            redirectTo: "/portal/billing.html",
+          }
+        );
+      }
+
+      const stripe = await bounded(getStripe(key));
+
+      const activationId = text(
+        env.CARDLEO_ACTIVATION_PRICE_ID
+      );
+
+      const monthlyId = text(
+        env.CARDLEO_MONTHLY_PRICE_ID
+      );
+
+      if (
+        !/^price_[A-Za-z0-9_]+$/.test(activationId) ||
+        !/^price_[A-Za-z0-9_]+$/.test(monthlyId) ||
+        activationId === monthlyId
+      ) {
+        throw problem(
+          503,
+          "STRIPE_PRICE_NOT_CONFIGURED",
+          "The enrollment and monthly prices must be configured."
+        );
+      }
+
+      const prices = await Promise.allSettled([
+        bounded(stripe.prices.retrieve(activationId)),
+        bounded(stripe.prices.retrieve(monthlyId)),
+      ]);
+
+      if (prices.some(p => p.status !== "fulfilled")) {
+        throw unavailable();
+      }
+
+      validatePrice(
+        prices[0].value,
+        activationId,
+        false,
+        c.expected_stripe_livemode
+      );
+
+      validatePrice(
+        prices[1].value,
+        monthlyId,
+        true,
+        c.expected_stripe_livemode
+      );
+
+      let attempt = validatedAttempt(
+        container.document,
+        owner
+      );
+
+      let customerId =
+        attempt?.customerId ||
+        text(row.stripe_customer_id) ||
+        null;
+
+      if (customerId) {
+        const customer = await bounded(
+          stripe.customers.retrieve(customerId)
+        );
+
+        assertCustomer(
+          customer,
+          customerId,
+          owner,
+          c.expected_stripe_livemode
+        );
+
+        if (
+          row.stripe_customer_id &&
+          row.stripe_customer_id !== customerId
+        ) {
+          throw review();
+        }
+      }
+
+      // Preserve existing saved hosted sessions before considering a new one.
+      const existingId =
+        attempt?.sessionId ||
+        text(row.stripe_checkout_session_id);
+
+      if (existingId) {
+        if (!customerId) {
+          throw review();
+        }
+
+        const existing = await bounded(
+          stripe.checkout.sessions.retrieve(existingId)
+        );
+
+        assertSession(
+          existing,
+          owner,
+          customerId,
+          c.expected_stripe_livemode
+        );
+
+        if (existing.id !== existingId) {
+          throw review();
+        }
+
+        if (["open", "complete"].includes(existing.status)) {
+          return checkoutResponse(
+            res,
+            existing,
+            owner,
+            customerId,
+            attempt?.trialEnd
+          );
+        }
+
+        if (
+          existing.status !== "expired" ||
+          existing.payment_status !== "unpaid"
+        ) {
+          throw review();
+        }
+
+        attempt = null;
+      } else if (
+        attempt &&
+        attempt.expiresAt * 1000 <= current()
+      ) {
+        throw review();
+      }
+
+      if (
+        customerId &&
+        await subscriptionsExist(stripe, customerId)
+      ) {
+        throw problem(
+          409,
+          "EXISTING_SUBSCRIPTION_REQUIRES_ACTION",
+          "A subscription already exists for this account. Continue its billing or reactivation workflow."
+        );
+      }
+
+      if (!attempt) {
+        const attemptId = makeId();
+
+        if (!UUID.test(attemptId)) {
+          throw unavailable();
+        }
+
+        attempt = {
+          version: 1,
+          id: attemptId,
+          memberId: owner,
+          createdAt: new Date(current()).toISOString(),
+          expiresAt: Math.floor(current() / 1000) + 3600,
+          trialEnd: getNextBillingDayUnixTimestamp(current()),
+
+          activationPriceId: activationId,
+          monthlyPriceId: monthlyId,
+
+          customerId,
+          sessionId: null,
+          origin,
+
+          successUrl: redirect(
+            body.success_url ||
+              body.successUrl ||
+              env.CARDLEO_SUCCESS_URL,
+            "/thank-you.html",
+            origin,
+            true
+          ),
+
+          cancelUrl: redirect(
+            body.cancel_url ||
+              body.cancelUrl ||
+              env.CARDLEO_CANCEL_URL,
+            "/signup.html?payment=cancelled",
+            origin
+          ),
+
+          contact: {
+            email: text(row.email),
+
+            name:
+              text(row.full_name) ||
+              [row.first_name, row.last_name]
+                .filter(Boolean)
+                .join(" "),
+
+            phone: text(row.phone),
+          },
+        };
+
+        row = await saveAttempt(
+          client,
+          row,
+          container,
+          attempt,
+          existingId
+            ? { stripe_checkout_session_id: null }
+            : {}
+        );
+
+        container = notesDocument(row);
+
+        attempt = validatedAttempt(
+          container.document,
+          owner
+        );
+
+        if (!attempt) {
+          throw review();
+        }
+      }
+
+      if (
+        attempt.activationPriceId !== activationId ||
+        attempt.monthlyPriceId !== monthlyId ||
+        attempt.origin !== origin ||
+        attempt.expiresAt * 1000 - current() <
+          31 * 60 * 1000 ||
+        attempt.trialEnd * 1000 - current() <
+          48 * 60 * 60 * 1000
+      ) {
+        throw review();
+      }
+
+      customerId =
+        attempt.customerId ||
+        text(row.stripe_customer_id) ||
+        null;
+
+      if (!customerId) {
+        const customer = await bounded(
+          stripe.customers.create(
+            {
+              email: attempt.contact.email,
+
+              ...(attempt.contact.name
+                ? { name: attempt.contact.name }
+                : {}),
+
+              ...(attempt.contact.phone
+                ? { phone: attempt.contact.phone }
+                : {}),
+
+              metadata: {
+                signup_id: owner,
+                member_id: owner,
+                source: "card-leo-rewards",
+              },
+            },
+            {
+              idempotencyKey:
+                `cardleo-customer:${owner}:${attempt.id}`,
+            }
+          )
+        );
+
+        if (
+          !/^cus_[A-Za-z0-9_]+$/.test(customer?.id || "")
+        ) {
+          throw review();
+        }
+
+        assertCustomer(
+          customer,
+          customer.id,
+          owner,
+          c.expected_stripe_livemode
+        );
+
+        attempt = {
+          ...attempt,
+          customerId: customer.id,
+        };
+
+        row = await saveAttempt(
+          client,
+          row,
+          container,
+          attempt,
+          {
+            stripe_customer_id: customer.id,
+          }
+        );
+
+        container = notesDocument(row);
+
+        attempt = validatedAttempt(
+          container.document,
+          owner
+        );
+
+        customerId = attempt?.customerId;
+
+        if (
+          !customerId ||
+          customerId !== row.stripe_customer_id
+        ) {
+          throw review();
+        }
+      }
+
+      if (await subscriptionsExist(stripe, customerId)) {
+        throw problem(
+          409,
+          "EXISTING_SUBSCRIPTION_REQUIRES_ACTION",
+          "A subscription already exists for this account. Continue its billing workflow."
+        );
+      }
+
+      // Recheck after saving the durable regular-attempt marker.
+      // File 17 checks that marker after reserving its founder seat.
+      // This ordering prevents the two checkout types from starting together.
+      const latestFounder = await read(
+        client
+          .from("clr_founder_reservations")
+          .select("id")
+          .eq("signup_id", owner)
+          .in("status", ACTIVE_HOLDS)
+          .limit(1)
+      );
+
+      if (!Array.isArray(latestFounder)) {
+        throw unavailable();
+      }
+
+      if (latestFounder.length) {
+        throw problem(
+          409,
+          "FOUNDER_CHECKOUT_REQUIRED",
+          "A founder reservation now exists. Resolve the checkout conflict before paying."
+        );
+      }
+
+      const metadata = metadataFor(owner, attempt);
+
+      const session = attempt.sessionId
+        ? await bounded(
+          stripe.checkout.sessions.retrieve(
+            attempt.sessionId
+          )
+        )
+        : await bounded(
+          stripe.checkout.sessions.create(
+            {
+              mode: "subscription",
+              customer: customerId,
+              client_reference_id: owner,
+
+              payment_method_types: ["card"],
+
+              line_items: [
+                {
+                  price: attempt.monthlyPriceId,
+                  quantity: 1,
+                },
+                {
+                  price: attempt.activationPriceId,
+                  quantity: 1,
+                },
+              ],
+
+              payment_method_collection: "always",
+              allow_promotion_codes: false,
+
+              automatic_tax: {
+                enabled: false,
+              },
+
+              success_url: attempt.successUrl,
+              cancel_url: attempt.cancelUrl,
+              expires_at: attempt.expiresAt,
+
+              subscription_data: {
+                trial_end: attempt.trialEnd,
+
+                trial_settings: {
+                  end_behavior: {
+                    missing_payment_method: "cancel",
+                  },
+                },
+
+                metadata,
+              },
+
+              metadata,
+            },
+            {
+              idempotencyKey:
+                `cardleo-regular-checkout:${owner}:${attempt.id}`,
+            }
+          )
+        );
+
+      assertSession(
+        session,
+        owner,
+        customerId,
+        c.expected_stripe_livemode
+      );
+
+      if (session.expires_at !== attempt.expiresAt) {
+        throw review();
+      }
+
+      attempt = {
+        ...attempt,
+        sessionId: session.id,
+      };
+
+      row = await saveAttempt(
+        client,
+        row,
+        container,
+        attempt,
+        {
+          stripe_checkout_session_id: session.id,
+        }
+      );
+
+      const saved = validatedAttempt(
+        notesDocument(row).document,
+        owner
+      );
+
+      if (
+        saved?.sessionId !== session.id ||
+        row.stripe_checkout_session_id !== session.id
+      ) {
+        throw review();
+      }
+
+      return checkoutResponse(
+        res,
+        session,
+        owner,
+        customerId,
+        saved.trialEnd
+      );
+    } catch (error) {
+      const safeError =
+        error instanceof BillingCheckoutError
+          ? error
+          : unavailable();
+
+      if (!res.headersSent && !res.writableEnded) {
+        return fail(safeError);
+      }
+    }
+  };
 }
+
+export default createRegularCheckoutHandler();

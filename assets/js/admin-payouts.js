@@ -1,747 +1,1688 @@
-// assets/js/admin-payouts.js
+/**
+ * File 57 — assets/js/admin-payouts.js
+ *
+ * Card Leo Rewards — administrator payout controller.
+ *
+ * Requires:
+ * - File 47: api/admin/payouts.js
+ * - File 54: admin/payouts.html
+ *
+ * File 54 already contains its controller inline.
+ * Replacing this file does not require changing File 54.
+ * This script stays passive while the inline controller owns the page.
+ *
+ * To choose this external controller:
+ *
+ * 1. Remove File 54's complete inline payout-controller script block.
+ * 2. Keep data-admin-payouts-version="54" on the body.
+ * 3. Change data-admin-payouts-controller="inline" to "external".
+ * 4. Add:
+ *    <script src="/assets/js/admin-payouts.js" defer></script>
+ *
+ * Keep all File 54 element IDs.
+ * Remove any older member auth guard from the administrator page.
+ *
+ * Workflow:
+ * - Create a mirror for a held or available reward award.
+ * - Prepare and APPROVE the payout batch.
+ * - Ready a queued payout item.
+ * - Process the item or reconcile its saved attempt.
+ *
+ * Preparing a batch approves it. It is not a preview.
+ * Processing a queued item can initiate a transfer after server validation.
+ * Processing/unknown items reconcile their saved attempt.
+ * Failed items require review.
+ *
+ * No automatic mutation, automatic retry, or manual mark-paid override.
+ *
+ * Shares File 54's saved batch journal and request-key namespace.
+ * Switching controllers does not discard an uncertain batch request.
+ *
+ * Page totals are recorded ledger values, not provider account balances.
+ */
 
-(() => {
-  const API = {
-    payouts: "/api/payouts/list",
-    generateMonthly: "/api/payouts/generate-monthly",
-    markPaid: "/api/payouts/mark-paid",
-    logout: "/api/auth/logout",
-  };
+(function bootAdminPayouts() {
+  "use strict";
 
-  const CONFIG = {
-    referralRewardAmount: 7,
-    activationFee: 25,
-    monthlyFee: 20,
-    billingDay: 10,
-    payoutWindow: "1st–3rd monthly",
-  };
-
-  const els = {
-    statusBanner: document.getElementById("statusBanner"),
-    logoutButton: document.getElementById("logoutButton"),
-
-    generateBatchButton: document.getElementById("generateBatchButton"),
-    refreshButton: document.getElementById("refreshButton"),
-    applyFiltersButton: document.getElementById("applyFiltersButton"),
-
-    searchInput: document.getElementById("searchInput"),
-    statusFilter: document.getElementById("statusFilter"),
-    monthFilter: document.getElementById("monthFilter"),
-
-    queueStatusBadge: document.getElementById("queueStatusBadge"),
-
-    pendingPayouts: document.getElementById("pendingPayouts"),
-    pendingAmount: document.getElementById("pendingAmount"),
-    paidThisMonth: document.getElementById("paidThisMonth"),
-    approvedReferrals: document.getElementById("approvedReferrals"),
-
-    payoutsTableBody: document.getElementById("payoutsTableBody"),
-
-    batchId: document.getElementById("batchId"),
-    batchMonth: document.getElementById("batchMonth"),
-    batchStatus: document.getElementById("batchStatus"),
-    batchMembers: document.getElementById("batchMembers"),
-    batchAmount: document.getElementById("batchAmount"),
-
-    cardSubtitle: document.getElementById("cardSubtitle"),
-    cardStatus: document.getElementById("cardStatus"),
-  };
-
-  let payouts = [];
-  let currentSummary = null;
-  let latestBatch = null;
-
-  function money(value) {
-    const number = Number(value || 0);
-
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(Number.isFinite(number) ? number : 0);
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      bootAdminPayouts,
+      { once: true }
+    );
+    return;
   }
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
+  if (window.CardLeoAdminPayouts) {
+    return;
   }
 
-  function normalizeText(value, fallback = "") {
-    const text = String(value ?? "").trim();
-    return text || fallback;
+  /*
+   * File 54 remains the owner until external mode is selected.
+   * Never claim the global guard while passive.
+   * The inline controller needs that guard for its own initialization.
+   */
+  if (
+    document.body?.dataset.adminPayoutsVersion !== "54" ||
+    document.body.dataset.adminPayoutsController !== "external"
+  ) {
+    return;
   }
 
-  function titleCase(value) {
-    return String(value || "")
+  const ids = [
+    "statusBanner",
+    "actionResult",
+    "logoutButton",
+    "generateBatchButton",
+    "refreshButton",
+    "applyFiltersButton",
+    "searchInput",
+    "statusFilter",
+    "monthFilter",
+    "viewFilter",
+    "batchFilter",
+    "limitFilter",
+    "queueStatusBadge",
+    "pendingPayouts",
+    "pendingAmount",
+    "paidThisMonth",
+    "approvedReferrals",
+    "payoutsTableBody",
+    "batchId",
+    "batchMonth",
+    "batchStatus",
+    "batchMembers",
+    "batchAmount",
+    "cardSubtitle",
+    "cardStatus",
+    "cardWindow",
+    "configurationLabel",
+    "batchKind",
+    "poolPeriodId",
+    "requestKey",
+    "newRequestKey",
+    "previousPage",
+    "nextPage",
+    "pageLabel",
+    "recordDetails",
+    "detailGrid",
+    "closeDetails"
+  ];
+
+  const el = Object.fromEntries(
+    ids.map(id => [id, document.getElementById(id)])
+  );
+
+  if (Object.values(el).some(value => !value)) {
+    return;
+  }
+
+  const API = "/api/admin/payouts";
+
+  const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const KEYS = [
+    "cardleo_admin_access_token",
+    "cardleo_admin_refresh_token",
+    "cardleo_admin_expires_at",
+    "cardleo_admin_profile"
+  ];
+
+  /*
+   * Keep this journal name and request-key prefix compatible with File 54.
+   */
+  const JOURNAL = "cardleo_admin_payout_batch_v54";
+
+  const statuses = {
+    awards: [
+      "held",
+      "available",
+      "reserved",
+      "processing",
+      "paid",
+      "reversed"
+    ],
+    batches: [
+      "draft",
+      "approved",
+      "processing",
+      "completed",
+      "failed"
+    ],
+    items: [
+      "queued",
+      "processing",
+      "settled",
+      "failed",
+      "unknown"
+    ]
+  };
+
+  let data = null;
+  let loadedToken = null;
+  let busy = false;
+  let mutating = false;
+  let leaving = false;
+  let serial = 0;
+  let controller = null;
+  let cursors = [null];
+  let journal = null;
+  let journalBlocked = false;
+
+  const node = (tag, value, className) => {
+    const element = document.createElement(tag);
+
+    if (value != null) {
+      element.textContent = String(value);
+    }
+
+    if (className) {
+      element.className = className;
+    }
+
+    return element;
+  };
+
+  const label = value =>
+    String(value ?? "Not verified")
       .replace(/[_-]+/g, " ")
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-      .join(" ");
-  }
+      .replace(/\b\w/g, character => character.toUpperCase());
 
-  function isObject(value) {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-  }
+  const money = value =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: "USD"
+        }).format(value / 100);
 
-  function unwrap(payload) {
-    if (!isObject(payload)) return {};
-    return isObject(payload.data) ? payload.data : payload;
-  }
+  const date = value =>
+    typeof value === "string" &&
+    Number.isFinite(Date.parse(value))
+      ? new Intl.DateTimeFormat("en-US", {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone: "America/New_York"
+        }).format(new Date(value)) + " ET"
+      : "Not recorded";
 
-  function currentMonth() {
-    const date = new Date();
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  }
+  const integer = (value, positive = false) =>
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= (positive ? 1 : 0);
 
-  function redirectToLogin() {
-    window.location.href =
-      "/login.html?next=" +
-      encodeURIComponent(window.location.pathname + window.location.search);
-  }
+  const isDate = value =>
+    typeof value === "string" &&
+    Number.isFinite(Date.parse(value));
 
-  async function fetchJson(url, options = {}) {
-    const response = await fetch(url, {
-      method: options.method || "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
+  function token() {
+    for (const name of ["sessionStorage", "localStorage"]) {
+      try {
+        const value = window[name].getItem(KEYS[0]);
 
-    const payload = await response.json().catch(() => ({}));
-
-    if (response.status === 401) {
-      redirectToLogin();
-      return null;
+        if (
+          typeof value === "string" &&
+          value.trim() &&
+          value.length <= 10000
+        ) {
+          return value.trim();
+        }
+      } catch {}
     }
 
-    if (!response.ok || payload?.success === false || payload?.ok === false) {
-      const error = new Error(
-        payload?.message || payload?.error || "Request failed."
+    return "";
+  }
+
+  function notice(
+    message,
+    type = "",
+    target = el.statusBanner
+  ) {
+    target.textContent = message;
+
+    target.className =
+      "status-banner" +
+      (message ? " show" : "") +
+      (type ? ` ${type}` : "");
+  }
+
+  function login() {
+    notice(
+      "Sign in with your administrator account. No payout records were loaded.",
+      "error"
+    );
+
+    const link = node("a", " Open admin sign-in");
+    link.href = "/admin/index.html";
+
+    el.statusBanner.append(link);
+  }
+
+  function sending() {
+    const configuration = data?.configuration;
+
+    return (
+      !!configuration &&
+      configuration.financialProcessingEnabled === true &&
+      configuration.payoutsEnabled === true &&
+      typeof configuration.expectedStripeLivemode === "boolean"
+    );
+  }
+
+  function fresh() {
+    return (
+      !!data &&
+      !!loadedToken &&
+      loadedToken === token()
+    );
+  }
+
+  function controls() {
+    const locked = busy || mutating || leaving;
+
+    for (const id of [
+      "refreshButton",
+      "applyFiltersButton",
+      "viewFilter",
+      "searchInput",
+      "statusFilter",
+      "batchFilter",
+      "limitFilter",
+      "batchKind",
+      "newRequestKey"
+    ]) {
+      el[id].disabled = locked;
+    }
+
+    el.searchInput.disabled =
+      locked || el.viewFilter.value === "batches";
+
+    el.batchFilter.disabled =
+      locked || el.viewFilter.value !== "items";
+
+    el.poolPeriodId.disabled =
+      locked || el.batchKind.value !== "pool";
+
+    el.generateBatchButton.disabled =
+      locked ||
+      !fresh() ||
+      !sending() ||
+      journalBlocked;
+
+    el.previousPage.disabled =
+      locked || cursors.length < 2;
+
+    el.nextPage.disabled =
+      locked || !data?.pagination.hasMore;
+
+    el.logoutButton.disabled =
+      mutating || leaving;
+
+    el.payoutsTableBody.setAttribute(
+      "aria-busy",
+      String(locked)
+    );
+  }
+
+  function clear() {
+    data = null;
+    loadedToken = null;
+
+    for (const id of [
+      "pendingPayouts",
+      "pendingAmount",
+      "paidThisMonth",
+      "approvedReferrals",
+      "batchId",
+      "batchMonth",
+      "batchStatus",
+      "batchMembers",
+      "batchAmount"
+    ]) {
+      el[id].textContent = "—";
+    }
+
+    el.detailGrid.replaceChildren();
+    el.recordDetails.hidden = true;
+
+    empty("No verified payout records loaded.");
+
+    el.cardSubtitle.textContent =
+      "No verified payout records loaded.";
+
+    el.cardStatus.textContent = "Not verified";
+
+    el.configurationLabel.textContent =
+      "Financial configuration not verified.";
+
+    el.queueStatusBadge.textContent = "Not verified";
+    el.queueStatusBadge.className = "status-pill pending";
+    el.pageLabel.textContent = "No page loaded.";
+  }
+
+  function empty(message) {
+    const row = node("tr");
+    const cell = node("td");
+
+    cell.colSpan = 7;
+    cell.append(node("div", message, "empty-box"));
+    row.append(cell);
+
+    el.payoutsTableBody.replaceChildren(row);
+  }
+
+  function statusOptions() {
+    el.statusFilter.replaceChildren(
+      new Option("All statuses", ""),
+      ...statuses[el.viewFilter.value].map(
+        value => new Option(label(value), value)
+      )
+    );
+
+    el.statusFilter.value = "";
+  }
+
+  function query() {
+    const view = el.viewFilter.value;
+    const status = el.statusFilter.value;
+    const limit = Number(el.limitFilter.value);
+
+    const memberId =
+      el.searchInput.value.trim().toLowerCase();
+
+    const batchId =
+      el.batchFilter.value.trim().toLowerCase();
+
+    if (
+      !statuses[view] ||
+      !integer(limit, true) ||
+      limit > 50 ||
+      (status && !statuses[view].includes(status)) ||
+      (memberId && !UUID.test(memberId)) ||
+      (batchId && !UUID.test(batchId))
+    ) {
+      throw Error(
+        "Use valid member and batch UUIDs and supported filters."
       );
-
-      error.status = response.status;
-      error.payload = payload;
-      throw error;
     }
-
-    return unwrap(payload);
-  }
-
-  function showBanner(message, type = "") {
-    if (!els.statusBanner) return;
-
-    if (!message) {
-      els.statusBanner.className = "status-banner";
-      els.statusBanner.textContent = "";
-      return;
-    }
-
-    els.statusBanner.textContent = message;
-    els.statusBanner.className = `status-banner show ${type}`.trim();
-  }
-
-  function setLoading(button, loading, loadingText) {
-    if (!button) return;
-
-    if (!button.dataset.originalText) {
-      button.dataset.originalText = button.textContent;
-    }
-
-    button.disabled = loading;
-    button.textContent = loading ? loadingText : button.dataset.originalText;
-  }
-
-  function setStaticText() {
-    document.querySelectorAll("[data-static-activation-fee]").forEach((node) => {
-      node.textContent = money(CONFIG.activationFee);
-    });
-
-    document.querySelectorAll("[data-static-monthly-fee]").forEach((node) => {
-      node.textContent = `${money(CONFIG.monthlyFee)}/month`;
-    });
-
-    document.querySelectorAll("[data-static-billing-day]").forEach((node) => {
-      node.textContent = `${CONFIG.billingDay}th monthly`;
-    });
-
-    document.querySelectorAll("[data-static-payout-window]").forEach((node) => {
-      node.textContent = CONFIG.payoutWindow;
-    });
-
-    document.querySelectorAll("[data-static-referral-reward]").forEach((node) => {
-      node.textContent = money(CONFIG.referralRewardAmount);
-    });
-  }
-
-  function normalizePayout(row, index) {
-    const approved = Number(
-      row.approvedReferrals ||
-        row.approved_referrals ||
-        row.approved ||
-        row.referral_count ||
-        0
-    );
-
-    const amount = Number(
-      row.amount ||
-        row.payout_amount ||
-        row.reward_amount ||
-        row.total_amount ||
-        approved * CONFIG.referralRewardAmount ||
-        0
-    );
-
-    const name =
-      normalizeText(row.memberName) ||
-      normalizeText(row.member_name) ||
-      normalizeText(row.name) ||
-      normalizeText(row.full_name) ||
-      normalizeText(row.fullName) ||
-      `Member #${index + 1}`;
-
-    const email =
-      normalizeText(row.email) ||
-      normalizeText(row.member_email) ||
-      "No email";
-
-    const status = normalizeText(row.status, "pending").toLowerCase();
 
     return {
-      id:
-        normalizeText(row.id) ||
-        normalizeText(row.payout_id) ||
-        normalizeText(row.payoutId) ||
-        `payout-${index + 1}`,
+      view,
+      status: status || null,
+      limit,
       memberId:
-        normalizeText(row.member_id) ||
-        normalizeText(row.memberId) ||
-        normalizeText(row.signup_id) ||
-        "",
-      name,
-      email,
-      approved,
-      amount,
-      status,
-      month:
-        normalizeText(row.month) ||
-        normalizeText(row.payout_month) ||
-        currentMonth(),
-      createdAt:
-        row.created_at ||
-        row.createdAt ||
-        row.generated_at ||
-        row.generatedAt ||
-        "",
-      paidAt:
-        row.paid_at ||
-        row.paidAt ||
-        "",
-      raw: row,
+        view === "batches" ? null : memberId || null,
+      batchId:
+        view === "items" ? batchId || null : null,
+      after: cursors.at(-1)
     };
   }
 
-  function normalizePayload(payload = {}) {
-    const root = unwrap(payload);
+  function validRow(row, view) {
+    if (
+      !row ||
+      !UUID.test(row.id || "") ||
+      !statuses[view].includes(row.status) ||
+      row.currency !== "USD" ||
+      !isDate(row.createdAt)
+    ) {
+      return false;
+    }
 
-    const rows = Array.isArray(root.payouts)
-      ? root.payouts
-      : Array.isArray(root.rows)
-        ? root.rows
-        : Array.isArray(root.items)
-          ? root.items
-          : [];
+    if (view === "batches") {
+      return (
+        integer(row.plannedCents) &&
+        ["rewards", "pool"].includes(row.batchKind) &&
+        (
+          row.batchKind === "pool"
+            ? UUID.test(row.poolPeriodId || "")
+            : row.poolPeriodId === null
+        ) &&
+        (
+          !["approved", "processing", "completed"].includes(row.status) ||
+          isDate(row.approvedAt)
+        ) &&
+        (
+          row.status !== "completed" ||
+          isDate(row.completedAt)
+        )
+      );
+    }
 
-    const normalized = rows.map(normalizePayout);
+    if (
+      !UUID.test(row.memberId || "") ||
+      !integer(row.amountCents, true)
+    ) {
+      return false;
+    }
 
-    const summary = root.summary || {};
+    if (view === "items") {
+      return (
+        UUID.test(row.batchId || "") &&
+        UUID.test(row.awardId || "") &&
+        integer(row.attemptCount) &&
+        isDate(row.holdReleaseAt) &&
+        row.settlementRecorded ===
+          (row.status === "settled") &&
+        row.providerSettlementVerifiedByThisRead === false &&
+        (
+          row.status !== "settled" ||
+          isDate(row.settledAt)
+        )
+      );
+    }
 
-    const pendingRows = normalized.filter((row) =>
-      ["pending", "approved", "processing"].includes(row.status)
-    );
-
-    const paidRows = normalized.filter((row) => row.status === "paid");
-
-    const pendingAmount = pendingRows.reduce(
-      (sum, row) => sum + Number(row.amount || 0),
-      0
-    );
-
-    const paidThisMonth = paidRows
-      .filter((row) => row.month === currentMonth())
-      .reduce((sum, row) => sum + Number(row.amount || 0), 0);
-
-    const approvedReferrals = normalized.reduce(
-      (sum, row) => sum + Number(row.approved || 0),
-      0
-    );
-
-    return {
-      payouts: normalized,
-      summary: {
-        pendingPayouts:
-          Number(summary.pendingPayouts || summary.pending_payouts) ||
-          pendingRows.length,
-        pendingAmount:
-          Number(summary.pendingAmount || summary.pending_amount) ||
-          pendingAmount,
-        paidThisMonth:
-          Number(summary.paidThisMonth || summary.paid_this_month) ||
-          paidThisMonth,
-        approvedReferrals:
-          Number(summary.approvedReferrals || summary.approved_referrals) ||
-          approvedReferrals,
-      },
-      batch: root.batch || root.latestBatch || root.latest_batch || null,
+    const expected = {
+      direct: 700,
+      second_level: 100,
+      bonus: 10000
     };
+
+    return (
+      [
+        "direct",
+        "second_level",
+        "bonus",
+        "founder_pool"
+      ].includes(row.awardKind) &&
+      (
+        !expected[row.awardKind] ||
+        row.amountCents === expected[row.awardKind]
+      ) &&
+      (
+        row.awardKind !== "founder_pool" ||
+        UUID.test(row.poolPeriodId || "")
+      ) &&
+      row.payoutEligibilityVerified === false &&
+      row.providerSettlementVerifiedByThisRead === false
+    );
   }
 
-  function renderSummary(summary) {
-    currentSummary = summary;
-
-    if (els.pendingPayouts) {
-      els.pendingPayouts.textContent = String(summary.pendingPayouts || 0);
-    }
-
-    if (els.pendingAmount) {
-      els.pendingAmount.textContent = money(summary.pendingAmount || 0);
-    }
-
-    if (els.paidThisMonth) {
-      els.paidThisMonth.textContent = money(summary.paidThisMonth || 0);
-    }
-
-    if (els.approvedReferrals) {
-      els.approvedReferrals.textContent = String(summary.approvedReferrals || 0);
-    }
-
-    if (els.cardSubtitle) {
-      els.cardSubtitle.textContent = `${money(summary.pendingAmount || 0)} pending`;
-    }
-
-    if (els.cardStatus) {
-      els.cardStatus.textContent = `${summary.pendingPayouts || 0} Pending`;
-    }
-
-    document.querySelectorAll("[data-pending-payouts]").forEach((node) => {
-      node.textContent = String(summary.pendingPayouts || 0);
-    });
-
-    document.querySelectorAll("[data-pending-amount]").forEach((node) => {
-      node.textContent = money(summary.pendingAmount || 0);
-    });
-
-    document.querySelectorAll("[data-paid-this-month]").forEach((node) => {
-      node.textContent = money(summary.paidThisMonth || 0);
-    });
-
-    document.querySelectorAll("[data-approved-referrals]").forEach((node) => {
-      node.textContent = String(summary.approvedReferrals || 0);
-    });
-  }
-
-  function renderBatch(batch) {
-    latestBatch = batch;
-
-    if (!batch) {
-      if (els.batchId) els.batchId.textContent = "—";
-      if (els.batchMonth) els.batchMonth.textContent = currentMonth();
-      if (els.batchStatus) els.batchStatus.textContent = "Not generated";
-      if (els.batchMembers) els.batchMembers.textContent = "0";
-      if (els.batchAmount) els.batchAmount.textContent = "$0";
-      return;
-    }
-
-    if (els.batchId) {
-      els.batchId.textContent = normalizeText(batch.id || batch.batch_id, "—");
-    }
-
-    if (els.batchMonth) {
-      els.batchMonth.textContent = normalizeText(
-        batch.month || batch.payout_month,
-        currentMonth()
+  function validate(result, expected) {
+    if (
+      result?.ok !== true ||
+      result.success !== true ||
+      result.ledgerSource !== "clr" ||
+      result.readOnly !== true ||
+      result.providerSettlementVerifiedByThisRead !== false ||
+      typeof result.requiresReview !== "boolean" ||
+      !Array.isArray(result.rows) ||
+      result.rows.length > expected.limit ||
+      !result.filters ||
+      Object.entries(expected).some(
+        ([key, value]) => result.filters[key] !== value
+      )
+    ) {
+      throw Error(
+        "The payout response could not be verified."
       );
     }
 
-    if (els.batchStatus) {
-      els.batchStatus.textContent = titleCase(batch.status || "generated");
-    }
+    const configuration = result.configuration;
+    const pagination = result.pagination;
 
-    if (els.batchMembers) {
-      els.batchMembers.textContent = String(
-        batch.totalMembers || batch.total_members || batch.members || 0
+    if (
+      !configuration ||
+      typeof configuration.financialProcessingEnabled !== "boolean" ||
+      typeof configuration.payoutsEnabled !== "boolean" ||
+      ![true, false, null].includes(
+        configuration.expectedStripeLivemode
+      ) ||
+      !pagination ||
+      pagination.limit !== expected.limit ||
+      typeof pagination.hasMore !== "boolean" ||
+      (
+        pagination.hasMore
+          ? (
+              result.rows.length !== expected.limit ||
+              pagination.nextCursor !==
+                result.rows.at(-1)?.id
+            )
+          : pagination.nextCursor !== null
+      )
+    ) {
+      throw Error(
+        "Payout configuration or pagination could not be verified."
       );
     }
 
-    if (els.batchAmount) {
-      els.batchAmount.textContent = money(
-        batch.totalAmount || batch.total_amount || batch.amount || 0
-      );
-    }
-  }
+    let previous = expected.after;
 
-  function getFilteredPayouts() {
-    const search = normalizeText(els.searchInput?.value).toLowerCase();
-    const status = normalizeText(els.statusFilter?.value).toLowerCase();
-    const monthFilter = normalizeText(els.monthFilter?.value).toLowerCase();
+    for (const row of result.rows) {
+      if (
+        !validRow(row, expected.view) ||
+        (previous && row.id <= previous) ||
+        (
+          expected.memberId &&
+          row.memberId !== expected.memberId
+        ) ||
+        (
+          expected.batchId &&
+          row.batchId !== expected.batchId
+        ) ||
+        (
+          expected.status &&
+          row.status !== expected.status
+        )
+      ) {
+        throw Error(
+          "A payout record could not be verified."
+        );
+      }
 
-    return payouts.filter((row) => {
-      const matchesSearch =
-        !search ||
-        row.name.toLowerCase().includes(search) ||
-        row.email.toLowerCase().includes(search) ||
-        row.id.toLowerCase().includes(search);
-
-      const matchesStatus = !status || row.status === status;
-
-      const matchesMonth =
-        !monthFilter ||
-        monthFilter === "all" ||
-        row.month === currentMonth();
-
-      return matchesSearch && matchesStatus && matchesMonth;
-    });
-  }
-
-  function renderTable() {
-    if (!els.payoutsTableBody) return;
-
-    const rows = getFilteredPayouts();
-
-    if (!rows.length) {
-      els.payoutsTableBody.innerHTML = `
-        <tr>
-          <td colspan="7">
-            <div class="empty-box">No payouts found.</div>
-          </td>
-        </tr>
-      `;
-      return;
+      previous = row.id;
     }
 
-    els.payoutsTableBody.innerHTML = rows
-      .map((row) => {
-        const canMarkPaid = ["pending", "approved", "processing"].includes(
-          row.status
+    return result;
+  }
+
+  function details(row) {
+    if (!fresh()) return;
+
+    const view = data.filters.view;
+
+    const values = {
+      "Record ID": row.id,
+
+      "Status": label(row.status),
+
+      "Amount": money(
+        view === "batches"
+          ? row.plannedCents
+          : row.amountCents
+      ),
+
+      "Created": date(row.createdAt),
+
+      "Member ID":
+        row.memberId || "Not included for batch",
+
+      "Batch ID":
+        view === "batches"
+          ? row.id
+          : row.batchId || "Not assigned in this view",
+
+      "Award ID":
+        row.awardId ||
+        (view === "awards" ? row.id : "Not included"),
+
+      "Kind":
+        label(row.batchKind || row.awardKind),
+
+      "Pool period":
+        row.poolPeriodId || "Not included / not applicable",
+
+      "Hold release":
+        date(row.holdReleaseAt),
+
+      "Attempt count":
+        row.attemptCount ?? "Not included",
+
+      "Recorded settlement":
+        view === "items"
+          ? row.settlementRecorded
+            ? "Recorded settled"
+            : "Not recorded settled"
+          : "Not verified by this view",
+
+      "Settlement timestamp":
+        date(row.settledAt),
+
+      "Provider check":
+        "This list did not verify provider settlement",
+
+      "Eligibility":
+        "Rechecked by the server when acting; list status alone is insufficient"
+    };
+
+    el.detailGrid.replaceChildren(
+      ...Object.entries(values).map(([name, value]) => {
+        const item = node("div", null, "summary-row");
+
+        item.append(
+          node("span", name),
+          node("strong", value)
         );
 
-        return `
-          <tr>
-            <td>
-              <div class="member-cell">
-                <span class="avatar">${escapeHtml(row.name.charAt(0))}</span>
-                <span>
-                  <strong>${escapeHtml(row.name)}</strong>
-                  <div class="muted">ID: ${escapeHtml(row.id)}</div>
-                </span>
-              </div>
-            </td>
-
-            <td class="muted">${escapeHtml(row.email)}</td>
-
-            <td>${escapeHtml(row.approved)}</td>
-
-            <td class="money">${escapeHtml(money(row.amount))}</td>
-
-            <td>
-              <span class="status-tag ${escapeHtml(row.status)}">
-                ${escapeHtml(titleCase(row.status))}
-              </span>
-            </td>
-
-            <td>${escapeHtml(row.month)}</td>
-
-            <td>
-              <div class="row-actions">
-                ${
-                  canMarkPaid
-                    ? `<button class="mini-btn pay" type="button" data-mark-paid="${escapeHtml(row.id)}">Mark Paid</button>`
-                    : `<button class="mini-btn" type="button" disabled>Paid</button>`
-                }
-              </div>
-            </td>
-          </tr>
-        `;
+        return item;
       })
-      .join("");
-  }
+    );
 
-  async function loadPayouts() {
-    setLoading(els.refreshButton, true, "Refreshing...");
+    el.recordDetails.hidden = false;
 
-    if (els.queueStatusBadge) {
-      els.queueStatusBadge.textContent = "Loading";
-      els.queueStatusBadge.className = "status-pill pending";
-    }
-
-    try {
-      const params = new URLSearchParams();
-
-      const status = normalizeText(els.statusFilter?.value);
-      const month = normalizeText(els.monthFilter?.value);
-
-      if (status) params.set("status", status);
-      if (month && month !== "all") params.set("month", currentMonth());
-
-      const url = params.toString()
-        ? `${API.payouts}?${params.toString()}`
-        : API.payouts;
-
-      const data = await fetchJson(url);
-      if (!data) return;
-
-      const model = normalizePayload(data);
-
-      payouts = model.payouts;
-
-      renderSummary(model.summary);
-      renderBatch(model.batch);
-      renderTable();
-
-      if (els.queueStatusBadge) {
-        els.queueStatusBadge.textContent = "Loaded";
-        els.queueStatusBadge.className = "status-pill";
-      }
-
-      showBanner("Payout queue loaded.", "success");
-    } catch (error) {
-      console.error("[admin-payouts] load error:", error);
-
-      payouts = [];
-
-      renderSummary({
-        pendingPayouts: 0,
-        pendingAmount: 0,
-        paidThisMonth: 0,
-        approvedReferrals: 0,
-      });
-
-      renderBatch(null);
-      renderTable();
-
-      if (els.queueStatusBadge) {
-        els.queueStatusBadge.textContent = "Error";
-        els.queueStatusBadge.className = "status-pill error";
-      }
-
-      showBanner(error?.message || "Unable to load payouts.", "error");
-    } finally {
-      setLoading(els.refreshButton, false, "Refresh Payouts");
+    if (view === "batches") {
+      el.batchId.textContent = row.id;
+      el.batchMonth.textContent = date(row.createdAt);
+      el.batchStatus.textContent = label(row.status);
+      el.batchMembers.textContent = "Not included";
+      el.batchAmount.textContent = money(row.plannedCents);
     }
   }
 
-  async function generateMonthlyBatch() {
-    setLoading(els.generateBatchButton, true, "Generating...");
+  function render() {
+    const view = data.filters.view;
+    const rows = data.rows;
 
-    try {
-      const data = await fetchJson(API.generateMonthly, {
-        method: "POST",
-        body: JSON.stringify({
-          month: currentMonth(),
-          referral_reward_amount: CONFIG.referralRewardAmount,
-          payout_window: CONFIG.payoutWindow,
-          activation_fee_amount: CONFIG.activationFee,
-          monthly_fee_amount: CONFIG.monthlyFee,
-          billing_day: CONFIG.billingDay,
-        }),
-      });
+    let amount = 0;
+    let settled = 0;
 
-      showBanner(
-        data?.message || "Monthly payout batch generated successfully.",
-        "success"
+    for (const row of rows) {
+      const value =
+        view === "batches"
+          ? row.plannedCents
+          : row.amountCents;
+
+      amount += value;
+
+      if (!Number.isSafeInteger(amount)) {
+        throw Error(
+          "Page totals exceed the supported amount."
+        );
+      }
+
+      if (
+        (view === "items" && row.status === "settled") ||
+        (view === "awards" && row.status === "paid")
+      ) {
+        settled += value;
+      }
+
+      if (!Number.isSafeInteger(settled)) {
+        throw Error(
+          "Settled totals exceed the supported amount."
+        );
+      }
+    }
+
+    el.pendingPayouts.textContent = String(rows.length);
+    el.pendingAmount.textContent = money(amount);
+
+    el.paidThisMonth.textContent =
+      view === "batches" ? "—" : money(settled);
+
+    el.approvedReferrals.textContent = String(
+      rows.filter(
+        row => ["failed", "unknown"].includes(row.status)
+      ).length
+    );
+
+    const configuration = data.configuration;
+
+    const mode =
+      configuration.expectedStripeLivemode === null
+        ? "Environment not configured"
+        : configuration.expectedStripeLivemode
+          ? "LIVE environment"
+          : "TEST environment";
+
+    el.configurationLabel.textContent =
+      `${mode} · ` +
+      `Financial processing ${configuration.financialProcessingEnabled ? "enabled" : "disabled"} · ` +
+      `Payouts ${configuration.payoutsEnabled ? "enabled" : "disabled"}. ` +
+      "Existing processing/unknown items can be reconciled " +
+      "even when new payouts are disabled.";
+
+    el.cardSubtitle.textContent =
+      `${rows.length} ${view} on this page · ` +
+      `${money(amount)} recorded`;
+
+    el.cardStatus.textContent =
+      sending()
+        ? "Server gates apply"
+        : "New payouts disabled";
+
+    el.queueStatusBadge.textContent =
+      data.requiresReview
+        ? "Review required"
+        : "Page loaded";
+
+    el.queueStatusBadge.className =
+      "status-pill" +
+      (data.requiresReview ? " pending" : "");
+
+    el.pageLabel.textContent =
+      `Page ${cursors.length} · ${rows.length} records · ` +
+      `More pages: ${data.pagination.hasMore ? "yes" : "no"}. ` +
+      "No global total supplied.";
+
+    const tableRows = rows.map(row => {
+      const tr = node("tr");
+
+      const recordCell = node("td", row.id);
+
+      const memberCell = node(
+        "td",
+        row.memberId || "Batch record",
+        "muted"
       );
 
-      await loadPayouts();
-    } catch (error) {
-      console.error("[admin-payouts] generate error:", error);
+      const kindCell = node(
+        "td",
+        label(row.batchKind || row.awardKind) ||
+          row.batchId ||
+          "—"
+      );
 
-      showBanner(
-        error?.message || "Unable to generate monthly payout batch.",
+      if (view === "items") {
+        kindCell.textContent = row.batchId;
+      }
+
+      const amountCell = node(
+        "td",
+        money(
+          view === "batches"
+            ? row.plannedCents
+            : row.amountCents
+        ),
+        "money"
+      );
+
+      const statusCell = node("td");
+      const createdCell = node("td", date(row.createdAt));
+      const actionCell = node("td");
+      const buttons = node("div", null, "row-actions");
+
+      statusCell.append(
+        node(
+          "span",
+          label(row.status),
+          `status-tag ${row.status}`
+        )
+      );
+
+      function button(title, action, enabled = true) {
+        const control = node("button", title, "mini-btn");
+
+        control.type = "button";
+        control.disabled = !enabled;
+
+        control.addEventListener("click", () => {
+          if (action) {
+            runAction(action, row);
+          } else {
+            details(row);
+          }
+        });
+
+        buttons.append(control);
+      }
+
+      button("View Details", null);
+
+      if (view === "batches") {
+        button("View Items", "view_items");
+      }
+
+      if (
+        view === "awards" &&
+        ["held", "available"].includes(row.status)
+      ) {
+        button(
+          "Create Mirror",
+          "create_mirror",
+          sending() && !journalBlocked
+        );
+      }
+
+      if (
+        view === "items" &&
+        row.status === "queued"
+      ) {
+        button(
+          "Ready Item",
+          "ready_item",
+          sending() && !journalBlocked
+        );
+
+        button(
+          "Process Item",
+          "process_item",
+          sending() && !journalBlocked
+        );
+      }
+
+      if (
+        view === "items" &&
+        ["processing", "unknown"].includes(row.status)
+      ) {
+        button(
+          "Reconcile Saved Attempt",
+          "process_item",
+          !journalBlocked
+        );
+      }
+
+      if (row.status === "failed") {
+        buttons.append(
+          node("span", "Manual review required", "muted")
+        );
+      }
+
+      actionCell.append(buttons);
+
+      tr.append(
+        recordCell,
+        memberCell,
+        kindCell,
+        amountCell,
+        statusCell,
+        createdCell,
+        actionCell
+      );
+
+      return tr;
+    });
+
+    if (tableRows.length) {
+      el.payoutsTableBody.replaceChildren(...tableRows);
+    } else {
+      empty("No records match these server filters.");
+    }
+  }
+
+  async function load(reset = false) {
+    if (mutating || leaving) return;
+
+    if (reset) {
+      cursors = [null];
+    }
+
+    const turn = ++serial;
+
+    controller?.abort();
+    controller = new AbortController();
+
+    const activeController = controller;
+
+    busy = true;
+
+    clear();
+    controls();
+
+    notice(
+      "Verifying administrator access and loading payout records…"
+    );
+
+    let timer;
+
+    try {
+      const accessToken = token();
+
+      if (!accessToken) {
+        login();
+        return;
+      }
+
+      const expected = query();
+      const parameters = new URLSearchParams();
+
+      for (const [key, value] of Object.entries(expected)) {
+        if (value !== null) {
+          parameters.set(key, String(value));
+        }
+      }
+
+      timer = setTimeout(
+        () => activeController.abort(),
+        30000
+      );
+
+      const response = await fetch(
+        `${API}?${parameters}`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: "application/json"
+          },
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          signal: activeController.signal
+        }
+      );
+
+      if (turn !== serial || leaving) return;
+
+      if (response.status === 401) {
+        login();
+        return;
+      }
+
+      if (response.status === 403) {
+        throw Error(
+          "Rewards management and audit permissions are required."
+        );
+      }
+
+      if (response.status === 429) {
+        throw Error(
+          "Too many requests. Wait before refreshing."
+        );
+      }
+
+      if (!response.ok) {
+        throw Error(
+          "Payout records are unavailable. " +
+          "Refresh before taking another action."
+        );
+      }
+
+      const body = await response.json();
+
+      if (turn !== serial || leaving) return;
+
+      if (accessToken !== token()) {
+        throw Error(
+          "The administrator session changed. Sign in and refresh."
+        );
+      }
+
+      data = validate(body, expected);
+      loadedToken = accessToken;
+
+      render();
+
+      notice(
+        "Current server page loaded. Amounts are recorded ledger values; " +
+        "provider settlement and payout eligibility were not checked by this read.",
+        "success"
+      );
+    } catch (error) {
+      if (turn !== serial || leaving) return;
+
+      clear();
+
+      notice(
+        error.name === "AbortError"
+          ? "The read timed out. Refresh to try again."
+          : error.message ||
+            "Payout records could not be verified.",
         "error"
       );
     } finally {
-      setLoading(els.generateBatchButton, false, "Generate Monthly Batch");
+      clearTimeout(timer);
+
+      if (turn === serial) {
+        busy = false;
+        controls();
+      }
     }
   }
 
-  async function markPaid(payoutId) {
-    if (!payoutId) return;
+  function restoreJournal() {
+    try {
+      const saved =
+        window.sessionStorage.getItem(JOURNAL);
+
+      if (!saved) return;
+
+      const savedJournal = JSON.parse(saved);
+
+      if (
+        !savedJournal ||
+        !UUID.test(savedJournal.owner || "") ||
+        !/^batch54:[0-9a-f-]{36}$/i.test(savedJournal.key) ||
+        !["rewards", "pool"].includes(savedJournal.kind) ||
+        (
+          savedJournal.kind === "pool"
+            ? !UUID.test(savedJournal.period || "")
+            : savedJournal.period !== null
+        )
+      ) {
+        throw Error();
+      }
+
+      journal = savedJournal;
+
+      el.requestKey.value = savedJournal.key;
+      el.batchKind.value = savedJournal.kind;
+      el.poolPeriodId.value = savedJournal.period || "";
+
+      notice(
+        "A saved batch request is present. " +
+        "Keep its key when reviewing or retrying that same request.",
+        "warning",
+        el.actionResult
+      );
+    } catch {
+      journalBlocked = true;
+
+      notice(
+        "Saved batch-request storage could not be verified. " +
+        "Actions are blocked; review prior requests before " +
+        "clearing this site's session storage.",
+        "error",
+        el.actionResult
+      );
+    }
+  }
+
+  function saveBatchRequest() {
+    const kind = el.batchKind.value;
+
+    const period =
+      kind === "pool"
+        ? el.poolPeriodId.value.trim().toLowerCase()
+        : null;
+
+    if (
+      !["rewards", "pool"].includes(kind) ||
+      (kind === "pool" && !UUID.test(period))
+    ) {
+      throw Error(
+        "Enter the UUID of an already-approved pool period."
+      );
+    }
+
+    if (
+      journal &&
+      (
+        journal.kind !== kind ||
+        journal.period !== period
+      )
+    ) {
+      throw Error(
+        "The saved key belongs to another batch configuration. " +
+        "Review that request before choosing New Batch Request."
+      );
+    }
+
+    /*
+     * The administrator token is never persisted in this journal.
+     * The server authenticates and authorizes every API request.
+     */
+    const key =
+      journal?.key ||
+      `batch54:${window.crypto.randomUUID()}`;
+
+    const candidate = {
+      owner:
+        journal?.owner ||
+        window.crypto.randomUUID(),
+      key,
+      kind,
+      period
+    };
+
+    try {
+      window.sessionStorage.setItem(
+        JOURNAL,
+        JSON.stringify(candidate)
+      );
+
+      if (
+        window.sessionStorage.getItem(JOURNAL) !==
+        JSON.stringify(candidate)
+      ) {
+        throw Error();
+      }
+    } catch {
+      throw Error(
+        "The browser cannot safely save the batch request key. " +
+        "No request was sent."
+      );
+    }
+
+    journal = candidate;
+    el.requestKey.value = key;
+
+    return {
+      action: "prepare_batch",
+      requestKey: key,
+      batchKind: kind,
+      ...(period ? { poolPeriodId: period } : {})
+    };
+  }
+
+  function verifyAction(result, body, row) {
+    if (
+      result?.ok !== true ||
+      result.success !== true ||
+      result.action !== body.action
+    ) {
+      throw Error(
+        "The action outcome could not be verified."
+      );
+    }
+
+    if (body.action === "prepare_batch") {
+      if (
+        !validRow(result.batch, "batches") ||
+        result.batch.batchKind !== body.batchKind ||
+        (result.batch.poolPeriodId || null) !==
+          (body.poolPeriodId || null) ||
+        result.batchApproved !== true ||
+        result.transferred !== false
+      ) {
+        throw Error(
+          "Batch approval outcome requires review."
+        );
+      }
+
+      return (
+        `Batch ${result.batch.id} is recorded approved. ` +
+        "No transfer was requested by this batch-preparation action. " +
+        `Keep request key ${body.requestKey}.`
+      );
+    }
+
+    if (body.action === "create_mirror") {
+      if (
+        result.awardId !== row.id ||
+        !UUID.test(result.allowanceId || "") ||
+        typeof result.created !== "boolean" ||
+        result.transferred !== false
+      ) {
+        throw Error(
+          "Mirror outcome requires review."
+        );
+      }
+
+      return (
+        `Ledger mirror ${result.allowanceId} ` +
+        `${result.created ? "created" : "already exists"}. ` +
+        "No transfer was requested."
+      );
+    }
+
+    if (body.action === "ready_item") {
+      if (
+        result.itemId !== row.id ||
+        !UUID.test(result.allowanceId || "") ||
+        result.ready !== true ||
+        result.transferred !== false
+      ) {
+        throw Error(
+          "Readiness outcome requires review."
+        );
+      }
+
+      return (
+        `Item ${row.id} is ready. ` +
+        "No transfer was requested by this readiness action."
+      );
+    }
+
+    if (
+      !validRow(result.item, "items") ||
+      result.item.id !== row.id ||
+      result.item.memberId !== row.memberId ||
+      result.item.awardId !== row.awardId ||
+      result.item.batchId !== row.batchId ||
+      result.item.amountCents !== row.amountCents ||
+      !UUID.test(result.allowanceId || "")
+    ) {
+      throw Error(
+        "Processing outcome requires review."
+      );
+    }
+
+    if (
+      result.funded === true &&
+      result.processing === false &&
+      result.item.status === "settled" &&
+      result.providerSettlementVerifiedByFundingWorkflow === true
+    ) {
+      return (
+        `Item ${row.id}: settlement was verified by the funding ` +
+        "workflow and recorded in the ledger."
+      );
+    }
+
+    if (
+      result.funded === false &&
+      result.processing === true &&
+      ["processing", "unknown"].includes(result.item.status) &&
+      result.providerSettlementVerifiedByFundingWorkflow === false
+    ) {
+      return (
+        `Item ${row.id}: ${result.item.status}. ` +
+        "Settlement is not confirmed. Reconcile the saved attempt; " +
+        "do not create a replacement transfer."
+      );
+    }
+
+    throw Error(
+      "Processing returned no verified settlement or pending outcome."
+    );
+  }
+
+  async function runAction(action, row = null) {
+    if (
+      busy ||
+      mutating ||
+      leaving ||
+      !fresh() ||
+      journalBlocked
+    ) {
+      return;
+    }
+
+    if (action === "view_items") {
+      el.viewFilter.value = "items";
+      statusOptions();
+
+      el.searchInput.value = "";
+      el.batchFilter.value = row.id;
+
+      load(true);
+      return;
+    }
+
+    const reconcile =
+      action === "process_item" &&
+      ["processing", "unknown"].includes(row?.status);
+
+    if (!sending() && !reconcile) return;
+
+    if (
+      row &&
+      !data.rows.some(current => current === row)
+    ) {
+      return;
+    }
+
+    let body;
+
+    try {
+      if (action === "prepare_batch") {
+        body = saveBatchRequest();
+      } else if (
+        action === "create_mirror" &&
+        data.filters.view === "awards" &&
+        ["held", "available"].includes(row.status)
+      ) {
+        body = {
+          action,
+          awardId: row.id
+        };
+      } else if (
+        action === "ready_item" &&
+        data.filters.view === "items" &&
+        row.status === "queued"
+      ) {
+        body = {
+          action,
+          itemId: row.id
+        };
+      } else if (
+        action === "process_item" &&
+        data.filters.view === "items" &&
+        ["queued", "processing", "unknown"].includes(row.status)
+      ) {
+        body = {
+          action,
+          itemId: row.id
+        };
+      } else {
+        return;
+      }
+    } catch (error) {
+      notice(
+        error.message,
+        "error",
+        el.actionResult
+      );
+
+      return;
+    }
+
+    const environment =
+      data.configuration.expectedStripeLivemode === true
+        ? "LIVE"
+        : data.configuration.expectedStripeLivemode === false
+          ? "TEST"
+          : "UNCONFIGURED";
+
+    const explanation =
+      action === "prepare_batch"
+        ? (
+            `Prepare AND APPROVE a ${body.batchKind} batch in ${environment}? ` +
+            "This reserves eligible awards and is not a preview. " +
+            "Mirrors must exist first. " +
+            `Request key: ${body.requestKey}`
+          )
+        : action === "create_mirror"
+          ? (
+              `Create a ledger mirror for award ${row.id} ` +
+              `(${money(row.amountCents)})? This does not send money.`
+            )
+          : action === "ready_item"
+            ? (
+                `Check and ready item ${row.id} ` +
+                `(${money(row.amountCents)})? This does not send money.`
+              )
+            : reconcile
+              ? (
+                  `Reconcile the saved attempt for ${row.id} in ${environment}? ` +
+                  "Do not create a replacement transfer."
+                )
+              : (
+                  `Process item ${row.id} for ${money(row.amountCents)} ` +
+                  `in ${environment}? This can initiate a transfer to the ` +
+                  "saved member destination. The server rechecks all payout gates."
+                );
+
+    if (!window.confirm(explanation)) return;
+
+    const accessToken = loadedToken;
+
+    if (accessToken !== token()) return;
+
+    body.confirm = true;
+    mutating = true;
+
+    const turn = ++serial;
+
+    controller?.abort();
+
+    const activeController = new AbortController();
+    controller = activeController;
+
+    const timer = setTimeout(
+      () => activeController.abort(),
+      35000
+    );
+
+    /*
+     * Remove clickable rows while a mutation may be in flight.
+     * Never retry this mutation automatically.
+     */
+    clear();
+    controls();
+
+    notice(
+      "Action submitted. Waiting for a verified outcome; do not close or retry.",
+      "warning",
+      el.actionResult
+    );
+
+    try {
+      const response = await fetch(API, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+          "Content-Type": "application/json"
+        },
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        signal: activeController.signal,
+        body: JSON.stringify(body)
+      });
+
+      if (turn !== serial || leaving) return;
+
+      const result = await response.json();
+
+      if (turn !== serial || leaving) return;
+
+      if (accessToken !== token()) {
+        throw Error(
+          "The administrator session changed while the action was running."
+        );
+      }
+
+      if (!response.ok) {
+        throw Error(
+          response.status === 403
+            ? "Administrator permission or payout origin was rejected."
+            : response.status === 401
+              ? "Administrator sign-in is required."
+              : response.status === 429
+                ? "Rate limit reached."
+                : "The server did not confirm the requested action."
+        );
+      }
+
+      const outcome = verifyAction(result, body, row);
+
+      notice(
+        outcome + " Refresh the records before another action.",
+        result.processing ? "warning" : "success",
+        el.actionResult
+      );
+    } catch (error) {
+      if (turn !== serial || leaving) return;
+
+      notice(
+        "Outcome not confirmed. The request may have taken effect. " +
+        "Refresh and review the saved record before another action. " +
+        "No automatic retry was made." +
+        (
+          body.action === "prepare_batch"
+            ? ` Keep the same batch request key: ${body.requestKey}.`
+            : row
+              ? ` Record: ${row.id}.`
+              : ""
+        ),
+        "error",
+        el.actionResult
+      );
+    } finally {
+      clearTimeout(timer);
+      mutating = false;
+
+      if (turn === serial) {
+        controls();
+
+        notice(
+          "Refresh to verify current payout records before continuing.",
+          "warning"
+        );
+      }
+    }
+  }
+
+  function newKey() {
+    if (
+      busy ||
+      mutating ||
+      leaving ||
+      journalBlocked
+    ) {
+      return;
+    }
 
     const confirmed = window.confirm(
-      "Mark this payout as paid? Only do this after the payment has been sent."
+      "Start a different batch request? Confirm you have reviewed the prior " +
+      "request and any approved batch. A new key can create a separate batch; " +
+      "it must not be used to retry an uncertain outcome."
     );
 
     if (!confirmed) return;
 
     try {
-      await fetchJson(API.markPaid, {
-        method: "POST",
-        body: JSON.stringify({
-          payout_id: payoutId,
-          status: "paid",
-          paid_at: new Date().toISOString(),
-        }),
-      });
+      window.sessionStorage.removeItem(JOURNAL);
 
-      showBanner("Payout marked as paid.", "success");
-      await loadPayouts();
-    } catch (error) {
-      console.error("[admin-payouts] mark paid error:", error);
+      if (
+        window.sessionStorage.getItem(JOURNAL) !== null
+      ) {
+        throw Error();
+      }
 
-      showBanner(error?.message || "Unable to mark payout as paid.", "error");
+      journal = null;
+      el.requestKey.value = "";
+
+      notice(
+        "A new key will be saved when you next choose Prepare / Approve Batch.",
+        "warning",
+        el.actionResult
+      );
+    } catch {
+      journalBlocked = true;
+
+      notice(
+        "The saved request could not be cleared. Actions are blocked.",
+        "error",
+        el.actionResult
+      );
     }
+
+    controls();
   }
 
-  function exportCsv() {
-    const rows = getFilteredPayouts();
+  function logout() {
+    if (mutating || leaving) return;
 
-    const headers = [
-      "Payout ID",
-      "Member",
-      "Email",
-      "Approved Referrals",
-      "Amount",
-      "Status",
-      "Month",
-      "Paid At",
-    ];
+    leaving = true;
+    serial += 1;
 
-    const csvRows = [
-      headers,
-      ...rows.map((row) => [
-        row.id,
-        row.name,
-        row.email,
-        row.approved,
-        row.amount,
-        row.status,
-        row.month,
-        row.paidAt || "",
-      ]),
-    ];
+    controller?.abort();
 
-    const csv = csvRows
-      .map((row) =>
-        row
-          .map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`)
-          .join(",")
-      )
-      .join("\n");
+    clear();
+    controls();
 
-    const blob = new Blob([csv], {
-      type: "text/csv;charset=utf-8",
-    });
+    let failed = false;
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    for (const store of ["sessionStorage", "localStorage"]) {
+      try {
+        for (const key of KEYS) {
+          window[store].removeItem(key);
+        }
 
-    link.href = url;
-    link.download = `card-leo-payouts-${currentMonth()}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-
-    showBanner("Payout CSV exported.", "success");
-  }
-
-  async function handleLogout() {
-    if (!els.logoutButton) return;
-
-    const originalText = els.logoutButton.textContent;
-    els.logoutButton.disabled = true;
-    els.logoutButton.textContent = "Logging out...";
-
-    try {
-      await fetch(API.logout, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          Accept: "application/json",
-        },
-      });
-
-      window.location.href = "/login.html";
-    } catch (error) {
-      console.error("[admin-payouts] logout error:", error);
-
-      els.logoutButton.disabled = false;
-      els.logoutButton.textContent = originalText;
-
-      alert("We couldn't log you out right now. Please try again.");
+        if (
+          KEYS.some(
+            key => window[store].getItem(key) !== null
+          )
+        ) {
+          failed = true;
+        }
+      } catch {
+        failed = true;
+      }
     }
+
+    if (failed) {
+      leaving = false;
+      controls();
+
+      notice(
+        "Saved admin-session values could not all be cleared. " +
+        "Clear site storage before leaving a shared device.",
+        "error"
+      );
+
+      return;
+    }
+
+    window.location.assign("/admin/index.html");
   }
 
-  function bindEvents() {
-    els.refreshButton?.addEventListener("click", loadPayouts);
-    els.generateBatchButton?.addEventListener("click", generateMonthlyBatch);
+  el.refreshButton.addEventListener(
+    "click",
+    () => load()
+  );
 
-    els.applyFiltersButton?.addEventListener("click", () => {
-      renderTable();
-      showBanner("Filters applied.", "success");
-    });
+  el.applyFiltersButton.addEventListener(
+    "click",
+    () => load(true)
+  );
 
-    els.searchInput?.addEventListener("input", renderTable);
-    els.statusFilter?.addEventListener("change", renderTable);
-    els.monthFilter?.addEventListener("change", renderTable);
+  el.viewFilter.addEventListener("change", () => {
+    statusOptions();
 
-    els.logoutButton?.addEventListener("click", handleLogout);
+    el.searchInput.value = "";
+    el.batchFilter.value = "";
 
-    els.payoutsTableBody?.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-mark-paid]");
-      if (!button) return;
+    load(true);
+  });
 
-      markPaid(button.getAttribute("data-mark-paid"));
-    });
+  for (const id of ["statusFilter", "limitFilter"]) {
+    el[id].addEventListener(
+      "change",
+      () => load(true)
+    );
+  }
 
-    document.querySelectorAll("[data-export-payouts]").forEach((button) => {
-      if (button.dataset.exportPayoutsBound === "true") return;
-
-      button.dataset.exportPayoutsBound = "true";
-
-      button.addEventListener("click", (event) => {
+  for (const id of ["searchInput", "batchFilter"]) {
+    el[id].addEventListener("keydown", event => {
+      if (event.key === "Enter") {
         event.preventDefault();
-        exportCsv();
-      });
+        load(true);
+      }
     });
   }
 
-  function init() {
-    setStaticText();
-    bindEvents();
-    loadPayouts();
-  }
+  el.batchKind.addEventListener(
+    "change",
+    controls
+  );
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init, { once: true });
-  } else {
-    init();
-  }
+  el.generateBatchButton.addEventListener(
+    "click",
+    () => runAction("prepare_batch")
+  );
 
-  window.CardLeoAdminPayouts = {
-    init,
-    reload: loadPayouts,
-    generateMonthlyBatch,
-    markPaid,
-    exportCsv,
-    getState() {
-      return {
-        payouts: [...payouts],
-        summary: currentSummary,
-        latestBatch,
-      };
-    },
-    helpers: {
-      money,
-      currentMonth,
-      titleCase,
-    },
-  };
+  el.newRequestKey.addEventListener(
+    "click",
+    newKey
+  );
+
+  el.previousPage.addEventListener("click", () => {
+    if (
+      busy ||
+      mutating ||
+      cursors.length < 2
+    ) {
+      return;
+    }
+
+    cursors.pop();
+    load();
+  });
+
+  el.nextPage.addEventListener("click", () => {
+    if (
+      busy ||
+      mutating ||
+      !data?.pagination.hasMore
+    ) {
+      return;
+    }
+
+    cursors.push(data.pagination.nextCursor);
+    load();
+  });
+
+  el.closeDetails.addEventListener("click", () => {
+    el.detailGrid.replaceChildren();
+    el.recordDetails.hidden = true;
+  });
+
+  el.logoutButton.addEventListener(
+    "click",
+    logout
+  );
+
+  window.addEventListener("pagehide", () => {
+    serial += 1;
+    controller?.abort();
+
+    clear();
+    notice("", "", el.actionResult);
+  });
+
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      busy = false;
+      mutating = false;
+      leaving = false;
+
+      load();
+    }
+  });
+
+  window.CardLeoAdminPayouts = Object.freeze({
+    version: 57,
+    mode: "external-57",
+    reload: () => load()
+  });
+
+  statusOptions();
+  restoreJournal();
+  load();
 })();

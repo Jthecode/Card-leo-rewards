@@ -1,688 +1,1149 @@
-// assets/js/signup.js
+/**
+ * File 24 — Card Leo Rewards regular signup and checkout.
+ *
+ * Requires:
+ * - signup.html — File 23
+ * - Server Files 15, 18, 19 and 20
+ *
+ * Regular membership:
+ * - $25 enrollment now
+ * - $20 monthly from the next eligible 10th
+ *
+ * Founders use /founders.html.
+ *
+ * No browser-side activation, commissions, pool credits
+ * or payment flags are created here.
+ *
+ * Passwords are not trimmed, logged, placed in URLs,
+ * or saved in browser storage.
+ */
 
 (() => {
-  const API = {
-    signup: "/api/signup",
-    checkout: "/api/billing/create-checkout-session",
-  };
+  "use strict";
 
-  const CONFIG = {
-    activationFee: 25,
-    monthlyFee: 20,
-    billingDay: 10,
-    successUrl:
-      window.location.origin +
-      "/thank-you.html?payment=success&membership=activated",
-    cancelUrl: window.location.origin + "/signup.html?payment=cancelled",
-  };
+  function initialize() {
+    const $ = id =>
+      document.getElementById(id);
 
-  const selectors = {
-    form: "#signupForm",
-    submitButton:
-      "#signupSubmit, #submitSignup, [data-signup-submit], button[type='submit']",
-    paymentBox: "#paymentBox, [data-payment-box]",
-    statusBox: "#signupStatus, [data-signup-status]",
-    referralInput:
-      "#referralName, #referral_name, input[name='referralName'], input[name='referral_name']",
-    referralCodeInput:
-      "#referralCode, #referral_code, input[name='referralCode'], input[name='referral_code']",
-  };
+    const form = $("signupForm");
+    const submit = $("signupSubmitButton");
 
-  const state = {
-    isSubmitting: false,
-    lastSignup: null,
-  };
-
-  function $(selector, root = document) {
-    return root.querySelector(selector);
-  }
-
-  function getForm() {
-    return $(selectors.form) || document.querySelector("form[data-signup-form]");
-  }
-
-  function clean(value) {
-    return String(value || "").trim();
-  }
-
-  function lower(value) {
-    return clean(value).toLowerCase();
-  }
-
-  function getParam(name) {
-    return new URLSearchParams(window.location.search).get(name);
-  }
-
-  function getReferralFromUrl() {
-    return (
-      clean(getParam("ref")) ||
-      clean(getParam("referral")) ||
-      clean(getParam("sponsor")) ||
-      clean(getParam("code"))
-    );
-  }
-
-  function showStatus(message, type = "info") {
-    const box = $(selectors.statusBox);
-
-    if (!box) {
-      if (message && type === "error") {
-        alert(message);
-      }
+    if (
+      !form ||
+      !submit ||
+      form.dataset.signupController === "v2"
+    ) {
       return;
     }
 
-    box.hidden = false;
-    box.textContent = message;
-    box.className = "signup-status";
+    const status = $("signupStatus");
+    const startup = $("signupStartup");
+    const summary = $("signupErrorSummary");
 
-    box.dataset.status = type;
+    if (
+      form.dataset.signupVersion !== "2" ||
+      !status ||
+      !startup ||
+      !summary ||
+      !$("billingConsent")
+    ) {
+      submit.disabled = true;
 
-    if (type === "success") {
-      box.classList.add("success");
-    }
-
-    if (type === "error") {
-      box.classList.add("error");
-    }
-
-    if (type === "warning") {
-      box.classList.add("warning");
-    }
-  }
-
-  function clearStatus() {
-    const box = $(selectors.statusBox);
-
-    if (!box) return;
-
-    box.hidden = true;
-    box.textContent = "";
-    box.className = "signup-status";
-    delete box.dataset.status;
-  }
-
-  function setSubmitting(isSubmitting) {
-    state.isSubmitting = isSubmitting;
-
-    const form = getForm();
-    const button = form?.querySelector(selectors.submitButton) || $(selectors.submitButton);
-
-    if (!button) return;
-
-    if (!button.dataset.originalText) {
-      button.dataset.originalText = button.textContent || "Continue";
-    }
-
-    button.disabled = isSubmitting;
-    button.textContent = isSubmitting
-      ? "Creating account..."
-      : button.dataset.originalText;
-  }
-
-  function setCheckoutLoading(isLoading) {
-    const form = getForm();
-    const button = form?.querySelector(selectors.submitButton) || $(selectors.submitButton);
-
-    if (!button) return;
-
-    button.disabled = isLoading;
-    button.textContent = isLoading ? "Opening secure checkout..." : "Activate Membership";
-  }
-
-  function getInputValue(form, names) {
-    for (const name of names) {
-      const input =
-        form.querySelector(`[name='${name}']`) ||
-        form.querySelector(`#${name}`);
-
-      if (input) {
-        if (input.type === "checkbox") {
-          return input.checked;
-        }
-
-        return clean(input.value);
+      if (status) {
+        status.textContent =
+          "Update signup.html to File 23 before using this signup controller.";
       }
+
+      return;
     }
 
-    return "";
-  }
+    form.dataset.signupController = "v2";
 
-  function setInputValue(input, value) {
-    if (!input || !value) return;
+    const API = Object.freeze({
+      signup: "/api/signup",
+      checkout: "/api/billing/create-checkout-session",
+    });
 
-    if (!clean(input.value)) {
-      input.value = value;
-    }
-  }
+    const STATES = new Set(
+      (
+        "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY " +
+        "LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND " +
+        "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY"
+      ).split(" ")
+    );
 
-  function getSignupData(form) {
-    const firstName = getInputValue(form, ["firstName", "first_name", "first-name"]);
-    const lastName = getInputValue(form, ["lastName", "last_name", "last-name"]);
-    const email = lower(getInputValue(form, ["email", "emailAddress", "email_address"]));
-    const phone = getInputValue(form, ["phone", "phoneNumber", "phone_number"]);
-    const city = getInputValue(form, ["city"]);
-    const stateValue = getInputValue(form, ["state"]);
-    const referralName = getInputValue(form, [
-      "referralName",
-      "referral_name",
-      "sponsor",
-      "sponsorName",
-      "sponsor_name",
-    ]);
-    const referralCode =
-      getInputValue(form, ["referralCode", "referral_code"]) || getReferralFromUrl();
+    const UUID =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-    const interest = getInputValue(form, ["interest", "primaryInterest", "primary_interest"]);
-    const goals = getInputValue(form, ["goals", "goal", "message"]);
-    const password = getInputValue(form, ["password"]);
-    const confirmPassword = getInputValue(form, [
+    const editableIds = [
+      "firstName",
+      "lastName",
+      "email",
+      "phone",
+      "password",
       "confirmPassword",
-      "confirm_password",
-      "passwordConfirm",
-      "password_confirm",
-    ]);
+      "city",
+      "state",
+      "referralName",
+      "referralCode",
+      "interest",
+      "goals",
+      "agree",
+      "billingConsent",
+    ];
 
-    const agreed =
-      Boolean(getInputValue(form, ["agreed", "agree", "terms", "termsAccepted"])) ||
-      Boolean(form.querySelector("[name='agreed']")?.checked) ||
-      Boolean(form.querySelector("[name='terms']")?.checked);
+    const resumeDisabledIds = [
+      "firstName",
+      "lastName",
+      "phone",
+      "confirmPassword",
+      "city",
+      "state",
+      "referralName",
+      "referralCode",
+      "interest",
+      "goals",
+    ];
 
-    const fullName = [firstName, lastName].filter(Boolean).join(" ");
+    let busy = false;
+    let frozen = null;
+    let member = null;
+    let resume = false;
+    let completed = false;
+    let leaving = false;
+    let referralConflict = false;
 
-    return {
-      firstName,
-      first_name: firstName,
+    const clean = value =>
+      typeof value === "string"
+        ? value.trim()
+        : "";
 
-      lastName,
-      last_name: lastName,
+    const value = id =>
+      $(id)?.value ?? "";
 
-      fullName,
-      full_name: fullName,
+    class SignupFlowError extends Error {
+      constructor(code, message, status = 0) {
+        super(message);
 
-      email,
-      phone,
-      city,
-      state: stateValue,
-
-      referralName,
-      referral_name: referralName,
-
-      referralCode,
-      referral_code: referralCode,
-
-      interest,
-      goals,
-
-      password,
-      confirmPassword,
-      confirm_password: confirmPassword,
-
-      agreed,
-
-      source: "cardleo_rewards_signup",
-      signup_page: window.location.pathname,
-
-      activation_fee_amount: CONFIG.activationFee,
-      monthly_fee_amount: CONFIG.monthlyFee,
-      billing_day: CONFIG.billingDay,
-
-      payment_status: "payment_pending",
-      membership_status: "payment_pending",
-      approval_status: "payment_pending",
-    };
-  }
-
-  function validateSignup(data) {
-    if (!data.firstName) {
-      return "Please enter your first name.";
+        this.code = code;
+        this.status = status;
+      }
     }
 
-    if (!data.lastName) {
-      return "Please enter your last name.";
-    }
-
-    if (!data.email) {
-      return "Please enter your email address.";
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
-      return "Please enter a valid email address.";
-    }
-
-    if (!data.phone) {
-      return "Please enter your phone number.";
-    }
-
-    if (!data.password) {
-      return "Please create a password.";
-    }
-
-    if (data.password.length < 8) {
-      return "Your password must be at least 8 characters.";
-    }
-
-    if (data.confirmPassword && data.password !== data.confirmPassword) {
-      return "Your passwords do not match.";
-    }
-
-    if (!data.agreed) {
-      return "Please agree to the terms before continuing.";
-    }
-
-    return "";
-  }
-
-  async function fetchJson(url, options = {}) {
-    const response = await fetch(url, {
-      method: options.method || "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
-
-    const payload = await response.json().catch(() => ({}));
-
-    if (!response.ok || payload?.success === false || payload?.ok === false) {
-      const error = new Error(
-        payload?.message || payload?.error || "Request failed."
+    const fail = (
+      code,
+      message,
+      status = 0
+    ) =>
+      new SignupFlowError(
+        code,
+        message,
+        status
       );
-      error.status = response.status;
-      error.payload = payload;
-      throw error;
-    }
 
-    return payload?.data && typeof payload.data === "object" ? payload.data : payload;
-  }
+    const resumeButton =
+      document.createElement("button");
 
-  function getSignupId(payload) {
-    return (
-      clean(payload?.signup?.id) ||
-      clean(payload?.member?.id) ||
-      clean(payload?.profile?.id) ||
-      clean(payload?.id) ||
-      clean(payload?.signup_id) ||
-      clean(payload?.signupId)
+    resumeButton.id =
+      "signupResumeButton";
+
+    resumeButton.type =
+      "button";
+
+    resumeButton.className =
+      "btn btn-secondary btn-full";
+
+    form.parentElement.insertBefore(
+      resumeButton,
+      form
     );
-  }
 
-  function getCheckoutUrl(payload) {
-    return (
-      clean(payload?.url) ||
-      clean(payload?.checkout_url) ||
-      clean(payload?.checkoutUrl) ||
-      clean(payload?.payment_url) ||
-      clean(payload?.paymentUrl) ||
-      clean(payload?.redirectTo)
+    const billingDate =
+      document.createElement("p");
+
+    billingDate.id =
+      "signupFirstMonthlyCharge";
+
+    billingDate.className =
+      "password-hint";
+
+    billingDate.hidden = true;
+
+    $("signup-billing-help").after(
+      billingDate
     );
-  }
 
-  async function createSignup(data) {
-    return fetchJson(API.signup, {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-  }
-
-  async function createCheckoutSession(signupPayload, originalData) {
-    const signup = signupPayload?.signup || signupPayload?.member || signupPayload || {};
-    const signupId = getSignupId(signupPayload) || getSignupId(signup);
-
-    return fetchJson(API.checkout, {
-      method: "POST",
-      body: JSON.stringify({
-        signup_id: signupId,
-        signupId,
-
-        email: originalData.email || signup.email,
-
-        firstName: originalData.firstName || signup.firstName || signup.first_name,
-        first_name: originalData.firstName || signup.firstName || signup.first_name,
-
-        lastName: originalData.lastName || signup.lastName || signup.last_name,
-        last_name: originalData.lastName || signup.lastName || signup.last_name,
-
-        fullName: originalData.fullName || signup.fullName || signup.full_name,
-        full_name: originalData.fullName || signup.fullName || signup.full_name,
-
-        phone: originalData.phone || signup.phone,
-
-        activation_fee_amount: CONFIG.activationFee,
-        monthly_fee_amount: CONFIG.monthlyFee,
-        billing_day: CONFIG.billingDay,
-
-        success_url:
-          CONFIG.successUrl +
-          "&signup_id=" +
-          encodeURIComponent(signupId || "") +
-          "&session_id={CHECKOUT_SESSION_ID}",
-
-        cancel_url:
-          CONFIG.cancelUrl +
-          "&signup_id=" +
-          encodeURIComponent(signupId || ""),
-      }),
-    });
-  }
-
-  function renderPaymentBox() {
-    const box = $(selectors.paymentBox);
-
-    if (!box) return;
-
-    box.innerHTML = `
-      <div class="payment-box-inner">
-        <div class="payment-box-header">
-          <span class="payment-eyebrow">Membership Activation</span>
-          <strong>$25 today + $20/month</strong>
-        </div>
-
-        <div class="payment-box-grid">
-          <div>
-            <span>Activation Fee</span>
-            <strong>$25 one time</strong>
-          </div>
-
-          <div>
-            <span>Monthly Membership</span>
-            <strong>$20/month</strong>
-          </div>
-
-          <div>
-            <span>Billing Date</span>
-            <strong>10th monthly</strong>
-          </div>
-
-          <div>
-            <span>Approval</span>
-            <strong>Automatic after payment</strong>
-          </div>
-        </div>
-
-        <p>
-          After successful payment, your account is automatically approved and
-          your member portal access is unlocked.
-        </p>
-      </div>
-    `;
-  }
-
-  function addPaymentBoxIfMissing() {
-    const form = getForm();
-
-    if (!form || $(selectors.paymentBox)) return;
-
-    const box = document.createElement("div");
-    box.id = "paymentBox";
-    box.setAttribute("data-payment-box", "true");
-
-    const submitButton = form.querySelector(selectors.submitButton);
-
-    if (submitButton?.parentElement) {
-      submitButton.parentElement.insertAdjacentElement("beforebegin", box);
-    } else {
-      form.appendChild(box);
+    function message(
+      text,
+      tone = "info"
+    ) {
+      status.textContent = text;
+      status.className = `signup-status ${tone}`;
+      status.dataset.status = tone;
     }
 
-    renderPaymentBox();
-  }
+    function clearError() {
+      summary.textContent = "";
+      summary.hidden = true;
 
-  function addStatusBoxIfMissing() {
-    const form = getForm();
-
-    if (!form || $(selectors.statusBox)) return;
-
-    const box = document.createElement("div");
-    box.id = "signupStatus";
-    box.setAttribute("data-signup-status", "true");
-    box.className = "signup-status";
-    box.hidden = true;
-
-    form.prepend(box);
-  }
-
-  function applyReferralFromUrl() {
-    const referral = getReferralFromUrl();
-
-    if (!referral) return;
-
-    const referralInput = $(selectors.referralInput);
-    const referralCodeInput = $(selectors.referralCodeInput);
-
-    setInputValue(referralInput, referral);
-    setInputValue(referralCodeInput, referral);
-  }
-
-  function handlePaymentCancelledNotice() {
-    const payment = lower(getParam("payment"));
-    const status = lower(getParam("status"));
-
-    if (payment === "cancelled" || payment === "canceled") {
-      showStatus(
-        "Payment was cancelled. You can complete your Card Leo Rewards activation below.",
-        "warning"
-      );
-      return;
+      for (const id of editableIds) {
+        $(id)?.removeAttribute(
+          "aria-invalid"
+        );
+      }
     }
 
-    if (status === "payment_required" || status === "payment_pending") {
-      showStatus(
-        "Complete payment to activate your membership and unlock portal access.",
-        "warning"
-      );
-    }
-  }
+    function report(error) {
+      const text =
+        error instanceof SignupFlowError
+          ? error.message
+          : "Unable to complete this request. Keep the same account and try again.";
 
-  async function handleSubmit(event) {
-    event.preventDefault();
+      summary.textContent = text;
+      summary.hidden = false;
+      summary.focus();
 
-    if (state.isSubmitting) return;
-
-    const form = getForm();
-
-    if (!form) return;
-
-    clearStatus();
-
-    const data = getSignupData(form);
-    const validationError = validateSignup(data);
-
-    if (validationError) {
-      showStatus(validationError, "error");
-      return;
+      message(text, "error");
     }
 
-    setSubmitting(true);
+    function paint() {
+      const locked =
+        busy ||
+        Boolean(frozen) ||
+        completed ||
+        leaving;
 
-    try {
-      showStatus("Creating your Card Leo Rewards account...", "info");
+      for (const id of editableIds) {
+        const input = $(id);
 
-      const signupPayload = await createSignup(data);
-      state.lastSignup = signupPayload;
+        if (input) {
+          input.disabled =
+            locked ||
+            (
+              resume &&
+              resumeDisabledIds.includes(id)
+            );
+        }
+      }
 
-      showStatus(
-        "Account created. Opening secure payment for your $25 activation and $20 monthly membership...",
-        "success"
+      submit.disabled =
+        busy ||
+        completed ||
+        leaving ||
+        referralConflict;
+
+      submit.textContent = busy
+        ? "Please wait…"
+        : completed
+          ? "Payment verification pending"
+          : frozen
+            ? member
+              ? "Retry secure checkout"
+              : "Retry the same signup"
+            : resume
+              ? "Resume regular membership checkout"
+              : "Continue To Secure Payment";
+
+      resumeButton.disabled = locked;
+
+      resumeButton.textContent = resume
+        ? "Create a new regular membership account"
+        : "Already created an account? Resume checkout";
+
+      form.setAttribute(
+        "aria-busy",
+        String(busy)
       );
 
-      setCheckoutLoading(true);
+      form.classList.toggle(
+        "is-submitting",
+        busy
+      );
+    }
 
-      const checkoutPayload = await createCheckoutSession(signupPayload, data);
-      const checkoutUrl = getCheckoutUrl(checkoutPayload);
+    function invalid(id, text) {
+      $(id)?.setAttribute(
+        "aria-invalid",
+        "true"
+      );
 
-      if (!checkoutUrl) {
-        throw new Error(
-          "Signup was saved, but checkout did not return a payment link."
+      throw fail(
+        "VALIDATION_FAILED",
+        text,
+        400
+      );
+    }
+
+    function normalizeReferral(
+      raw,
+      depth = 0
+    ) {
+      const text = clean(raw);
+
+      if (!text) {
+        return "";
+      }
+
+      if (
+        depth > 3 ||
+        text.length > 2048
+      ) {
+        throw fail(
+          "INVALID_REFERRAL_CODE",
+          "Enter a valid referral code or invitation link.",
+          400
         );
       }
 
-      window.location.href = checkoutUrl;
-    } catch (error) {
-      console.error("[signup] error:", error);
+      if (/^https?:\/\//i.test(text)) {
+        let url;
 
-      showStatus(
-        error?.message ||
-          "We could not complete signup right now. Please try again.",
-        "error"
+        try {
+          url = new URL(text);
+        } catch {
+          throw fail(
+            "INVALID_REFERRAL_CODE",
+            "The referral link is invalid.",
+            400
+          );
+        }
+
+        if (
+          url.username ||
+          url.password
+        ) {
+          throw fail(
+            "INVALID_REFERRAL_CODE",
+            "Use a referral link without embedded login credentials.",
+            400
+          );
+        }
+
+        const codes = [
+          "ref",
+          "referral",
+          "referral_code",
+          "sponsor",
+          "code",
+        ]
+          .flatMap(key =>
+            url.searchParams.getAll(key)
+          )
+          .filter(item => clean(item));
+
+        if (!codes.length) {
+          throw fail(
+            "INVALID_REFERRAL_CODE",
+            "The invitation link does not contain a referral code.",
+            400
+          );
+        }
+
+        const normalized = codes.map(item =>
+          normalizeReferral(
+            item,
+            depth + 1
+          )
+        );
+
+        if (
+          new Set(normalized).size !== 1
+        ) {
+          throw fail(
+            "REFERRAL_CONFLICT",
+            "The invitation contains conflicting referral codes. Ask your sponsor for the correct link.",
+            400
+          );
+        }
+
+        return normalized[0];
+      }
+
+      const code = text.replace(
+        /^(?:ref|referral|referral_code|sponsor|code)=/i,
+        ""
       );
 
-      setSubmitting(false);
-      setCheckoutLoading(false);
-    }
-  }
+      if (
+        !/^[A-Za-z0-9._@-]{1,100}$/.test(code)
+      ) {
+        throw fail(
+          "INVALID_REFERRAL_CODE",
+          "Enter the exact referral code or a valid invitation link.",
+          400
+        );
+      }
 
-  function enhanceSubmitButtonText() {
-    const form = getForm();
-    const button = form?.querySelector(selectors.submitButton) || $(selectors.submitButton);
-
-    if (!button) return;
-
-    const current = clean(button.textContent).toLowerCase();
-
-    if (
-      !current ||
-      current === "submit" ||
-      current === "sign up" ||
-      current === "join now" ||
-      current === "create account"
-    ) {
-      button.textContent = "Activate Membership";
+      return code.toLowerCase();
     }
 
-    button.dataset.originalText = button.textContent;
-  }
+    function updateFounderLink(code) {
+      const link =
+        $("founderSignupLink");
 
-  function injectSignupStyles() {
-    if (document.getElementById("cardleo-signup-js-styles")) return;
+      if (link) {
+        link.href = code
+          ? `/founders.html?ref=${encodeURIComponent(code)}`
+          : "/founders.html";
+      }
+    }
 
-    const style = document.createElement("style");
-    style.id = "cardleo-signup-js-styles";
-    style.textContent = `
-      .signup-status {
-        margin-bottom: 1rem;
-        padding: 1rem;
-        border-radius: 16px;
-        border: 1px solid rgba(231, 182, 79, 0.22);
-        background: rgba(255, 255, 255, 0.045);
-        color: rgba(248, 243, 231, 0.78);
-        line-height: 1.55;
+    function showReferral(code) {
+      const notice =
+        $("referralNotice");
+
+      if (notice) {
+        notice.textContent = code
+          ? "Referral code entered. Your sponsor will be verified by the server before signup completes."
+          : "";
+
+        notice.classList.toggle(
+          "show",
+          Boolean(code)
+        );
       }
 
-      .signup-status.success {
-        border-color: rgba(72, 240, 107, 0.25);
-        background: rgba(72, 240, 107, 0.1);
-        color: #bfffe5;
+      updateFounderLink(code);
+    }
+
+    function setupReferral() {
+      const query =
+        new URLSearchParams(
+          window.location.search
+        );
+
+      const supplied = [
+        "ref",
+        "referral",
+        "referral_code",
+        "sponsor",
+        "code",
+      ]
+        .flatMap(key =>
+          query.getAll(key)
+        )
+        .filter(item => clean(item));
+
+      if (!supplied.length) {
+        showReferral("");
+        return;
       }
 
-      .signup-status.error {
-        border-color: rgba(255, 118, 118, 0.25);
-        background: rgba(255, 118, 118, 0.1);
-        color: #ffd2d8;
+      const codes = supplied.map(item =>
+        normalizeReferral(item)
+      );
+
+      if (
+        new Set(codes).size !== 1
+      ) {
+        throw fail(
+          "REFERRAL_CONFLICT",
+          "This URL contains different referral codes. Enter the correct code in the referral field before continuing.",
+          400
+        );
       }
 
-      .signup-status.warning {
-        border-color: rgba(255, 209, 102, 0.28);
-        background: rgba(255, 209, 102, 0.1);
-        color: #ffeaa6;
+      $("referralCode").value =
+        codes[0];
+
+      showReferral(codes[0]);
+    }
+
+    function payload() {
+      // Preserve password spaces exactly.
+      const password =
+        value("password");
+
+      const email =
+        clean(value("email"))
+          .toLowerCase();
+
+      if (
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        email.length > 254
+      ) {
+        invalid(
+          "email",
+          "Enter a valid email address."
+        );
       }
 
-      #paymentBox,
-      [data-payment-box] {
-        margin: 1.25rem 0;
+      if (
+        password.length < 8 ||
+        password.length > 128
+      ) {
+        invalid(
+          "password",
+          "Use a password between 8 and 128 characters."
+        );
       }
 
-      .payment-box-inner {
-        padding: 1.1rem;
-        border-radius: 20px;
-        border: 1px solid rgba(231, 182, 79, 0.24);
-        background:
-          radial-gradient(circle at top right, rgba(231, 182, 79, 0.13), transparent 34%),
-          rgba(255, 255, 255, 0.04);
-        color: rgba(248, 243, 231, 0.78);
+      if (
+        !$("agree").checked ||
+        !$("billingConsent").checked
+      ) {
+        invalid(
+          "billingConsent",
+          "Accept the terms and recurring membership billing acknowledgment."
+        );
       }
 
-      .payment-box-header {
-        display: grid;
-        gap: 0.35rem;
-        margin-bottom: 1rem;
+      if (resume) {
+        return {
+          email,
+          password,
+        };
       }
 
-      .payment-box-header .payment-eyebrow {
-        color: #e7b64f;
-        font-size: 0.76rem;
-        font-weight: 900;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
+      if (
+        password !==
+        value("confirmPassword")
+      ) {
+        invalid(
+          "confirmPassword",
+          "Passwords must match."
+        );
       }
 
-      .payment-box-header strong {
-        color: #f8f3e7;
-        font-size: 1.35rem;
+      const firstName =
+        clean(value("firstName"));
+
+      const lastName =
+        clean(value("lastName"));
+
+      if (
+        firstName.length < 2 ||
+        firstName.length > 80
+      ) {
+        invalid(
+          "firstName",
+          "Enter a first name between 2 and 80 characters."
+        );
       }
 
-      .payment-box-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.75rem;
+      if (
+        lastName.length < 2 ||
+        lastName.length > 80
+      ) {
+        invalid(
+          "lastName",
+          "Enter a last name between 2 and 80 characters."
+        );
       }
 
-      .payment-box-grid div {
-        padding: 0.85rem;
-        border-radius: 16px;
-        border: 1px solid rgba(231, 182, 79, 0.14);
-        background: rgba(255, 255, 255, 0.035);
+      const selected =
+        value("state");
+
+      if (!STATES.has(selected)) {
+        invalid(
+          "state",
+          "Select your enrollment state."
+        );
       }
 
-      .payment-box-grid span {
-        display: block;
-        margin-bottom: 0.3rem;
-        color: rgba(248, 243, 231, 0.6);
-        font-size: 0.82rem;
+      const phone =
+        clean(value("phone"));
+
+      const phoneDigits =
+        phone.replace(/\D/g, "");
+
+      if (
+        !phone ||
+        !/^[+\d\s().-]+$/.test(phone) ||
+        phoneDigits.length < 10 ||
+        phoneDigits.length > 15
+      ) {
+        invalid(
+          "phone",
+          "Enter a valid phone number."
+        );
       }
 
-      .payment-box-grid strong {
-        color: #f7d98b;
+      const referralCode =
+        normalizeReferral(
+          value("referralCode")
+        );
+
+      showReferral(referralCode);
+
+      return {
+        membershipType: "regular",
+
+        firstName,
+        lastName,
+        email,
+        phone,
+
+        city:
+          clean(value("city")),
+
+        state:
+          selected,
+
+        password,
+
+        confirmPassword:
+          value("confirmPassword"),
+
+        referralName:
+          clean(value("referralName")),
+
+        referralCode,
+
+        interest:
+          clean(value("interest")),
+
+        goals:
+          clean(value("goals")),
+
+        agreed: true,
+        billingConsent: true,
+
+        source:
+          "cardleo_rewards_signup",
+
+        signup_page:
+          "/signup.html",
+      };
+    }
+
+    async function post(path, body) {
+      const controller =
+        new AbortController();
+
+      const timer = setTimeout(
+        () => controller.abort(),
+        25000
+      );
+
+      try {
+        const response = await fetch(
+          path,
+          {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            redirect: "error",
+
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+            },
+
+            body:
+              JSON.stringify(body),
+
+            signal:
+              controller.signal,
+          }
+        );
+
+        let data;
+
+        try {
+          data = await response.json();
+        } catch {
+          throw fail(
+            "UNREADABLE_RESPONSE",
+            "The request result could not be confirmed. Retry with the same account details."
+          );
+        }
+
+        if (
+          !response.ok ||
+          data?.success === false ||
+          data?.ok === false
+        ) {
+          const code =
+            typeof data?.code === "string"
+              ? data.code
+              : `HTTP_${response.status}`;
+
+          const messages = {
+            SIGNUP_ALREADY_EXISTS:
+              "This account already exists. Use Member Login or resume checkout with its matching email and password.",
+
+            SIGNUP_VALIDATION_FAILED:
+              "Check your signup details, enrollment state and password confirmation.",
+
+            INVALID_REFERRAL_CODE:
+              "The referral code was not found. Check the exact code with your sponsor.",
+
+            REFERRAL_SPONSOR_NOT_ELIGIBLE:
+              "This sponsor cannot currently recruit new members. Confirm the code with your sponsor.",
+
+            MEMBER_LOGIN_REQUIRED:
+              "Use the matching account email and password. If another account is signed in, sign out before continuing.",
+
+            CHECKOUT_IDENTITY_MISMATCH:
+              "The signed-in account does not match this signup. Sign out of the other account, then retry with these same details.",
+
+            FOUNDER_CHECKOUT_REQUIRED:
+              "This account belongs in founder checkout. Use the Founder Membership link; do not pay regular enrollment again.",
+
+            FOUNDER_EXEMPT_FROM_REGULAR_FEES:
+              "Founders do not pay regular enrollment or monthly fees. Use Member Login to access your account.",
+
+            MEMBERSHIP_BILLING_ACTION_REQUIRED:
+              "Enrollment or subscription history already exists. Sign in and use Billing to recover your membership; do not pay enrollment again.",
+
+            EXISTING_SUBSCRIPTION_REQUIRES_ACTION:
+              "A subscription already exists. Sign in and use Billing instead of opening another subscription.",
+
+            CHECKOUT_DISABLED:
+              "Membership checkout is not enabled yet. Your signup can be retained until payment testing is configured.",
+
+            SIGNUP_SETUP_INCOMPLETE:
+              "Signup setup is incomplete. Retry the same signup details before starting checkout.",
+
+            RATE_LIMITED:
+              "Too many requests. Wait before retrying the same request.",
+          };
+
+          throw fail(
+            code,
+
+            messages[code] ||
+              "This request needs retry or support review. Keep the same account and do not start another payment.",
+
+            response.status
+          );
+        }
+
+        return data;
+      } catch (error) {
+        if (
+          error instanceof SignupFlowError
+        ) {
+          throw error;
+        }
+
+        throw fail(
+          "NETWORK_RETRY_REQUIRED",
+          "The server response could not be confirmed. Retry with the same account details; do not start a second payment."
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function validateSignup(response) {
+      const data =
+        response?.data;
+
+      if (
+        !data ||
+        !UUID.test(data.id || "") ||
+        data.email?.toLowerCase() !==
+          frozen.email ||
+        data.signupComplete !== true ||
+        data.requestedMembershipType !==
+          "regular" ||
+        data.enrollmentState !==
+          frozen.state ||
+        data.paymentVerified !== false
+      ) {
+        throw fail(
+          "SIGNUP_NOT_CONFIRMED",
+          "Signup completion could not be verified. Retry the same details before starting payment."
+        );
       }
 
-      .payment-box-inner p {
-        margin: 1rem 0 0;
-        color: rgba(248, 243, 231, 0.68);
-        line-height: 1.6;
+      return {
+        id: data.id,
+        email: data.email.toLowerCase(),
+      };
+    }
+
+    function verifiedCheckout(response) {
+      const sessionId =
+        response?.session_id ||
+        response?.sessionId;
+
+      if (
+        !UUID.test(
+          response?.signup_id || ""
+        ) ||
+        !/^cs_[A-Za-z0-9_]+$/.test(
+          sessionId || ""
+        ) ||
+        (
+          member &&
+          member.id !==
+            response.signup_id
+        )
+      ) {
+        throw fail(
+          "CHECKOUT_NOT_VERIFIED",
+          "The checkout account could not be verified. Retry the same request."
+        );
       }
 
-      @media (max-width: 640px) {
-        .payment-box-grid {
-          grid-template-columns: 1fr;
+      if (
+        response.pricing?.activationFee !== 25 ||
+        response.pricing.monthlyFee !== 20 ||
+        response.pricing.billingDay !== 10 ||
+        response.pricing.currency !== "USD" ||
+        response.provisioning
+          ?.activatedAtCheckout !== false
+      ) {
+        throw fail(
+          "CHECKOUT_NOT_VERIFIED",
+          "Checkout pricing or activation status could not be verified. Do not start another payment."
+        );
+      }
+
+      if (
+        response.paymentVerificationPending === true &&
+        response.url === null
+      ) {
+        return null;
+      }
+
+      const raw =
+        response.checkout_url ||
+        response.checkoutUrl ||
+        response.url;
+
+      let url;
+
+      try {
+        url = new URL(raw);
+      } catch {
+        throw fail(
+          "INVALID_CHECKOUT_URL",
+          "A valid Stripe checkout link was not returned. Retry the same account."
+        );
+      }
+
+      if (
+        url.protocol !== "https:" ||
+        url.hostname !== "checkout.stripe.com" ||
+        url.username ||
+        url.password ||
+        (
+          url.port &&
+          url.port !== "443"
+        )
+      ) {
+        throw fail(
+          "INVALID_CHECKOUT_URL",
+          "The checkout destination could not be verified. Do not enter payment details."
+        );
+      }
+
+      return url.href;
+    }
+
+    function displayBillingDate(response) {
+      const date =
+        response.first_monthly_charge_date;
+
+      if (
+        typeof date !== "string" ||
+        !/^\d{4}-\d{2}-10$/.test(date) ||
+        !Number.isFinite(
+          Date.parse(
+            `${date}T12:00:00Z`
+          )
+        )
+      ) {
+        return;
+      }
+
+      const formatted =
+        new Date(
+          `${date}T12:00:00Z`
+        ).toLocaleDateString(
+          undefined,
+          {
+            timeZone: "UTC",
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+          }
+        );
+
+      billingDate.textContent =
+        `First $20 monthly charge: ${formatted}.`;
+
+      billingDate.hidden = false;
+    }
+
+    async function handleSubmit(event) {
+      event.preventDefault();
+
+      if (
+        busy ||
+        completed ||
+        leaving ||
+        referralConflict
+      ) {
+        return;
+      }
+
+      clearError();
+
+      if (
+        clean(value("website"))
+      ) {
+        message(
+          "Unable to submit this form.",
+          "error"
+        );
+
+        return;
+      }
+
+      if (!frozen) {
+        if (
+          !form.reportValidity()
+        ) {
+          return;
+        }
+
+        try {
+          frozen = payload();
+        } catch (error) {
+          report(error);
+          return;
         }
       }
-    `;
 
-    document.head.appendChild(style);
+      busy = true;
+      paint();
+
+      let stage = "checkout";
+
+      try {
+        if (
+          !resume &&
+          !member
+        ) {
+          stage = "signup";
+
+          message(
+            "Step 1 of 2: Creating your pending member account…"
+          );
+
+          member = validateSignup(
+            await post(
+              API.signup,
+              frozen
+            )
+          );
+        }
+
+        stage = "checkout";
+
+        message(
+          "Step 2 of 2: Verifying your account and preparing secure Stripe checkout…"
+        );
+
+        const response = await post(
+          API.checkout,
+          {
+            ...(member
+              ? {
+                  signup_id:
+                    member.id,
+                }
+              : {}),
+
+            email:
+              frozen.email,
+
+            password:
+              frozen.password,
+          }
+        );
+
+        const url =
+          verifiedCheckout(response);
+
+        displayBillingDate(response);
+
+        if (url === null) {
+          completed = true;
+          frozen = null;
+
+          $("password").value = "";
+          $("confirmPassword").value = "";
+
+          message(
+            "Checkout has completed. Payment verification and benefit activation are pending. Use Member Login to check your account; do not pay again.",
+            "warning"
+          );
+
+          return;
+        }
+
+        leaving = true;
+        frozen = null;
+
+        $("password").value = "";
+        $("confirmPassword").value = "";
+
+        message(
+          "Opening Stripe secure checkout…",
+          "success"
+        );
+
+        window.location.assign(url);
+      } catch (error) {
+        /*
+         * Only explicit pre-creation failures permit editing.
+         *
+         * Timeouts and 503 responses may follow a committed
+         * signup, so retain the same signup snapshot.
+         */
+        if (
+          stage === "signup" &&
+          [
+            "SIGNUP_VALIDATION_FAILED",
+            "INVALID_REFERRAL_CODE",
+            "REFERRAL_SPONSOR_NOT_ELIGIBLE",
+            "SIGNUP_ALREADY_EXISTS",
+          ].includes(error.code)
+        ) {
+          frozen = null;
+        }
+
+        /*
+         * A rejected password during resume must remain
+         * editable without creating another signup.
+         */
+        if (
+          resume &&
+          error.status === 401 &&
+          error.code === "MEMBER_LOGIN_REQUIRED"
+        ) {
+          frozen = null;
+        }
+
+        report(error);
+      } finally {
+        busy = false;
+        paint();
+      }
+    }
+
+    resumeButton.addEventListener(
+      "click",
+      () => {
+        if (
+          busy ||
+          frozen ||
+          completed ||
+          leaving
+        ) {
+          return;
+        }
+
+        resume = !resume;
+
+        clearError();
+
+        message(
+          resume
+            ? "Enter the existing regular account email and password. The server will reuse its eligible checkout or direct you to Billing."
+            : "Complete the regular membership signup form."
+        );
+
+        paint();
+      }
+    );
+
+    $("referralCode").addEventListener(
+      "input",
+      () => {
+        if (
+          frozen ||
+          busy
+        ) {
+          return;
+        }
+
+        referralConflict = false;
+
+        clearError();
+
+        try {
+          showReferral(
+            normalizeReferral(
+              value("referralCode")
+            )
+          );
+        } catch {
+          showReferral("");
+        }
+
+        paint();
+      }
+    );
+
+    form.addEventListener(
+      "submit",
+      handleSubmit
+    );
+
+    window.addEventListener(
+      "pagehide",
+      () => {
+        frozen = null;
+
+        $("password").value = "";
+        $("confirmPassword").value = "";
+      }
+    );
+
+    window.addEventListener(
+      "pageshow",
+      event => {
+        if (event.persisted) {
+          window.location.reload();
+        }
+      }
+    );
+
+    try {
+      setupReferral();
+    } catch (error) {
+      referralConflict = true;
+      report(error);
+    }
+
+    const query =
+      new URLSearchParams(
+        window.location.search
+      );
+
+    if (
+      query.get("payment") === "cancelled" ||
+      query.get("payment") === "canceled"
+    ) {
+      message(
+        "Checkout was closed. No payment is assumed. Resume with your existing account to check its checkout before making another payment.",
+        "warning"
+      );
+    }
+
+    startup.hidden = true;
+
+    paint();
   }
 
-  function init() {
-    const form = getForm();
-
-    if (!form) return;
-
-    injectSignupStyles();
-    addStatusBoxIfMissing();
-    addPaymentBoxIfMissing();
-    renderPaymentBox();
-    applyReferralFromUrl();
-    enhanceSubmitButtonText();
-    handlePaymentCancelledNotice();
-
-    form.addEventListener("submit", handleSubmit);
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
+  if (
+    document.readyState === "loading"
+  ) {
+    document.addEventListener(
+      "DOMContentLoaded",
+      initialize,
+      {
+        once: true,
+      }
+    );
   } else {
-    init();
+    initialize();
   }
 })();

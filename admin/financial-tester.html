@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Card Leo Rewards administrator financial diagnostics and isolated model review.">
+  <title>Financial Tester | Card Leo Rewards</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080909;
+      --panel: #111310;
+      --line: #3d3728;
+      --gold: #f2cb74;
+      --ink: #f8f4e9;
+      --muted: #c0bcae;
+      --green: #9be5ba;
+      --red: #ffb2b7;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-padding-top: 1rem; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at top right, #302717 0, transparent 48%), var(--bg);
+      color: var(--ink);
+      font: 1rem/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    a { color: var(--gold); text-underline-offset: 4px; }
+    button, input, select { font: inherit; }
+    button, a { touch-action: manipulation; }
+    :focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
+    .skip { position: absolute; top: -100px; left: 1rem; z-index: 5; padding: .8rem; background: var(--gold); color: #161209; }
+    .skip:focus { top: 1rem; }
+    .shell { max-width: 1440px; margin: auto; padding: 1.5rem; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 1.2rem; padding: .5rem 0 1.5rem; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: .85rem; }
+    .logo { display: grid; place-items: center; flex-shrink: 0; width: 50px; height: 50px; border-radius: 15px; background: linear-gradient(135deg, #ffe8ac, #d5a64b); color: #17130b; font-weight: 900; }
+    .brand small { display: block; color: var(--muted); }
+    nav, .actions { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
+    nav a, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .65rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: #161813; color: var(--ink); text-decoration: none; }
+    nav a[aria-current="page"] { border-color: var(--gold); color: var(--gold); }
+    button { cursor: pointer; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .primary { background: linear-gradient(135deg, #ffe3a1, #e7b954); color: #171209; border-color: var(--gold); font-weight: 800; }
+    .hero { display: grid; grid-template-columns: 1.4fr 1fr; align-items: center; gap: 2rem; padding: 2.5rem 0; }
+    .eyebrow { color: var(--gold); font-size: .8rem; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+    h1 { margin: .6rem 0 1rem; font-size: clamp(2.2rem, 5vw, 4.2rem); line-height: 1.08; letter-spacing: -.04em; }
+    h2 { margin: 0 0 .6rem; font-size: 1.4rem; line-height: 1.3; }
+    h3 { margin: 0 0 .5rem; font-size: 1rem; }
+    p { margin: .5rem 0 1rem; }
+    .muted, small { color: var(--muted); }
+    .panel, .metric, .boundary { background: linear-gradient(145deg, #1b1c16, #0f110e); border: 1px solid var(--line); border-radius: 20px; }
+    .panel { padding: 1.4rem; margin-bottom: 1.3rem; }
+    .boundary { padding: 1.6rem; }
+    .boundary strong { display: block; font-size: 1.6rem; color: var(--gold); }
+    .boundary p:last-child, .panel > p:last-child { margin-bottom: 0; }
+    .notice { padding: 1rem 1.15rem; border-radius: 12px; border: 1px solid #786034; background: #211c12; }
+    .notice.error { border-color: #875055; color: var(--red); background: #25181b; }
+    #message { white-space: pre-wrap; overflow-wrap: anywhere; margin: 1rem 0 0; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.3rem; }
+    .metric { padding: 1.2rem; min-width: 0; }
+    .metric span, .metric small { display: block; }
+    .metric span { color: var(--muted); }
+    .metric strong { display: block; margin: .4rem 0; font-size: 1.7rem; line-height: 1.2; overflow-wrap: anywhere; }
+    .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+    .badge { display: inline-block; padding: .25rem .7rem; border: 1px solid #796135; border-radius: 30px; color: var(--gold); font-size: .85rem; font-weight: 700; }
+    .jump-links { margin: 1.3rem 0; }
+    .jump-links a { font-size: .9rem; }
+    .legend { display: flex; flex-wrap: wrap; gap: .6rem 1.5rem; margin: .8rem 0 0; padding: 0; list-style: none; }
+    .legend li { margin: 0; font-size: .9rem; }
+    .PASS { color: var(--green); }
+    .FAIL, .BLOCKED { color: var(--red); }
+    .NOT_RUN, .NOT_VERIFIED { color: var(--gold); }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; min-width: 620px; }
+    td, th { padding: 1rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+    th { color: var(--gold); font-size: .9rem; }
+    td:first-child { width: 28%; }
+    td:nth-child(2) { width: 15%; }
+    td small { display: block; margin-top: .5rem; line-height: 1.6; }
+    #snapshot, #checked-at { overflow-wrap: anywhere; }
+    .empty { margin: 0; padding: .8rem 0; color: var(--muted); }
+    .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem; align-items: start; }
+    .rules { margin: 0; padding-left: 1.3rem; }
+    .rules li { margin: .8rem 0; overflow-wrap: anywhere; }
+    .scope-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .scope-item { padding: 1rem; background: #0e100d; border: 1px solid var(--line); border-radius: 12px; }
+    .scope-item p { margin: 0; color: var(--muted); }
+    footer { padding: .5rem 0 2rem; color: var(--muted); font-size: .9rem; }
+    @media (max-width: 1000px) {
+      .topbar { align-items: flex-start; flex-direction: column; }
+      .hero { grid-template-columns: 1fr; gap: 1rem; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .columns { grid-template-columns: 1fr; gap: 0; }
+    }
+    @media (max-width: 650px) {
+      .shell { padding: 1rem; }
+      .hero { padding: 1.8rem 0; }
+      .scope-grid { grid-template-columns: 1fr; }
+      .panel, .boundary { padding: 1.1rem; }
+      .metric { padding: 1rem; }
+      .metric strong { font-size: 1.3rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; }
+    }
+    @media print {
+      body { background: white; color: black; }
+      .topbar nav, .actions, .jump-links, .skip { display: none !important; }
+      .panel, .metric, .boundary, .scope-item { background: white; color: black; border-color: #777; }
+      a, .muted, small, th, .eyebrow, .badge, .PASS, .FAIL, .BLOCKED, .NOT_RUN, .NOT_VERIFIED, .scope-item p, .metric span, .boundary strong { color: black; }
+      .scroll { overflow: visible; }
+      table { min-width: 0; font-size: 10pt; }
+      .shell { max-width: none; padding: 0; }
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+      .columns { display: block; }
+    }
+  </style>
+</head>
+<body data-financial-tester-page-version="65" data-financial-tester-controller="external">
+  <a class="skip" href="#main">Skip to financial diagnostics</a>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">CL</span>
+        <div><strong>Card Leo Rewards</strong><small>Administrator financial diagnostics</small></div>
+      </div>
+      <nav aria-label="Administration">
+        <a href="/admin/dashboard.html">Dashboard</a>
+        <a href="/admin/members.html">Members</a>
+        <a href="/admin/founders.html">Founders</a>
+        <a href="/admin/payouts.html">Payouts</a>
+        <a href="/admin/reports.html">Reports</a>
+        <a href="/admin/financial-tester.html" aria-current="page">Financial tester</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="page-title">
+        <div>
+          <span class="eyebrow">Inspect. Simulate. Verify.</span>
+          <h1 id="page-title">Know what works.<br>See what needs proof.</h1>
+          <p class="muted">Review payment configuration, founder membership rules, referral calculations and payout safeguards before completing transaction testing.</p>
+        </div>
+        <aside class="boundary" aria-label="Diagnostic scope">
+          <span class="eyebrow">Read-only diagnostics</span>
+          <strong>No charges. No transfers.</strong>
+          <p>This page reads configuration and test prices, then runs an isolated financial model. It does not activate members, change settings, create payouts or save model-run evidence.</p>
+          <span class="badge">Production readiness unverified</span>
+        </aside>
+      </section>
+
+      <section class="panel" aria-labelledby="controls-title">
+        <div class="section-head">
+          <div>
+            <h2 id="controls-title">Run financial diagnostics</h2>
+            <p class="muted">Use a verified administrator account with both rewards-management and audit-log permissions.</p>
+          </div>
+          <span class="badge">Administrator access required</span>
+        </div>
+        <div class="actions">
+          <button id="run" class="button primary" type="button" aria-controls="results" aria-describedby="diagnostic-help">Run diagnostics</button>
+          <a id="login" class="button" href="/admin/index.html" hidden>Sign in as an administrator</a>
+        </div>
+        <p id="diagnostic-help" class="muted">Stripe price reads use test credentials only. A PASS applies to the individual check and its stated scope.</p>
+        <p id="message" class="notice" role="status" aria-live="polite" aria-atomic="true">Sign in through the administrator login, then run diagnostics. No checks have run on this page yet.</p>
+        <noscript><p class="notice error">JavaScript is required to verify administrator access and load diagnostics. <a href="/admin/index.html">Open administrator sign-in</a>.</p></noscript>
+      </section>
+
+      <section class="panel" aria-labelledby="scope-title">
+        <h2 id="scope-title">What these results establish</h2>
+        <div class="scope-grid">
+          <div class="scope-item"><h3>Source review</h3><p>Records text found in selected files. A bundled snapshot can become stale after changes.</p></div>
+          <div class="scope-item"><h3>Configuration and model</h3><p>Checks readable tables, stored configuration, test prices and simulated rule behavior.</p></div>
+          <div class="scope-item"><h3>Transaction verification</h3><p>Still requires actual test checkout, signed webhooks, database constraints and provider settlement checks.</p></div>
+        </div>
+        <ul class="legend" aria-label="Result legend">
+          <li><strong class="PASS">PASS</strong> — stated check passed</li>
+          <li><strong class="FAIL">FAIL</strong> — check failed</li>
+          <li><strong class="BLOCKED">BLOCKED</strong> — prerequisite or decision needed</li>
+          <li><strong class="NOT_RUN">NOT_RUN</strong> — not executed</li>
+          <li><strong class="NOT_VERIFIED">NOT_VERIFIED</strong> — additional proof needed</li>
+        </ul>
+      </section>
+
+      <div id="results" hidden>
+        <section class="panel" aria-labelledby="summary-title">
+          <div class="section-head">
+            <div><h2 id="summary-title">Diagnostic report</h2><p id="checked-at" class="muted">Report timestamp not reported.</p></div>
+            <span id="report-status" class="badge">Review individual checks</span>
+          </div>
+          <p id="report-note" class="muted">Model passes and configuration checks do not establish production readiness. No real payment or payout is performed by this page.</p>
+        </section>
+
+        <section class="metrics" aria-label="Model and execution summary">
+          <div class="metric"><span>Model checks passed</span><strong id="model-pass-count">—</strong><small>Not reported in the summary yet</small></div>
+          <div class="metric"><span>Model checks failed</span><strong id="model-fail-count">—</strong><small>Review detailed checks below</small></div>
+          <div class="metric"><span>Real charges executed</span><strong>None</strong><small>This page has no charge operation</small></div>
+          <div class="metric"><span>Production readiness</span><strong>Unverified</strong><small>Simulation results do not approve launch</small></div>
+        </section>
+
+        <nav class="jump-links" aria-label="Report sections">
+          <a href="#configuration-section">Configuration</a>
+          <a href="#integration-section">Prices and database</a>
+          <a href="#model-section">Model checks</a>
+          <a href="#source-section">Source review</a>
+          <a href="#owner-section">Owner rules</a>
+        </nav>
+
+        <section id="configuration-section" class="panel" aria-labelledby="configuration-title">
+          <h2 id="configuration-title">Stored financial configuration</h2>
+          <p class="muted">These are reported settings, not controls. This page cannot enable financial processing or payouts. The presence of a policy object does not prove owner approval.</p>
+          <p id="configuration-state" class="muted">Configuration settings have not been reported here.</p>
+          <div id="configuration"><p class="empty">No configuration detail rows loaded.</p></div>
+        </section>
+
+        <section id="integration-section" class="panel" aria-labelledby="integration-title">
+          <h2 id="integration-title">Stripe test prices and database connectivity</h2>
+          <p class="muted">Regular enrollment is $25 once and regular membership is $20 monthly. Founder membership is $1,000 once and replaces both regular charges for that founder.</p>
+          <p class="muted">A readable table does not verify its contents, constraints or access policies. A correct test price does not prove checkout, webhook delivery or settlement.</p>
+          <div id="integration"><p class="empty">No price or database checks loaded.</p></div>
+        </section>
+
+        <section id="model-section" class="panel" aria-labelledby="model-title">
+          <div class="section-head"><h2 id="model-title">Arithmetic and isolated financial model</h2><span class="badge">Simulation only</span></div>
+          <p class="muted">File 61 currently defines 13 arithmetic examples and 86 model assertions. The returned results below show what actually ran.</p>
+          <p id="model-policy" class="muted">Model fixtures use explicit assumptions for recruit qualification, hold start and pool allocation. These assumptions do not change or approve live policy.</p>
+          <div id="scenarios"><p class="empty">No arithmetic or model checks loaded.</p></div>
+          <div id="model-limitations" class="muted"><p>No Stripe checkout, database write, Access synchronization or card transfer is simulated as a verified integration.</p></div>
+        </section>
+
+        <section id="source-section" class="panel" aria-labelledby="source-title">
+          <h2 id="source-title">Source review and outstanding work</h2>
+          <p id="snapshot" class="muted">No source snapshot loaded.</p>
+          <p class="muted">Source findings identify items to inspect. Text matches may occur in comments or unreachable code and are not evidence that the deployed flow works.</p>
+          <div id="source"><p class="empty">No source-review findings loaded.</p></div>
+        </section>
+
+        <div id="owner-section" class="columns">
+          <section class="panel" aria-labelledby="confirmed-title">
+            <h2 id="confirmed-title">Confirmed owner rules</h2>
+            <p class="muted">Reported from the server's current rule documentation.</p>
+            <ul id="confirmed" class="rules"></ul>
+          </section>
+          <section class="panel" aria-labelledby="decisions-title">
+            <h2 id="decisions-title">Owner decisions still needed</h2>
+            <p class="muted">Resolve these decisions before enabling the affected financial operations. A passing model does not resolve them.</p>
+            <ol id="decisions" class="rules"></ol>
+          </section>
+        </div>
+      </div>
+    </main>
+    <footer>Card Leo Rewards · Administrator diagnostics · Financial information must be verified in its stated scope.</footer>
+  </div>
+  <script type="module" src="/admin/financial-tester.js"></script>
+</body>
+</html>

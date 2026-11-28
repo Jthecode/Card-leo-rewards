@@ -1,9 +1,9 @@
 // api/auth/me.js
 
-import { supabaseAdmin } from "../../lib/supabase-admin.js";
+
 
 import {
-  ok,
+  ok as sendOk,
   methodNotAllowed,
   serverError,
   setNoStore,
@@ -21,9 +21,41 @@ import {
   logAuthEvent,
 } from "../../lib/logger.js";
 
+import { getAuthenticatedMember } from "../../lib/member-entitlements.js";
+
+// Original compatibility endpoint retained. Dependencies are injectable for tests.
+export function createAuthMeHandler({
+  client = null,
+  getClient = async () => (await import("../../lib/supabase-admin.js")).supabaseAdmin,
+  authenticate = getAuthenticatedMember,
+} = {}) {
+let supabaseAdmin = client;
+
+function ok(res, data, message, options) {
+  const entitlements = data?.member?.entitlements;
+  if (entitlements) {
+    data.entitlements = entitlements;
+    data.membershipType = entitlements.membershipType;
+    data.isLifetimeFounder = entitlements.isLifetimeFounder;
+    if (data.profile) Object.assign(data.profile, { entitlements,
+      membershipType: entitlements.membershipType,
+      isLifetimeFounder: entitlements.isLifetimeFounder });
+    if (data.user) Object.assign(data.user, { entitlements,
+      membershipType: entitlements.membershipType,
+      isLifetimeFounder: entitlements.isLifetimeFounder });
+  }
+  return sendOk(res, data, message, options);
+}
+
+function verifiedFounder(member) {
+  const e = member?._verifiedEntitlements;
+  return e?.isLifetimeFounder === true && e.membershipActive === true &&
+    e.canAccessPortal === true;
+}
+
 /* ==========================================================================
    CARD LEO REWARDS
-   STEP #29
+   FILE #25 — ORIGINAL COMPATIBILITY UPDATE
    AUTH / MEMBER COMPATIBILITY ENDPOINT
 
    ROUTE
@@ -1115,6 +1147,7 @@ function getDisplayName(member) {
 }
 
 function isPaymentPaid(member) {
+  if (verifiedFounder(member)) return true;
   const paymentStatus =
     normalizeStatus(
       member
@@ -1129,6 +1162,7 @@ function isPaymentPaid(member) {
 }
 
 function isPaymentRequired(member) {
+  if (member?._verifiedEntitlements?.membershipType === "founder") return false;
   if (!member) {
     return true;
   }
@@ -1197,6 +1231,10 @@ function hasPortalAccessForMember(
   if (!member) {
     return false;
   }
+
+  if (member._verifiedEntitlements?.canAccessPortal === false) return false;
+  const entitlement = member._verifiedEntitlements;
+  if (entitlement?.membershipType === "founder") return verifiedFounder(member);
 
   const status =
     normalizeStatus(
@@ -1420,10 +1458,8 @@ function buildAccessState(
       member
     );
 
-  const ready =
-    getAccessPerksReady(
-      member
-    );
+  const ready = hasPortalAccessForMember(member) &&
+    getAccessPerksReady(member);
 
   const syncError =
     normalizeString(
@@ -1792,6 +1828,8 @@ async function queryMemberByToken(
    FIND MEMBER FROM SESSION
 ============================================================================ */
 
+// Legacy lookup retained for reference only. The handler never authenticates
+// through this helper; it uses getAuthenticatedMember before owned lookups.
 async function findMemberFromSession(
   req,
   sessionCookie
@@ -2754,6 +2792,17 @@ function sanitizeMember(
        IDENTITY
     ---------------------------------------------------------------------- */
 
+    entitlements: member._verifiedEntitlements || null,
+    membershipType: member._verifiedEntitlements?.membershipType || "regular",
+    membership_type: member._verifiedEntitlements?.membershipType || "regular",
+    isLifetimeFounder: verifiedFounder(member),
+    is_lifetime_founder: verifiedFounder(member),
+    founderState: member._verifiedEntitlements?.founderState || null,
+    founderSeatNumber: member._verifiedEntitlements?.founderSeatNumber || null,
+    state: member._verifiedEntitlements?.founderState || member.state || "",
+    founderReviewRequired: member._verifiedEntitlements?.membershipType === "founder" &&
+      !verifiedFounder(member),
+
     id:
       member.id ||
       null,
@@ -2954,13 +3003,13 @@ function sanitizeMember(
       ),
 
     billing_day:
-      normalizeInteger(
+      member._verifiedEntitlements?.membershipType === "founder" ? null : normalizeInteger(
         member.billing_day,
         10
       ),
 
     billingDay:
-      normalizeInteger(
+      member._verifiedEntitlements?.membershipType === "founder" ? null : normalizeInteger(
         member.billing_day,
         10
       ),
@@ -3945,13 +3994,16 @@ function activeSessionResponse(
    HANDLER
 ============================================================================ */
 
-export default async function handler(
+async function handler(
   req,
   res
 ) {
   setNoStore(
     res
   );
+  res.setHeader("Vary", "Cookie, Authorization");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Vercel-CDN-Cache-Control", "no-store");
 
   logRequestStart(
     req,
@@ -3981,161 +4033,68 @@ export default async function handler(
        SESSION COOKIE
     ====================================================================== */
 
-    const sessionCookie =
-      readSessionCookie(
-        req
-      );
-
-    if (
-      !sessionCookie
-        ?.value
-    ) {
-      return unauthenticatedResponse(
-        res,
-        "No active session."
-      );
+    // Identity must come from a server-verified session, never an ID/email
+    // asserted by a decoded browser cookie. Legacy helpers above stay intact.
+    const context = await authenticate(req);
+    supabaseAdmin ||= await getClient();
+    if (!context?.member?.id || !context?.entitlements) {
+      throw Object.assign(new Error("Please sign in again."), {
+        status: 401, code: "MEMBER_LOGIN_REQUIRED",
+      });
     }
-
-    /* ======================================================================
-       EXPIRATION
-    ====================================================================== */
-
-    if (
-      isSessionExpired(
-        sessionCookie
-      )
-    ) {
-      clearEveryAuthCookie(
-        res
-      );
-
-      logAuthEvent(
-        "Session expired.",
-        {
-          reason:
-            "custom_session_expired",
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      return unauthenticatedResponse(
-        res,
-        "Session expired. Please sign in again."
-      );
+    const { data: row, error: lookupError } = await queryMemberBy({
+      column: "id", value: context.member.id,
+    });
+    if (lookupError || !row || row.id !== context.member.id) {
+      throw Object.assign(new Error("Unable to verify your account right now."), {
+        status: 503, code: "MEMBER_ACCESS_UNAVAILABLE",
+      });
     }
-
-    /* ======================================================================
-       AUTHENTICATED FLAG
-    ====================================================================== */
-
-    if (
-      sessionCookie
-        .value
-        .authenticated !==
-      true
-    ) {
-      clearEveryAuthCookie(
-        res
-      );
-
-      logAuthEvent(
-        "Invalid session cookie.",
-        {
-          reason:
-            "not_authenticated",
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      return unauthenticatedResponse(
-        res,
-        "Session invalid. Please sign in again."
-      );
+    // Do not combine a founder decision with a changed account snapshot.
+    for (const field of ["status", "payment_status", "membership_status"]) {
+      if (normalizeStatus(row[field]) !== normalizeStatus(context.member[field])) {
+        throw Object.assign(new Error("Your membership changed. Please try again."), {
+          status: 503, code: "MEMBER_SNAPSHOT_CHANGED",
+        });
+      }
     }
-
-    /* ======================================================================
-       FIND MEMBER
-    ====================================================================== */
-
-    const {
-      member,
-      error:
-        memberLookupError,
-      identity,
-      matchedBy,
-    } =
-      await findMemberFromSession(
-        req,
-        sessionCookie
-      );
-
-    if (
-      memberLookupError
-    ) {
-      logRequestError(
-        req,
-        memberLookupError,
-        {
-          scope:
-            "auth_me_member_lookup",
-
-          sessionCookieName:
-            sessionCookie.name,
-        }
-      );
-
-      return serverError(
-        res,
-        "Unable to verify your account right now."
-      );
+    const member = hydrateMember(row);
+    const entitlement = Object.freeze({ ...context.entitlements,
+      payoutEligible: null, requiresPayoutChecks: true });
+    Object.defineProperty(member, "_verifiedEntitlements", { value: entitlement });
+    if (entitlement.membershipType === "founder") {
+      member.activation_fee_amount = 0;
+      member.monthly_fee_amount = 0;
+      member.state = entitlement.founderState;
+      if (verifiedFounder(member)) {
+        member.status = "active";
+        member.payment_status = "paid";
+        member.membership_status = "active";
+      }
     }
+    const matchedBy = context.authenticationSource || "verified_session";
+    // Browser session metadata cannot authorize access or choose the expiry.
+    const expiresAt = context.authenticationSource === "saved_member_session"
+      ? Math.floor(Date.parse(row.session_expires_at) / 1000) : 0;
+    const sessionCookie = { name: SESSION_COOKIE_NAME, value: {
+      authenticated: true, remember: false,
+      expires_at: Number.isFinite(expiresAt) ? expiresAt : 0,
+    } };
 
-    /* ======================================================================
-       MEMBER NOT FOUND
-    ====================================================================== */
-
-    if (
-      !member?.id
-    ) {
-      clearEveryAuthCookie(
-        res
-      );
-
-      logAuthEvent(
-        "Session member not found.",
-        {
-          email:
-            identity?.email ||
-            "",
-
-          ids:
-            identity?.ids ||
-            [],
-
-          portalUserIds:
-            identity
-              ?.portalUserIds ||
-            [],
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      return unauthenticatedResponse(
-        res,
-        "Account not found. Please sign in again."
-      );
+    if (entitlement.membershipType === "founder" && !verifiedFounder(member) &&
+        entitlement.canAccessPortal) {
+      const access = buildAccessState(member);
+      access.ready = access.perks_ready = access.perksReady = false;
+      access.benefits_ready = access.benefitsReady = false;
+      return ok(res, {
+        authenticated: true, role: "member",
+        member: sanitizeMember(member, { access }),
+        user: null, profile: null, access,
+        requiresPayment: false, requires_payment: false,
+        paymentRequired: false, payment_required: false,
+        founderReviewRequired: true, redirectTo: "/founders.html",
+      }, "Your founder membership requires review. No regular membership charge is required.",
+      { redirectTo: "/founders.html" });
     }
 
     /* ======================================================================
@@ -4396,50 +4355,26 @@ export default async function handler(
       }
     );
   } catch (error) {
-    /*
-     * Unexpected server/database failures invalidate the current session
-     * rather than leaving stale browser auth state behind.
-     */
-
-    clearEveryAuthCookie(
-      res
-    );
-
-    logRequestError(
-      req,
-      error,
-      {
-        scope:
-          "auth_me_unexpected",
-      }
-    );
-
-    console.error(
-      "Card Leo /api/auth/me error:",
-      error
-    );
-
-    return serverError(
-      res,
-
-      "Something went wrong while checking the current session.",
-
-      process.env.NODE_ENV ===
-        "development"
-        ? {
-            error:
-              error?.message ||
-              "Unknown error.",
-
-            code:
-              error?.code ||
-              null,
-
-            details:
-              error?.details ||
-              null,
-          }
-        : null
-    );
+    const status = Number(error?.status);
+    if ([401, 403, 503].includes(status)) {
+      if (status === 401) clearEveryAuthCookie(res);
+      return res.status(status).json({
+        success: false, ok: false, authenticated: false,
+        code: normalizeString(error.code) || "MEMBER_ACCESS_UNAVAILABLE",
+        message: status === 401 ? "Please sign in to your Card Leo account." :
+          status === 403 ? "Your account does not allow this request." :
+          "Unable to verify your membership right now. Please try again.",
+      });
+    }
+    // Retain the session on temporary service failures; do not log raw rows/tokens.
+    logRequestError(req, new Error("Member session lookup failed."), {
+      scope: "auth_me_unexpected",
+    });
+    return serverError(res,
+      "Something went wrong while checking the current session.");
   }
 }
+return handler;
+}
+
+export default createAuthMeHandler();

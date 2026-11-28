@@ -1,1940 +1,935 @@
-// api/portal/growth-pool.js
+/**
+ * Card Leo Rewards — File 43
+ * Admin-only, read-only pool accounting.
+ *
+ * GET /api/portal/growth-pool?limit=25
+ *
+ * One shared pool receives $2 per verified paid $20 monthly period.
+ * Enrollment and founder purchases contribute nothing to this pool.
+ *
+ * Founder distributions run on three-month periods through
+ * the payout workflow.
+ *
+ * This report never:
+ * - Closes a pool period.
+ * - Creates an award.
+ * - Transfers money.
+ * - Grants payout eligibility.
+ * - Includes historical cached balances in the current pool.
+ */
 
 import {
-  supabaseAdmin,
-} from "../../lib/supabase-admin.js";
+  authenticateAdmin,
+  AdminAuthError,
+  ADMIN_PERMISSION_GROUPS,
+} from "../../lib/admin-auth.js";
 
 import {
-  ok,
-  unauthorized,
-  forbidden,
-  methodNotAllowed,
-  serverError,
-  setNoStore,
-} from "../../lib/responses.js";
+  createGrowthPoolService,
+} from "../../lib/growth-pool.js";
 
 import {
-  logRequestStart,
+  PROGRAM_RULES,
+} from "../../lib/program-rules.js";
+
+import {
   logRequestSuccess,
-  logRequestError,
 } from "../../lib/logger.js";
 
-/* ==========================================================================
-   CARD LEO REWARDS
-   GROWTH POOL — ADMIN READ-ONLY API
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-   ROUTE
-   -----
-   GET /api/portal/growth-pool
+const text = (value) =>
+  typeof value === "string"
+    ? value.trim()
+    : "";
 
-   IMPORTANT
-   ---------
-   Despite the historical /api/portal/ path, this endpoint is now
-   ADMIN-ONLY.
+const isObject = (value) =>
+  value !== null &&
+  typeof value === "object" &&
+  !Array.isArray(value);
 
-   Ordinary Card Leo members must NEVER receive Growth Pool accounting.
+const iso = (value) =>
+  value && Number.isFinite(Date.parse(value))
+    ? new Date(value).toISOString()
+    : null;
 
-   PURPOSE
-   -------
-   Give authorized Card Leo administrators a read-only view of:
+const CONTRIBUTION_CENTS =
+  PROGRAM_RULES.pool.contributionCentsPerMonthlyPayment;
 
-   - Growth Pool balance
-   - Total contributions
-   - Total qualifying members
-   - Contribution count
-   - $2 contribution rule
-   - Recent Growth Pool ledger transactions
-   - Aggregate-vs-ledger reconciliation
-   - Last contribution timestamp
-   - Database readiness
+const REQUIRED =
+  ADMIN_PERMISSION_GROUPS.PAYOUTS;
 
-   SECURITY
-   --------
-   Admin authentication is based on the Supabase access token supplied
-   in:
+class PoolReportError extends Error {
+  constructor(status, code, message) {
+    super(message);
 
-     Authorization: Bearer <access-token>
-
-   The authenticated Supabase user must also resolve to a Card Leo admin
-   through:
-
-     profiles
-     admin_roles
-
-   This endpoint NEVER trusts a client-supplied:
-   - admin ID
-   - profile ID
-   - email
-   - role
-   - permission flag
-
-   READ ONLY
-   ---------
-   This endpoint DOES NOT:
-
-   - create Growth Pool transactions
-   - modify Growth Pool balances
-   - process Stripe payments
-   - activate members
-   - fund cards
-   - fund member allowance
-   - issue referral rewards
-
-   ALL GROWTH POOL WRITES CONTINUE THROUGH:
-
-     lib/growth-pool.js
-     api/billing/webhook.js
-
-============================================================================ */
-
-/* ==========================================================================
-   CONFIG
-============================================================================ */
-
-const GROWTH_POOL_ID =
-  1;
-
-const GROWTH_POOL_NAME =
-  "Card Leo Growth Pool";
-
-const CONTRIBUTION_AMOUNT_CENTS =
-  200;
-
-const CONTRIBUTION_AMOUNT =
-  2.0;
-
-const DEFAULT_LIMIT =
-  25;
-
-const MAX_LIMIT =
-  100;
-
-const COMPLETED_TRANSACTION_STATUSES =
-  new Set([
-    "completed",
-    "complete",
-    "succeeded",
-    "success",
-    "paid",
-  ]);
-
-const QUALIFYING_TRANSACTION_TYPES =
-  new Set([
-    "member_activation",
-  ]);
-
-const ADMIN_PROFILE_ROLES =
-  new Set([
-    "admin",
-    "administrator",
-    "super_admin",
-    "superadmin",
-    "owner",
-  ]);
-
-/* ==========================================================================
-   BASIC HELPERS
-============================================================================ */
-
-function normalizeString(
-  value
-) {
-  return String(
-    value ?? ""
-  ).trim();
+    this.name = "PoolReportError";
+    this.status = status;
+    this.code = code;
+  }
 }
 
-function normalizeLower(
-  value
-) {
-  return normalizeString(
-    value
-  ).toLowerCase();
-}
-
-function normalizeEmail(
-  value
-) {
-  return normalizeLower(
-    value
+const unavailable = () =>
+  new PoolReportError(
+    503,
+    "GROWTH_POOL_UNAVAILABLE",
+    "Growth Pool accounting could not be verified. Please try again later."
   );
+
+function integer(value, signed = false) {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    (!signed && value < 0)
+  ) {
+    throw unavailable();
+  }
+
+  return value;
 }
 
-function normalizeInteger(
-  value,
-  fallback = 0
-) {
-  const parsed =
-    Number.parseInt(
-      String(
-        value ?? ""
-      ),
-      10
-    );
-
-  return Number.isFinite(
-    parsed
-  )
-    ? parsed
-    : fallback;
-}
-
-function normalizeNumber(
-  value,
-  fallback = 0
-) {
-  const parsed =
-    Number(
-      value
-    );
-
-  return Number.isFinite(
-    parsed
-  )
-    ? parsed
-    : fallback;
-}
-
-function money(
-  value
-) {
-  const parsed =
-    Number(
-      value || 0
-    );
+function readLimit(value) {
+  if (value === undefined) return 25;
 
   if (
-    !Number.isFinite(
-      parsed
-    )
+    Array.isArray(value) ||
+    !/^\d+$/.test(String(value))
   ) {
-    return 0;
+    throw new PoolReportError(
+      400,
+      "INVALID_LIMIT",
+      "limit must be a positive integer."
+    );
   }
 
-  return Number(
-    parsed.toFixed(
-      2
-    )
-  );
-}
+  const number = Number(value);
 
-function centsToDollars(
-  value
-) {
-  return money(
-    normalizeNumber(
-      value,
-      0
-    ) / 100
-  );
-}
-
-function dollarsToCents(
-  value
-) {
-  return Math.round(
-    normalizeNumber(
-      value,
-      0
-    ) * 100
-  );
-}
-
-function safeDate(
-  value
-) {
-  if (!value) {
-    return null;
+  if (
+    !Number.isSafeInteger(number) ||
+    number < 1
+  ) {
+    throw new PoolReportError(
+      400,
+      "INVALID_LIMIT",
+      "limit must be a positive integer."
+    );
   }
 
-  const date =
+  return Math.min(number, 100);
+}
+
+function validDate(value) {
+  return (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(
+      Date.parse(value + "T00:00:00Z")
+    ) &&
     new Date(
-      value
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return null;
-  }
-
-  return date.toISOString();
-}
-
-function isObject(
-  value
-) {
-  return (
-    Boolean(value) &&
-    typeof value ===
-      "object" &&
-    !Array.isArray(value)
+      value + "T00:00:00Z"
+    ).toISOString().slice(0, 10) === value
   );
 }
 
-function titleCase(
-  value
-) {
-  return normalizeString(
-    value
-  )
-    .replace(
-      /[_-]+/g,
-      " "
-    )
-    .replace(
-      /\s+/g,
-      " "
-    )
-    .trim()
-    .replace(
-      /\b\w/g,
-      (
-        character
-      ) =>
-        character.toUpperCase()
-    );
-}
-
-function toPositiveInteger(
-  value,
-  fallback =
-    DEFAULT_LIMIT
-) {
-  const parsed =
-    normalizeInteger(
-      value,
-      fallback
-    );
-
-  if (
-    parsed <= 0
-  ) {
-    return fallback;
-  }
-
-  return Math.min(
-    parsed,
-    MAX_LIMIT
-  );
-}
-
-function getClientIp(
-  req
-) {
-  const forwarded =
-    req?.headers?.[
-      "x-forwarded-for"
-    ];
-
-  if (
-    typeof forwarded ===
-      "string" &&
-    forwarded.trim()
-  ) {
-    return forwarded
-      .split(",")[0]
-      .trim();
-  }
-
-  return (
-    req?.socket?.remoteAddress ||
-    null
-  );
-}
-
-/* ==========================================================================
-   OPTIONAL SCHEMA SUPPORT
-============================================================================ */
-
-function isMissingOptionalTableOrColumn(
-  error
-) {
-  const code =
-    String(
-      error?.code ||
-      ""
-    );
-
-  const message =
-    String(
-      error?.message ||
-      ""
-    ).toLowerCase();
-
-  const details =
-    String(
-      error?.details ||
-      ""
-    ).toLowerCase();
-
-  return (
-    code ===
-      "42P01" ||
-
-    code ===
-      "42703" ||
-
-    code ===
-      "PGRST204" ||
-
-    code ===
-      "PGRST205" ||
-
-    message.includes(
-      "does not exist"
-    ) ||
-
-    message.includes(
-      "could not find"
-    ) ||
-
-    message.includes(
-      "schema cache"
-    ) ||
-
-    details.includes(
-      "does not exist"
-    ) ||
-
-    details.includes(
-      "could not find"
-    ) ||
-
-    details.includes(
-      "schema cache"
-    )
-  );
-}
-
-/* ==========================================================================
-   ACCESS TOKEN
-============================================================================ */
-
-function getAccessTokenFromRequest(
-  req
-) {
-  const authorization =
-    normalizeString(
-      req?.headers
-        ?.authorization
-    );
-
-  if (!authorization) {
-    return "";
-  }
-
-  const match =
-    authorization.match(
-      /^Bearer\s+(.+)$/i
-    );
-
-  return normalizeString(
-    match?.[1]
-  );
-}
-
-/* ==========================================================================
-   AUTHENTICATED SUPABASE USER
-============================================================================ */
-
-async function getAuthenticatedUser(
-  req
-) {
-  const accessToken =
-    getAccessTokenFromRequest(
-      req
-    );
-
-  if (!accessToken) {
-    return {
-      user:
-        null,
-
-      accessToken:
-        "",
-
-      error:
-        "Administrator access token is required.",
-    };
-  }
-
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .auth
-      .getUser(
-        accessToken
-      );
-
-  if (
-    error ||
-    !data?.user
-  ) {
-    return {
-      user:
-        null,
-
-      accessToken,
-
-      error:
-        error?.message ||
-        "Unable to authenticate administrator.",
-    };
-  }
-
-  return {
-    user:
-      data.user,
-
-    accessToken,
-
-    error:
-      null,
-  };
-}
-
-/* ==========================================================================
-   ADMIN PROFILE
-============================================================================ */
-
-async function getAdminContext(
-  user
-) {
-  const profileId =
-    normalizeString(
-      user?.id
-    );
-
-  if (!profileId) {
-    return {
-      profile:
-        null,
-
-      adminRole:
-        null,
-
-      profileError:
-        null,
-
-      adminRoleError:
-        null,
-    };
-  }
-
-  const [
-    profileResult,
-    adminRoleResult,
-  ] =
-    await Promise.all([
-      supabaseAdmin
-        .from(
-          "profiles"
-        )
-        .select(
-          [
-            "id",
-            "email",
-            "first_name",
-            "last_name",
-            "full_name",
-            "role",
-            "member_status",
-            "created_at",
-            "updated_at",
-          ].join(", ")
-        )
-        .eq(
-          "id",
-          profileId
-        )
-        .maybeSingle(),
-
-      supabaseAdmin
-        .from(
-          "admin_roles"
-        )
-        .select(
-          [
-            "profile_id",
-            "is_super_admin",
-            "can_manage_members",
-            "can_manage_rewards",
-            "can_manage_support",
-            "can_manage_referrals",
-            "can_view_audit_logs",
-            "can_manage_settings",
-          ].join(", ")
-        )
-        .eq(
-          "profile_id",
-          profileId
-        )
-        .maybeSingle(),
-    ]);
-
-  return {
-    profile:
-      profileResult.data ||
-      null,
-
-    profileError:
-      profileResult.error ||
-      null,
-
-    adminRole:
-      adminRoleResult.data ||
-      null,
-
-    adminRoleError:
-      adminRoleResult.error ||
-      null,
-  };
-}
-
-/* ==========================================================================
-   ADMIN AUTHORIZATION
-============================================================================ */
-
-function isAuthorizedAdmin({
-  profile,
-  adminRole,
-}) {
-  const profileRole =
-    normalizeLower(
-      profile?.role
-    );
-
-  /*
-   * A recognized admin role on the profile is sufficient.
-   */
-
-  if (
-    ADMIN_PROFILE_ROLES.has(
-      profileRole
-    )
-  ) {
-    return true;
-  }
-
-  /*
-   * A row in admin_roles means the user has explicitly been provisioned
-   * as an administrator.
-   */
-
-  if (
-    adminRole?.profile_id
-  ) {
-    return true;
-  }
-
-  return false;
-}
-
-/* ==========================================================================
-   ADMIN DISPLAY PAYLOAD
-============================================================================ */
-
-function sanitizeAdmin({
-  user,
-  profile,
-  adminRole,
-}) {
-  const fullName =
-    normalizeString(
-      profile?.full_name
-    ) ||
-    [
-      profile?.first_name,
-      profile?.last_name,
-    ]
-      .map(
-        normalizeString
-      )
-      .filter(Boolean)
-      .join(" ");
-
-  return {
-    id:
-      profile?.id ||
-      user?.id ||
-      null,
-
-    email:
-      normalizeEmail(
-        profile?.email ||
-        user?.email
-      ),
-
-    firstName:
-      normalizeString(
-        profile?.first_name
-      ),
-
-    lastName:
-      normalizeString(
-        profile?.last_name
-      ),
-
-    fullName:
-      fullName ||
-      "Card Leo Admin",
-
-    role:
-      normalizeString(
-        profile?.role ||
-        "admin"
-      ),
-
-    isSuperAdmin:
-      Boolean(
-        adminRole
-          ?.is_super_admin
-      ),
-
-    permissions: {
-      canManageMembers:
-        Boolean(
-          adminRole
-            ?.can_manage_members
-        ),
-
-      canManageRewards:
-        Boolean(
-          adminRole
-            ?.can_manage_rewards
-        ),
-
-      canManageSupport:
-        Boolean(
-          adminRole
-            ?.can_manage_support
-        ),
-
-      canManageReferrals:
-        Boolean(
-          adminRole
-            ?.can_manage_referrals
-        ),
-
-      canViewAuditLogs:
-        Boolean(
-          adminRole
-            ?.can_view_audit_logs
-        ),
-
-      canManageSettings:
-        Boolean(
-          adminRole
-            ?.can_manage_settings
-        ),
-    },
-  };
-}
-
-/* ==========================================================================
-   AUTHENTICATE ADMIN
-============================================================================ */
-
-async function authenticateAdmin(
-  req,
-  res
-) {
-  const {
-    user,
-    error:
-      authError,
-  } =
-    await getAuthenticatedUser(
-      req
-    );
-
-  if (!user) {
-    return {
-      admin:
-        null,
-
-      response:
-        unauthorized(
-          res,
-          authError ||
-          "Administrator authentication required."
-        ),
-    };
-  }
-
-  const context =
-    await getAdminContext(
-      user
-    );
-
-  /*
-   * Database failures are server failures, not logout events.
-   */
-
-  if (
-    context.profileError
-  ) {
-    throw context
-      .profileError;
-  }
-
-  /*
-   * If admin_roles does not exist yet, profile.role can still provide
-   * authorization.
-   *
-   * Other admin_roles failures should surface.
-   */
-
-  if (
-    context.adminRoleError &&
-    !isMissingOptionalTableOrColumn(
-      context.adminRoleError
-    )
-  ) {
-    throw context
-      .adminRoleError;
-  }
-
-  const authorized =
-    isAuthorizedAdmin({
-      profile:
-        context.profile,
-
-      adminRole:
-        context.adminRole,
+function validTimezone(value) {
+  if (!text(value)) return false;
+
+  try {
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: value,
     });
 
-  if (!authorized) {
-    return {
-      admin:
-        null,
-
-      response:
-        forbidden(
-          res,
-          "Administrator permission is required to view the Card Leo Growth Pool.",
-          {
-            authenticated:
-              true,
-
-            admin:
-              false,
-
-            code:
-              "ADMIN_REQUIRED",
-          }
-        ),
-    };
+    return true;
+  } catch {
+    return false;
   }
-
-  return {
-    admin:
-      sanitizeAdmin({
-        user,
-
-        profile:
-          context.profile,
-
-        adminRole:
-          context.adminRole,
-      }),
-
-    response:
-      null,
-  };
 }
 
-/* ==========================================================================
-   GROWTH POOL SUMMARY
-============================================================================ */
-
-async function getGrowthPoolSummary() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "growth_pool"
-      )
-      .select(
-        [
-          "id",
-          "pool_name",
-          "balance",
-          "total_contributed",
-          "total_members_contributed",
-          "updated_at",
-          "created_at",
-        ].join(", ")
-      )
-      .eq(
-        "id",
-        GROWTH_POOL_ID
-      )
-      .maybeSingle();
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        databaseReady:
-          false,
-
-        exists:
-          false,
-
-        id:
-          GROWTH_POOL_ID,
-
-        poolName:
-          GROWTH_POOL_NAME,
-
-        balance:
-          0,
-
-        balanceCents:
-          0,
-
-        totalContributed:
-          0,
-
-        totalContributedCents:
-          0,
-
-        totalMembersContributed:
-          0,
-
-        contributionAmount:
-          CONTRIBUTION_AMOUNT,
-
-        contributionAmountCents:
-          CONTRIBUTION_AMOUNT_CENTS,
-
-        updatedAt:
-          null,
-
-        createdAt:
-          null,
-      };
-    }
-
-    throw error;
-  }
-
-  if (!data) {
-    return {
-      databaseReady:
-        true,
-
-      exists:
-        false,
-
-      id:
-        GROWTH_POOL_ID,
-
-      poolName:
-        GROWTH_POOL_NAME,
-
-      balance:
-        0,
-
-      balanceCents:
-        0,
-
-      totalContributed:
-        0,
-
-      totalContributedCents:
-        0,
-
-      totalMembersContributed:
-        0,
-
-      contributionAmount:
-        CONTRIBUTION_AMOUNT,
-
-      contributionAmountCents:
-        CONTRIBUTION_AMOUNT_CENTS,
-
-      updatedAt:
-        null,
-
-      createdAt:
-        null,
-    };
-  }
-
-  const balance =
-    money(
-      data.balance
-    );
-
-  const totalContributed =
-    money(
-      data
-        .total_contributed
-    );
-
-  return {
-    databaseReady:
-      true,
-
-    exists:
-      true,
-
-    id:
-      data.id,
-
-    poolName:
-      normalizeString(
-        data.pool_name ||
-        GROWTH_POOL_NAME
-      ),
-
-    balance,
-
-    balanceCents:
-      dollarsToCents(
-        balance
-      ),
-
-    totalContributed,
-
-    totalContributedCents:
-      dollarsToCents(
-        totalContributed
-      ),
-
-    totalMembersContributed:
-      normalizeInteger(
-        data
-          .total_members_contributed,
-        0
-      ),
-
-    contributionAmount:
-      CONTRIBUTION_AMOUNT,
-
-    contributionAmountCents:
-      CONTRIBUTION_AMOUNT_CENTS,
-
-    updatedAt:
-      safeDate(
-        data.updated_at
-      ),
-
-    createdAt:
-      safeDate(
-        data.created_at
-      ),
-  };
-}
-
-/* ==========================================================================
-   LEDGER ROWS
-============================================================================ */
-
-async function getGrowthPoolLedger() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "growth_pool_transactions"
-      )
-      .select(
-        [
-          "id",
-          "growth_pool_id",
-          "member_id",
-          "member_email",
-          "transaction_type",
-          "status",
-          "amount_cents",
-          "amount",
-          "currency",
-          "provider",
-          "provider_event_id",
-          "provider_payment_id",
-          "description",
-          "metadata",
-          "created_at",
-          "updated_at",
-        ].join(", ")
-      )
-      .eq(
-        "growth_pool_id",
-        GROWTH_POOL_ID
-      )
-      .order(
-        "created_at",
-        {
-          ascending:
-            false,
-        }
-      );
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        databaseReady:
-          false,
-
-        rows:
-          [],
-      };
-    }
-
-    throw error;
-  }
-
-  return {
-    databaseReady:
-      true,
-
-    rows:
-      Array.isArray(
-        data
-      )
-        ? data
-        : [],
-  };
-}
-
-/* ==========================================================================
-   QUALIFYING LEDGER ROW
-============================================================================ */
-
-function isQualifyingContribution(
-  row
-) {
-  const type =
-    normalizeLower(
-      row
-        ?.transaction_type
-    );
-
-  const status =
-    normalizeLower(
-      row?.status
-    );
-
-  return (
-    QUALIFYING_TRANSACTION_TYPES
-      .has(type) &&
-    COMPLETED_TRANSACTION_STATUSES
-      .has(status)
-  );
-}
-
-/* ==========================================================================
-   TRANSACTION AMOUNT
-============================================================================ */
-
-function getTransactionAmountCents(
-  row
-) {
-  const amountCents =
-    normalizeInteger(
-      row?.amount_cents,
-      0
-    );
-
+function sanitizeGrowthPoolTransaction(row) {
   if (
-    amountCents !== 0
+    !row ||
+    row.ledgerSource !== "clr" ||
+    !UUID.test(row.id || "") ||
+    !UUID.test(row.memberId || "") ||
+    !UUID.test(row.paymentId || "") ||
+    row.amountCents !== CONTRIBUTION_CENTS ||
+    row.currency !== "USD" ||
+    ![
+      "completed",
+      "requires_review",
+    ].includes(row.status) ||
+    row.transactionType !==
+      "monthly_membership_contribution" ||
+    !validDate(
+      row.metadata?.billingPeriodStart
+    )
   ) {
-    return amountCents;
-  }
-
-  return dollarsToCents(
-    row?.amount
-  );
-}
-
-/* ==========================================================================
-   LEDGER TOTALS
-============================================================================ */
-
-function calculateLedgerTotals(
-  rows
-) {
-  const qualifyingRows =
-    rows.filter(
-      isQualifyingContribution
-    );
-
-  const memberIds =
-    new Set();
-
-  let totalCents =
-    0;
-
-  let lastContributionAt =
-    null;
-
-  for (
-    const row
-    of qualifyingRows
-  ) {
-    totalCents +=
-      getTransactionAmountCents(
-        row
-      );
-
-    const memberId =
-      normalizeString(
-        row.member_id
-      );
-
-    if (memberId) {
-      memberIds.add(
-        memberId
-      );
-    }
-
-    const createdAt =
-      safeDate(
-        row.created_at
-      );
-
-    if (
-      createdAt &&
-      (
-        !lastContributionAt ||
-        createdAt >
-          lastContributionAt
-      )
-    ) {
-      lastContributionAt =
-        createdAt;
-    }
+    throw unavailable();
   }
 
   return {
-    contributionCount:
-      qualifyingRows.length,
+    id: row.id,
+    growthPoolId: 1,
+    memberId: row.memberId,
 
-    memberCount:
-      memberIds.size,
+    // Retained compatibility field.
+    // Other members' email addresses are not needed in this report.
+    memberEmail: "",
 
-    totalCents,
+    paymentId: row.paymentId,
+    ledgerSource: "clr",
 
-    total:
-      centsToDollars(
-        totalCents
-      ),
+    transactionType: row.transactionType,
+    transactionLabel: "Monthly Membership Contribution",
 
-    lastContributionAt,
+    status: row.status,
+    qualifies: row.status === "completed",
 
-    qualifyingRows,
-  };
-}
+    amountCents: CONTRIBUTION_CENTS,
+    amount: CONTRIBUTION_CENTS / 100,
+    currency: "USD",
 
-/* ==========================================================================
-   TRANSACTION SANITIZER
-============================================================================ */
+    provider: "stripe",
 
-function sanitizeGrowthPoolTransaction(
-  row
-) {
-  const amountCents =
-    getTransactionAmountCents(
-      row
-    );
-
-  const transactionType =
-    normalizeString(
-      row
-        .transaction_type
-    );
-
-  return {
-    id:
-      row.id ||
-      null,
-
-    growthPoolId:
-      row
-        .growth_pool_id ||
-      GROWTH_POOL_ID,
-
-    memberId:
-      row.member_id ||
-      null,
-
-    memberEmail:
-      normalizeEmail(
-        row.member_email
-      ),
-
-    transactionType,
-
-    transactionLabel:
-      titleCase(
-        transactionType
-      ),
-
-    status:
-      normalizeString(
-        row.status
-      ),
-
-    amountCents,
-
-    amount:
-      centsToDollars(
-        amountCents
-      ),
-
-    currency:
-      normalizeString(
-        row.currency ||
-        "USD"
-      ),
-
-    provider:
-      normalizeString(
-        row.provider ||
-        "stripe"
-      ),
-
-    providerEventId:
-      normalizeString(
-        row
-          .provider_event_id
-      ) ||
-      null,
-
-    providerPaymentId:
-      normalizeString(
-        row
-          .provider_payment_id
-      ) ||
-      null,
+    // Provider references and idempotency keys stay server-side.
+    providerEventId: null,
+    providerPaymentId: null,
 
     description:
-      normalizeString(
-        row.description
-      ) ||
-      null,
+      "Shared pool contribution from a verified monthly billing period",
 
-    metadata:
-      isObject(
-        row.metadata
-      )
-        ? row.metadata
-        : {},
+    metadata: {
+      billingPeriodStart:
+        row.metadata.billingPeriodStart,
 
-    qualifies:
-      isQualifyingContribution(
-        row
-      ),
+      stateCode:
+        /^[A-Z]{2}$/.test(
+          row.metadata?.stateCode || ""
+        )
+          ? row.metadata.stateCode
+          : null,
+    },
 
-    createdAt:
-      safeDate(
-        row.created_at
-      ),
-
-    updatedAt:
-      safeDate(
-        row.updated_at
-      ),
+    processedAt: iso(row.processedAt),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
   };
 }
 
-/* ==========================================================================
-   RECENT TRANSACTIONS
-============================================================================ */
+function validateTotals(t) {
+  if (
+    !t ||
+    t.source !== "clr_monthly_allocations" ||
+    t.currency !== "USD" ||
+    t.contributionAmountCents !== CONTRIBUTION_CENTS ||
+    t.payoutIntervalMonths !== 3 ||
+    t.reconciliation?.historicalBalancesIncluded !== false ||
+    typeof t.reconciliation.requiresReview !== "boolean"
+  ) {
+    throw unavailable();
+  }
 
-function getRecentTransactions(
-  rows,
-  limit
-) {
-  return rows
-    .slice(
-      0,
-      limit
-    )
-    .map(
-      sanitizeGrowthPoolTransaction
-    );
+  for (const key of [
+    "totalContributionsCents",
+    "settledFounderPayoutsCents",
+    "allocatedFounderSharesCents",
+    "contributionCount",
+    "transactionCount",
+    "uniqueMemberCount",
+  ]) {
+    integer(t[key]);
+  }
+
+  // Preserve real deficits instead of silently displaying zero.
+  integer(t.balanceCents, true);
+  integer(t.uncommittedCents, true);
+
+  const contributed =
+    t.totalContributionsCents;
+
+  if (
+    !Number.isSafeInteger(
+      t.contributionCount * CONTRIBUTION_CENTS
+    ) ||
+    contributed !==
+      t.contributionCount * CONTRIBUTION_CENTS ||
+    t.transactionCount < t.contributionCount ||
+    t.uniqueMemberCount > t.contributionCount ||
+    t.settledFounderPayoutsCents >
+      t.allocatedFounderSharesCents ||
+    t.balanceCents !==
+      contributed - t.settledFounderPayoutsCents ||
+    t.uncommittedCents !==
+      contributed - t.allocatedFounderSharesCents
+  ) {
+    throw unavailable();
+  }
+
+  return t;
 }
-
-/* ==========================================================================
-   RECONCILIATION
-============================================================================ */
-
-function buildReconciliation({
-  summary,
-  ledger,
-}) {
-  const summaryBalanceCents =
-    normalizeInteger(
-      summary
-        .balanceCents,
-      0
-    );
-
-  const summaryContributedCents =
-    normalizeInteger(
-      summary
-        .totalContributedCents,
-      0
-    );
-
-  const summaryMemberCount =
-    normalizeInteger(
-      summary
-        .totalMembersContributed,
-      0
-    );
-
-  const ledgerTotalCents =
-    normalizeInteger(
-      ledger
-        .totalCents,
-      0
-    );
-
-  const ledgerMemberCount =
-    normalizeInteger(
-      ledger
-        .memberCount,
-      0
-    );
-
-  const balanceMatches =
-    summaryBalanceCents ===
-    ledgerTotalCents;
-
-  const contributionTotalMatches =
-    summaryContributedCents ===
-    ledgerTotalCents;
-
-  const memberCountMatches =
-    summaryMemberCount ===
-    ledgerMemberCount;
-
-  const summaryMatchesLedger =
-    (
-      balanceMatches &&
-      contributionTotalMatches &&
-      memberCountMatches
-    );
-
-  return {
-    healthy:
-      summaryMatchesLedger,
-
-    summaryMatchesLedger,
-
-    balanceMatches,
-
-    contributionTotalMatches,
-
-    memberCountMatches,
-
-    summary: {
-      balance:
-        summary.balance,
-
-      balanceCents:
-        summaryBalanceCents,
-
-      totalContributed:
-        summary
-          .totalContributed,
-
-      totalContributedCents:
-        summaryContributedCents,
-
-      totalMembersContributed:
-        summaryMemberCount,
-    },
-
-    ledger: {
-      balance:
-        ledger.total,
-
-      balanceCents:
-        ledgerTotalCents,
-
-      contributionCount:
-        ledger
-          .contributionCount,
-
-      uniqueMembers:
-        ledgerMemberCount,
-
-      lastContributionAt:
-        ledger
-          .lastContributionAt,
-    },
-
-    difference:
-      money(
-        summary.balance -
-        ledger.total
-      ),
-
-    differenceCents:
-      summaryBalanceCents -
-      ledgerTotalCents,
-  };
-}
-
-/* ==========================================================================
-   BUSINESS RULES
-============================================================================ */
 
 function buildBusinessRules() {
   return {
+    // Compatibility aliases retained.
     contributionPerQualifiedMember:
-      CONTRIBUTION_AMOUNT,
+      CONTRIBUTION_CENTS / 100,
 
     contributionPerQualifiedMemberCents:
-      CONTRIBUTION_AMOUNT_CENTS,
+      CONTRIBUTION_CENTS,
 
-    currency:
-      "USD",
+    contributionPerPaidMonthlyPeriod:
+      CONTRIBUTION_CENTS / 100,
+
+    qualifyingMonthlyPaymentCents:
+      PROGRAM_RULES.regular.monthlyCents,
+
+    currency: "USD",
 
     trigger:
-      "initial_paid_membership_activation",
+      "verified_paid_monthly_billing_period",
 
     transactionType:
-      "member_activation",
+      "monthly_membership_contribution",
 
-    recurringMonthlyPaymentAddsContribution:
-      false,
+    recurringMonthlyPaymentAddsContribution: true,
 
     contributionFrequency:
-      "once_per_qualifying_new_member",
+      "each_verified_paid_20_dollar_monthly_period",
 
-    memberReward:
-      false,
+    enrollmentContributes: false,
+    founderPurchaseContributes: false,
 
-    memberAllowance:
-      false,
+    sharedPoolCount: 1,
 
-    referralReward:
-      false,
+    founderCapPerState:
+      PROGRAM_RULES.founder.maximumPerState,
 
-    companyGrowthPool:
-      true,
+    payoutIntervalMonths: 3,
 
-    visibility:
-      "admin_only",
+    distributionBasis:
+      "equal_founder_shares_under_the_approved_allocation_policy",
+
+    memberReward: false,
+    memberAllowance: false,
+    referralReward: false,
+
+    companyGrowthPool: true,
+    visibility: "admin_only",
+
+    minimumPayoutHoldDays:
+      PROGRAM_RULES.payout.minimumHoldDays,
+
+    minimumQualifyingPersonalRecruits:
+      PROGRAM_RULES.payout.minimumQualifyingPersonalRecruits,
+
+    requiresSeparatePayoutVerification: true,
 
     writesHandledBy: [
+      "lib/payment-ledger.js",
       "lib/growth-pool.js",
       "api/billing/webhook.js",
+      "supabase/migrations/008_financial_procedures.sql",
     ],
   };
 }
 
-/* ==========================================================================
-   DATABASE STATUS
-============================================================================ */
+export function createGrowthPoolReportHandler({
+  authenticate = (req) =>
+    authenticateAdmin(req, {
+      requiredPermissions: REQUIRED,
+    }),
 
-function buildDatabaseStatus({
-  summary,
-  ledgerState,
-}) {
-  return {
-    growthPoolTable:
-      Boolean(
-        summary
-          .databaseReady
-      ),
+  getClient = async () =>
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
 
-    growthPoolTransactionsTable:
-      Boolean(
-        ledgerState
-          .databaseReady
-      ),
+  getService = ({ client }) =>
+    createGrowthPoolService({
+      getClient: async () => client,
+    }),
 
-    ready:
-      Boolean(
-        summary
-          .databaseReady &&
-        ledgerState
-          .databaseReady
-      ),
+  audit = (req, metadata) =>
+    logRequestSuccess(req, metadata),
+
+  now = () => Date.now(),
+
+  timeoutMs = 15000,
+} = {}) {
+  if (
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 30000
+  ) {
+    throw new TypeError(
+      "Invalid pool report timeout."
+    );
+  }
+
+  async function bounded(task) {
+    let timer;
+
+    try {
+      return await Promise.race([
+        Promise.resolve(task),
+
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(unavailable()),
+            timeoutMs
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return async function handler(req, res) {
+    res.setHeader(
+      "Content-Type",
+      "application/json; charset=utf-8"
+    );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store, no-cache, must-revalidate"
+    );
+
+    res.setHeader(
+      "CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vercel-CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vary",
+      "Authorization, Cookie"
+    );
+
+    res.setHeader(
+      "X-Robots-Tag",
+      "noindex, nofollow"
+    );
+
+    const reject = (error) =>
+      res.status(error.status).json({
+        success: false,
+        ok: false,
+        code: error.code,
+        message: error.message,
+      });
+
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+
+      return reject(
+        new PoolReportError(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET."
+        )
+      );
+    }
+
+    try {
+      // Authorize before reading any global accounting or configuration.
+      const admin = await bounded(
+        authenticate(req)
+      );
+
+      if (
+        !UUID.test(admin?.id || "") ||
+        !REQUIRED.every(
+          (key) =>
+            admin.permissions?.[key] === true
+        )
+      ) {
+        throw new PoolReportError(
+          403,
+          "ADMIN_FINANCIAL_ACCESS_REQUIRED",
+          "Administrator financial permissions are required."
+        );
+      }
+
+      const query = req.query || {};
+
+      if (
+        Object.keys(query).some(
+          (key) => key !== "limit"
+        )
+      ) {
+        throw new PoolReportError(
+          400,
+          "INVALID_REPORT_FILTER",
+          "Only the limit filter is supported. This endpoint is read-only."
+        );
+      }
+
+      const limit = readLimit(
+        query.limit
+      );
+
+      const client = await bounded(
+        getClient()
+      );
+
+      const service = await bounded(
+        getService({ client })
+      );
+
+      const results =
+        await Promise.allSettled([
+          bounded(
+            service.getGrowthPoolTotals()
+          ),
+
+          bounded(
+            service.getRecentGrowthPoolTransactions({
+              limit,
+            })
+          ),
+
+          bounded(
+            client
+              .from("clr_program_configuration")
+              .select(
+                "financial_processing_enabled,payouts_enabled,expected_stripe_livemode,pool_payout_interval_months,first_pool_period_start,payout_timezone,cross_state_pool_allocation,hold_start_policy,approved_at"
+              )
+              .eq("id", 1)
+              .maybeSingle()
+              .abortSignal(
+                AbortSignal.timeout(timeoutMs)
+              )
+          ),
+        ]);
+
+      if (
+        results.some(
+          (result) =>
+            result.status !== "fulfilled"
+        )
+      ) {
+        throw unavailable();
+      }
+
+      const [
+        rawTotals,
+        rawTransactions,
+        configurationResult,
+      ] = results.map(
+        (result) => result.value
+      );
+
+      if (
+        configurationResult?.error ||
+        !isObject(
+          configurationResult?.data
+        )
+      ) {
+        throw unavailable();
+      }
+
+      const configuration =
+        configurationResult.data;
+
+      if (
+        typeof configuration.financial_processing_enabled !==
+          "boolean" ||
+        typeof configuration.payouts_enabled !==
+          "boolean" ||
+        configuration.pool_payout_interval_months !== 3
+      ) {
+        throw unavailable();
+      }
+
+      const totals =
+        validateTotals(rawTotals);
+
+      if (
+        !Array.isArray(rawTransactions) ||
+        rawTransactions.length > limit
+      ) {
+        throw unavailable();
+      }
+
+      const seen = new Set();
+
+      const recentTransactions =
+        rawTransactions.map((row) => {
+          const safe =
+            sanitizeGrowthPoolTransaction(row);
+
+          if (seen.has(safe.id)) {
+            throw unavailable();
+          }
+
+          seen.add(safe.id);
+
+          return safe;
+        });
+
+      const deficit =
+        totals.balanceCents < 0 ||
+        totals.uncommittedCents < 0;
+
+      const requiresReview =
+        totals.reconciliation.requiresReview ||
+        deficit ||
+        recentTransactions.some(
+          (row) => !row.qualifies
+        );
+
+      const timezoneReady =
+        validTimezone(
+          configuration.payout_timezone
+        );
+
+      const firstPeriodReady =
+        validDate(
+          configuration.first_pool_period_start
+        );
+
+      // Report the configured method without selecting a policy here.
+      const allocationSupported =
+        configuration.cross_state_pool_allocation
+          ?.method === "payer_state";
+
+      const approvedAt = iso(
+        configuration.approved_at
+      );
+
+      const policyReady = Boolean(
+        approvedAt &&
+        timezoneReady &&
+        firstPeriodReady &&
+        allocationSupported &&
+        configuration.hold_start_policy?.basis ===
+          "earned_at"
+      );
+
+      const checkedAt = now();
+
+      if (!Number.isFinite(checkedAt)) {
+        throw unavailable();
+      }
+
+      const growthPool = {
+        id: 1,
+        name: "Card Leo Growth Pool",
+        poolKey: "card_leo_growth_pool",
+
+        ledgerSource: "clr",
+
+        accountingBasis:
+          "recorded_pool_allocations_less_recorded_settled_founder_payouts",
+
+        balance:
+          totals.balanceCents / 100,
+
+        balanceCents:
+          totals.balanceCents,
+
+        totalContributed:
+          totals.totalContributionsCents / 100,
+
+        totalContributedCents:
+          totals.totalContributionsCents,
+
+        totalMembersContributed:
+          totals.uniqueMemberCount,
+
+        contributionAmount:
+          CONTRIBUTION_CENTS / 100,
+
+        contributionAmountCents:
+          CONTRIBUTION_CENTS,
+
+        currency: "USD",
+
+        // Refers to the successfully read CLR accounting source.
+        exists: true,
+
+        updatedAt: iso(
+          totals.updatedAt
+        ),
+
+        createdAt: iso(
+          totals.createdAt
+        ),
+
+        allocatedFounderSharesCents:
+          totals.allocatedFounderSharesCents,
+
+        allocatedFounderShares:
+          totals.allocatedFounderSharesCents / 100,
+
+        settledFounderPayoutsCents:
+          totals.settledFounderPayoutsCents,
+
+        settledFounderPayouts:
+          totals.settledFounderPayoutsCents / 100,
+
+        uncommittedCents:
+          totals.uncommittedCents,
+
+        uncommitted:
+          totals.uncommittedCents / 100,
+
+        payoutIntervalMonths: 3,
+        sharedPoolCount: 1,
+
+        providerCashBalanceVerified: false,
+        spendableBalance: null,
+        nextPayoutAt: null,
+        projectedFounderDistribution: null,
+
+        requiresProviderVerificationBeforePayout: true,
+      };
+
+      try {
+        await bounded(
+          audit(req, {
+            scope: "admin_growth_pool",
+            adminId: admin.id,
+            readOnly: true,
+            ledgerSource: "clr",
+            requiresReview,
+            limit,
+          })
+        );
+      } catch {
+        // Logging failure does not change this read-only report.
+      }
+
+      return res.status(200).json({
+        success: true,
+        ok: true,
+
+        message:
+          "Growth Pool accounting loaded successfully.",
+
+        data: {
+          authenticated: true,
+          adminAccess: true,
+          visibility: "admin_only",
+          ledgerSource: "clr",
+          readOnly: true,
+
+          admin: {
+            id: admin.id,
+
+            email:
+              text(admin.email).toLowerCase(),
+
+            isSuperAdmin:
+              admin.isSuperAdmin === true,
+          },
+
+          growthPool,
+
+          ledger: {
+            contributionCount:
+              totals.contributionCount,
+
+            uniqueMembers:
+              totals.uniqueMemberCount,
+
+            total:
+              totals.totalContributionsCents / 100,
+
+            totalCents:
+              totals.totalContributionsCents,
+
+            transactionCount:
+              totals.transactionCount,
+
+            lastContributionAt: iso(
+              totals.lastContributionAt
+            ),
+
+            source:
+              "clr_monthly_allocations",
+
+            historicalBalancesIncluded: false,
+          },
+
+          recentTransactions,
+
+          // Existing response alias retained.
+          transactions: recentTransactions,
+
+          reconciliation: {
+            healthy:
+              requiresReview ? false : null,
+
+            // Independent provider reconciliation is not performed by GET.
+            summaryMatchesLedger: null,
+            balanceMatches: null,
+            contributionTotalMatches: null,
+            memberCountMatches: null,
+
+            requiresReview,
+            deficitDetected: deficit,
+
+            historicalBalancesIncluded: false,
+            providerVerificationRequired: true,
+            independentlyVerified: false,
+
+            snapshotConsistency:
+              "independent_read_queries",
+
+            message: requiresReview
+              ? "Ledger records need reconciliation before any distribution."
+              : "Ledger arithmetic is consistent. Independent provider reconciliation and payout checks are still required.",
+
+            summary: {
+              balance:
+                growthPool.balance,
+
+              balanceCents:
+                growthPool.balanceCents,
+
+              totalContributed:
+                growthPool.totalContributed,
+
+              totalContributedCents:
+                growthPool.totalContributedCents,
+
+              totalMembersContributed:
+                growthPool.totalMembersContributed,
+            },
+
+            ledger: {
+              total:
+                growthPool.totalContributed,
+
+              totalCents:
+                growthPool.totalContributedCents,
+
+              contributionCount:
+                totals.contributionCount,
+
+              memberCount:
+                totals.uniqueMemberCount,
+            },
+
+            difference: null,
+            differenceCents: null,
+          },
+
+          businessRule:
+            buildBusinessRules(),
+
+          configuration: {
+            financialProcessingEnabled:
+              configuration.financial_processing_enabled,
+
+            payoutsEnabled:
+              configuration.payouts_enabled,
+
+            stripeEnvironmentConfigured:
+              typeof configuration.expected_stripe_livemode ===
+                "boolean",
+
+            expectedStripeLivemode:
+              typeof configuration.expected_stripe_livemode ===
+                "boolean"
+                ? configuration.expected_stripe_livemode
+                : null,
+
+            payoutIntervalMonths: 3,
+
+            firstPoolPeriodStart:
+              firstPeriodReady
+                ? configuration.first_pool_period_start
+                : null,
+
+            payoutTimezone:
+              timezoneReady
+                ? configuration.payout_timezone
+                : null,
+
+            crossStateAllocationMethod:
+              text(
+                configuration.cross_state_pool_allocation
+                  ?.method
+              ) || null,
+
+            supportedAllocationMethod:
+              allocationSupported,
+
+            policyConfigurationReady:
+              policyReady,
+
+            policyApprovedAt:
+              approvedAt,
+
+            canExecutePayoutFromThisEndpoint: false,
+
+            message: policyReady
+              ? "Recorded policy settings are present. SQL and the payout workflow must still verify period completion and eligibility."
+              : "The first period, timezone, allocation policy or hold policy still requires configuration or approval. No payout date or share is estimated.",
+          },
+
+          database: {
+            ready: true,
+            source: "clr",
+
+            monthlyAllocations: true,
+            payments: true,
+            founderAwards: true,
+            payoutItems: true,
+            configuration: true,
+
+            // Historical tables are not queried or used for current totals.
+            growthPoolTable: null,
+            growthPoolTransactionsTable: null,
+            legacyTablesUsed: false,
+          },
+
+          filters: {
+            limit,
+          },
+
+          links: {
+            adminDashboard:
+              "/admin/index.html",
+
+            adminGrowthPool:
+              "/admin/growth-pool.html",
+          },
+
+          fetchedAt:
+            new Date(checkedAt).toISOString(),
+        },
+      });
+    } catch (error) {
+      if (error instanceof AdminAuthError) {
+        if (error.status === 401) {
+          res.setHeader(
+            "WWW-Authenticate",
+            "Bearer"
+          );
+        }
+
+        return reject(error);
+      }
+
+      return reject(
+        error instanceof PoolReportError
+          ? error
+          : unavailable()
+      );
+    }
   };
 }
 
-/* ==========================================================================
-   HANDLER
-============================================================================ */
-
-export default async function handler(
-  req,
-  res
-) {
-  setNoStore(
-    res
-  );
-
-  logRequestStart(
-    req,
-    {
-      scope:
-        "admin_growth_pool",
-    }
-  );
-
-  /* ========================================================================
-     GET ONLY
-  ======================================================================== */
-
-  if (
-    req.method !==
-    "GET"
-  ) {
-    return methodNotAllowed(
-      res,
-      ["GET"],
-      "Method not allowed. Use GET."
-    );
-  }
-
-  try {
-    /* ======================================================================
-       ADMIN AUTH
-    ====================================================================== */
-
-    const {
-      admin,
-      response,
-    } =
-      await authenticateAdmin(
-        req,
-        res
-      );
-
-    if (!admin) {
-      return response;
-    }
-
-    /* ======================================================================
-       LIMIT
-    ====================================================================== */
-
-    const limit =
-      toPositiveInteger(
-        req.query?.limit,
-        DEFAULT_LIMIT
-      );
-
-    /* ======================================================================
-       LOAD GROWTH POOL + LEDGER
-    ====================================================================== */
-
-    const [
-      summary,
-      ledgerState,
-    ] =
-      await Promise.all([
-        getGrowthPoolSummary(),
-
-        getGrowthPoolLedger(),
-      ]);
-
-    /* ======================================================================
-       LEDGER TOTALS
-    ====================================================================== */
-
-    const ledger =
-      calculateLedgerTotals(
-        ledgerState.rows
-      );
-
-    /* ======================================================================
-       RECENT TRANSACTIONS
-    ====================================================================== */
-
-    const recentTransactions =
-      getRecentTransactions(
-        ledgerState.rows,
-        limit
-      );
-
-    /* ======================================================================
-       RECONCILIATION
-    ====================================================================== */
-
-    const reconciliation =
-      buildReconciliation({
-        summary,
-        ledger,
-      });
-
-    /* ======================================================================
-       DATABASE
-    ====================================================================== */
-
-    const database =
-      buildDatabaseStatus({
-        summary,
-        ledgerState,
-      });
-
-    /* ======================================================================
-       ADMIN AUDIT LOG
-    ====================================================================== */
-
-    logRequestSuccess(
-      req,
-      {
-        scope:
-          "admin_growth_pool",
-
-        adminId:
-          admin.id,
-
-        adminEmail:
-          admin.email,
-
-        balance:
-          summary.balance,
-
-        balanceCents:
-          summary
-            .balanceCents,
-
-        totalContributed:
-          summary
-            .totalContributed,
-
-        totalMembers:
-          summary
-            .totalMembersContributed,
-
-        ledgerContributionCount:
-          ledger
-            .contributionCount,
-
-        ledgerTotal:
-          ledger.total,
-
-        reconciliationHealthy:
-          reconciliation
-            .healthy,
-
-        ip:
-          getClientIp(
-            req
-          ),
-      }
-    );
-
-    /* ======================================================================
-       RESPONSE
-    ====================================================================== */
-
-    return ok(
-      res,
-      {
-        authenticated:
-          true,
-
-        adminAccess:
-          true,
-
-        visibility:
-          "admin_only",
-
-        /* ================================================================
-           ADMIN
-        ================================================================= */
-
-        admin,
-
-        /* ================================================================
-           GROWTH POOL
-        ================================================================= */
-
-        growthPool: {
-          id:
-            summary.id,
-
-          name:
-            summary.poolName,
-
-          balance:
-            summary.balance,
-
-          balanceCents:
-            summary
-              .balanceCents,
-
-          totalContributed:
-            summary
-              .totalContributed,
-
-          totalContributedCents:
-            summary
-              .totalContributedCents,
-
-          totalMembersContributed:
-            summary
-              .totalMembersContributed,
-
-          contributionAmount:
-            CONTRIBUTION_AMOUNT,
-
-          contributionAmountCents:
-            CONTRIBUTION_AMOUNT_CENTS,
-
-          currency:
-            "USD",
-
-          exists:
-            summary.exists,
-
-          updatedAt:
-            summary.updatedAt,
-
-          createdAt:
-            summary.createdAt,
-        },
-
-        /* ================================================================
-           LEDGER
-        ================================================================= */
-
-        ledger: {
-          contributionCount:
-            ledger
-              .contributionCount,
-
-          uniqueMembers:
-            ledger
-              .memberCount,
-
-          total:
-            ledger.total,
-
-          totalCents:
-            ledger
-              .totalCents,
-
-          lastContributionAt:
-            ledger
-              .lastContributionAt,
-        },
-
-        /* ================================================================
-           RECENT TRANSACTIONS
-        ================================================================= */
-
-        recentTransactions,
-
-        transactions:
-          recentTransactions,
-
-        /* ================================================================
-           RECONCILIATION
-        ================================================================= */
-
-        reconciliation,
-
-        /* ================================================================
-           BUSINESS RULES
-        ================================================================= */
-
-        businessRule:
-          buildBusinessRules(),
-
-        /* ================================================================
-           DATABASE READINESS
-        ================================================================= */
-
-        database,
-
-        /* ================================================================
-           FILTERS
-        ================================================================= */
-
-        filters: {
-          limit,
-        },
-
-        /* ================================================================
-           LINKS
-
-           No member portal links are returned here.
-        ================================================================= */
-
-        links: {
-          adminDashboard:
-            "/admin/index.html",
-
-          adminGrowthPool:
-            "/admin/growth-pool.html",
-        },
-
-        fetchedAt:
-          new Date()
-            .toISOString(),
-      },
-
-      "Growth Pool loaded successfully."
-    );
-  } catch (
-    error
-  ) {
-    logRequestError(
-      req,
-      error,
-      {
-        scope:
-          "admin_growth_pool_unexpected",
-      }
-    );
-
-    console.error(
-      "Card Leo Growth Pool admin API error:",
-      error
-    );
-
-    return serverError(
-      res,
-      "Failed to load Card Leo Growth Pool.",
-      process.env.NODE_ENV ===
-        "development"
-        ? {
-            error:
-              error?.message ||
-              "Unknown error.",
-
-            code:
-              error?.code ||
-              null,
-
-            details:
-              error?.details ||
-              null,
-
-            hint:
-              error?.hint ||
-              null,
-          }
-        : null
-    );
-  }
-}
+export default createGrowthPoolReportHandler();

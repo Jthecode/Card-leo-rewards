@@ -1,146 +1,52 @@
-// api/admin/overview.js
-
-import { supabaseAdmin } from "../../lib/supabase-admin.js";
-
-import {
-  ok,
-  unauthorized,
-  forbidden,
-  methodNotAllowed,
-  serverError,
-  setNoStore,
-} from "../../lib/responses.js";
+/**
+ * File 48 — Card Leo Rewards admin overview.
+ *
+ * GET only; verified administrator bearer token required (File 4).
+ * Retains dashboard sections/aliases; money comes from the CLR ledger.
+ * All amounts are USD cents internally.
+ * Missing data is null, never fake zero.
+ *
+ * No charges, activation, awards, provider transfers or emails occur here.
+ */
 
 import {
-  logRequestStart,
+  authenticateAdmin,
+  AdminAuthError,
+  ADMIN_PERMISSION_GROUPS,
+} from "../../lib/admin-auth.js";
+
+import {
+  createMemberEntitlements,
+} from "../../lib/member-entitlements.js";
+
+import {
+  createGrowthPoolService,
+} from "../../lib/growth-pool.js";
+
+import {
+  PROGRAM_RULES,
+  US_STATE_CODES,
+} from "../../lib/program-rules.js";
+
+import {
+  adminRateLimit,
+} from "../../lib/rate-limit.js";
+
+import {
   logRequestSuccess,
-  logRequestError,
 } from "../../lib/logger.js";
 
-/* ==========================================================================
-   CARD LEO REWARDS
-   ADMIN PORTAL
-   STEP #2
-   ADMIN OVERVIEW API
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-   ROUTE
-   -----
-   GET /api/admin/overview
-
-   PURPOSE
-   -------
-   Provides the main Card Leo administration dashboard with a unified
-   operational snapshot.
-
-   RETURNS
-   -------
-   - Total member count
-   - Active paid members
-   - Pending payment members
-   - Estimated recurring monthly membership revenue
-   - New signup count
-   - Growth Pool balance
-   - Growth Pool member contribution count
-   - Rewards / allowance totals
-   - Card issuance totals
-   - Access Perks sync readiness
-   - Referral statistics
-   - Support statistics
-   - Recent signups
-   - Recent activity
-   - Platform health
-
-   SECURITY
-   --------
-   This endpoint FAILS CLOSED.
-
-   A user must:
-   1. Have an active Card Leo session
-   2. Resolve to a Card Leo account
-   3. Be explicitly recognized as an admin
-
-   Admin recognition supports:
-   - ADMIN_EMAILS
-   - SUPER_ADMIN_EMAILS
-   - CARDLEO_ADMIN_EMAILS
-   - database role/admin fields when present
-
-   IMPORTANT
-   ---------
-   Missing optional Card Leo tables do NOT crash the entire dashboard.
-   Instead that individual module reports unavailable.
-
-============================================================================ */
-
-/* ==========================================================================
-   CONFIG
-============================================================================ */
-
-const DEFAULT_MONTHLY_MEMBERSHIP_FEE = 20;
-
-const GROWTH_POOL_ID = 1;
-
-const MAX_RECENT_SIGNUPS = 8;
-
-const MAX_RECENT_ACTIVITY = 12;
-
-const SESSION_COOKIE_NAMES = [
-  "cardleo_session",
-  "cardleo_auth",
-  "cardleo_portal_session",
-  "card_leo_session",
-  "member_session",
-  "portal_session",
-  "session",
+const REQUIRED = [
+  ...new Set([
+    ...ADMIN_PERMISSION_GROUPS.FOUNDERS,
+    ...ADMIN_PERMISSION_GROUPS.REPORTS,
+  ]),
 ];
 
-/* ==========================================================================
-   MEMBER STATUS VALUES
-============================================================================ */
-
-const ACTIVE_ACCOUNT_STATUSES = new Set([
-  "active",
-  "approved",
-  "paid",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
-  "auto_approved",
-]);
-
-const PAID_PAYMENT_STATUSES = new Set([
-  "paid",
-  "active",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
-]);
-
-const ACTIVE_MEMBERSHIP_STATUSES = new Set([
-  "active",
-  "activated",
-  "approved",
-  "paid",
-  "current",
-  "complete",
-  "completed",
-]);
-
-const PENDING_PAYMENT_STATUSES = new Set([
-  "",
-  "unpaid",
-  "payment_pending",
-  "pending_payment",
-  "requires_payment",
-  "incomplete",
-  "past_due",
-  "payment_failed",
-  "failed",
-]);
-
-const OPEN_SUPPORT_STATUSES = new Set([
+const OPEN_SUPPORT = new Set([
   "open",
   "in_progress",
   "in progress",
@@ -150,2608 +56,1852 @@ const OPEN_SUPPORT_STATUSES = new Set([
   "new",
 ]);
 
-/* ==========================================================================
-   HELPERS
-============================================================================ */
+const OCCUPIED = [
+  "held",
+  "checkout_created",
+  "payment_pending",
+  "paid",
+];
 
-function normalizeString(value) {
-  return String(value ?? "").trim();
-}
+const AWARD_STATUSES = [
+  "held",
+  "available",
+  "reserved",
+  "processing",
+  "paid",
+  "reversed",
+];
 
-function normalizeLower(value) {
-  return normalizeString(value).toLowerCase();
-}
+const ITEM_STATUSES = [
+  "queued",
+  "processing",
+  "settled",
+  "failed",
+  "unknown",
+];
 
-function normalizeEmail(value) {
-  return normalizeLower(value);
-}
+const text = (value) =>
+  typeof value === "string" ? value.trim() : "";
 
-function normalizeBoolean(value, fallback = false) {
-  if (typeof value === "boolean") {
-    return value;
-  }
+const lower = (value) =>
+  text(value).toLowerCase();
 
-  if (typeof value === "number") {
-    return value !== 0;
-  }
+const iso = (value) =>
+  typeof value === "string" &&
+  Number.isFinite(Date.parse(value))
+    ? new Date(value).toISOString()
+    : null;
 
-  const normalized = normalizeLower(value);
+const dollars = (value) =>
+  value == null ? null : value / 100;
 
-  if (
-    [
-      "true",
-      "1",
-      "yes",
-      "y",
-      "on",
-    ].includes(normalized)
-  ) {
-    return true;
-  }
-
-  if (
-    [
-      "false",
-      "0",
-      "no",
-      "n",
-      "off",
-    ].includes(normalized)
-  ) {
-    return false;
-  }
-
-  return fallback;
-}
-
-function normalizeNumber(value, fallback = 0) {
-  const number = Number(value);
-
-  return Number.isFinite(number)
-    ? number
-    : fallback;
-}
-
-function normalizeInteger(value, fallback = 0) {
-  const number = Number.parseInt(
-    String(value ?? ""),
-    10
-  );
-
-  return Number.isFinite(number)
-    ? number
-    : fallback;
-}
-
-function centsToDollars(value) {
-  return Number(
-    (
-      normalizeNumber(value, 0) /
-      100
-    ).toFixed(2)
-  );
-}
-
-function money(value) {
-  return Number(
-    normalizeNumber(
-      value,
-      0
-    ).toFixed(2)
-  );
-}
-
-function safeDate(value) {
-  if (!value) {
-    return null;
-  }
-
-  const date = new Date(value);
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return null;
-  }
-
-  return date.toISOString();
-}
-
-function titleCase(value) {
-  return normalizeString(value)
+const title = (value) =>
+  text(value)
     .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(
-      /\b\w/g,
-      (character) =>
-        character.toUpperCase()
-    );
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+class OverviewError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
 }
 
-function isObject(value) {
-  return (
-    Boolean(value) &&
-    typeof value === "object" &&
-    !Array.isArray(value)
+const unavailable = () =>
+  new OverviewError(
+    503,
+    "ADMIN_OVERVIEW_UNAVAILABLE",
+    "The admin overview could not verify its records. Please try again later."
   );
-}
 
-function getClientIp(req) {
-  const forwarded =
-    req.headers?.["x-forwarded-for"] ||
-    req.headers?.["x-real-ip"] ||
-    req.headers?.["cf-connecting-ip"];
-
+function integer(value, signed = false) {
   if (
-    typeof forwarded === "string" &&
-    forwarded.trim()
+    !/^-?\d+$/.test(String(value)) ||
+    !Number.isSafeInteger(Number(value)) ||
+    (!signed && Number(value) < 0)
   ) {
-    return forwarded
-      .split(",")[0]
-      .trim();
+    throw unavailable();
   }
 
-  return (
-    req.socket?.remoteAddress ||
-    null
-  );
+  return Number(value);
 }
 
-/* ==========================================================================
-   DATABASE ERROR HELPERS
-============================================================================ */
+function sum(rows, field) {
+  return rows.reduce((total, row) => {
+    const next = total + integer(row[field]);
 
-function isMissingOptionalTableOrColumn(error) {
-  const code =
-    normalizeString(
-      error?.code
-    );
-
-  const message =
-    normalizeLower(
-      error?.message
-    );
-
-  const details =
-    normalizeLower(
-      error?.details
-    );
-
-  return (
-    code === "42P01" ||
-    code === "42703" ||
-    code === "PGRST204" ||
-    code === "PGRST205" ||
-
-    message.includes(
-      "does not exist"
-    ) ||
-
-    message.includes(
-      "could not find"
-    ) ||
-
-    message.includes(
-      "schema cache"
-    ) ||
-
-    details.includes(
-      "does not exist"
-    ) ||
-
-    details.includes(
-      "could not find"
-    ) ||
-
-    details.includes(
-      "schema cache"
-    )
-  );
-}
-
-/* ==========================================================================
-   COOKIE PARSING
-============================================================================ */
-
-function parseCookieHeader(req) {
-  if (
-    req?.cookies &&
-    typeof req.cookies === "object"
-  ) {
-    return req.cookies;
-  }
-
-  const cookieHeader =
-    req?.headers?.cookie ||
-    "";
-
-  return String(cookieHeader)
-    .split(";")
-    .map(
-      (part) =>
-        part.trim()
-    )
-    .filter(Boolean)
-    .reduce(
-      (
-        cookies,
-        part
-      ) => {
-        const separator =
-          part.indexOf("=");
-
-        if (
-          separator === -1
-        ) {
-          return cookies;
-        }
-
-        const name =
-          part
-            .slice(
-              0,
-              separator
-            )
-            .trim();
-
-        const value =
-          part
-            .slice(
-              separator + 1
-            )
-            .trim();
-
-        if (name) {
-          cookies[name] =
-            value;
-        }
-
-        return cookies;
-      },
-      {}
-    );
-}
-
-function decodeCookieValue(value) {
-  const raw =
-    String(value || "");
-
-  if (!raw) {
-    return "";
-  }
-
-  try {
-    return decodeURIComponent(
-      raw
-    );
-  } catch {
-    return raw;
-  }
-}
-
-function parseJsonValue(value) {
-  if (isObject(value)) {
-    return value;
-  }
-
-  const raw =
-    normalizeString(value);
-
-  if (!raw) {
-    return null;
-  }
-
-  const decoded =
-    decodeCookieValue(raw);
-
-  try {
-    const parsed =
-      JSON.parse(decoded);
-
-    if (isObject(parsed)) {
-      return parsed;
-    }
-  } catch {
-    // Continue.
-  }
-
-  try {
-    const normalized =
-      decoded
-        .replace(/-/g, "+")
-        .replace(/_/g, "/");
-
-    const padded =
-      normalized.padEnd(
-        Math.ceil(
-          normalized.length / 4
-        ) * 4,
-        "="
-      );
-
-    const decodedBase64 =
-      Buffer
-        .from(
-          padded,
-          "base64"
-        )
-        .toString("utf8");
-
-    const parsed =
-      JSON.parse(
-        decodedBase64
-      );
-
-    if (isObject(parsed)) {
-      return parsed;
-    }
-  } catch {
-    // Continue.
-  }
-
-  return null;
-}
-
-function readSession(req) {
-  const cookies =
-    parseCookieHeader(req);
-
-  for (
-    const name
-    of SESSION_COOKIE_NAMES
-  ) {
-    if (!cookies[name]) {
-      continue;
+    if (!Number.isSafeInteger(next)) {
+      throw unavailable();
     }
 
-    const value =
-      parseJsonValue(
-        cookies[name]
-      );
-
-    if (isObject(value)) {
-      return {
-        name,
-        value,
-      };
-    }
-  }
-
-  return null;
+    return next;
+  }, 0);
 }
 
-/* ==========================================================================
-   SESSION IDENTITY
-============================================================================ */
-
-function getSessionEmail(session) {
-  const value =
-    session?.value ||
-    {};
-
-  return normalizeEmail(
-    value.email ||
-    value.userEmail ||
-
-    value.member?.email ||
-
-    value.profile?.email ||
-
-    value.user?.email ||
-
-    value.user
-      ?.user_metadata
-      ?.email
-  );
-}
-
-function getSessionMemberId(session) {
-  const value =
-    session?.value ||
-    {};
-
-  return normalizeString(
-    value.member_id ||
-    value.memberId ||
-
-    value.signup_id ||
-    value.signupId ||
-
-    value.member?.id ||
-
-    value.profile?.id ||
-
-    value.user
-      ?.user_metadata
-      ?.member_id ||
-
-    value.user
-      ?.user_metadata
-      ?.signup_id ||
-
-    value.id
-  );
-}
-
-function getSessionExpiresAt(session) {
-  const value =
-    session?.value ||
-    {};
-
-  const candidates = [
-    value.expires_at,
-    value.expiresAt,
-    value.exp,
-
-    value.session?.expires_at,
-    value.session?.expiresAt,
-  ];
-
-  for (
-    const candidate
-    of candidates
-  ) {
-    const number =
-      Number(candidate);
-
-    if (
-      Number.isFinite(number) &&
-      number > 0
-    ) {
-      return number;
-    }
-  }
-
-  return 0;
-}
-
-function sessionIsExpired(session) {
-  const expiresAt =
-    getSessionExpiresAt(
-      session
-    );
-
-  if (!expiresAt) {
-    return false;
-  }
-
-  return (
-    expiresAt <=
-    Math.floor(
-      Date.now() / 1000
-    )
-  );
-}
-
-/* ==========================================================================
-   ADMIN EMAIL ENVIRONMENT
-============================================================================ */
-
-function parseEmailList(value) {
-  return normalizeString(value)
-    .split(/[,\n;]/)
-    .map(
-      normalizeEmail
-    )
-    .filter(Boolean);
-}
-
-function getConfiguredAdminEmails() {
-  return new Set([
-    ...parseEmailList(
-      process.env.ADMIN_EMAILS
-    ),
-
-    ...parseEmailList(
-      process.env.SUPER_ADMIN_EMAILS
-    ),
-
-    ...parseEmailList(
-      process.env.CARDLEO_ADMIN_EMAILS
-    ),
-
-    ...parseEmailList(
-      process.env.CARD_LEO_ADMIN_EMAILS
-    ),
-  ]);
-}
-
-/* ==========================================================================
-   ADMIN DETECTION
-============================================================================ */
-
-function memberHasAdminRole(member) {
-  if (!member) {
-    return false;
-  }
-
-  const roleValues = [
-    member.role,
-    member.user_role,
-    member.account_role,
-    member.portal_role,
-    member.admin_role,
-  ]
-    .map(
-      normalizeLower
-    )
-    .filter(Boolean);
-
-  if (
-    roleValues.some(
-      (role) =>
-        [
-          "admin",
-          "administrator",
-          "super_admin",
-          "superadmin",
-          "owner",
-        ].includes(role)
-    )
-  ) {
-    return true;
-  }
-
-  const adminFlags = [
-    member.is_admin,
-    member.admin,
-    member.is_super_admin,
-    member.super_admin,
-    member.can_manage_members,
-  ];
-
-  return adminFlags.some(
-    (value) =>
-      normalizeBoolean(
-        value,
-        false
-      )
-  );
-}
-
-function memberIsSuperAdmin(member) {
-  if (!member) {
-    return false;
-  }
-
-  const roleValues = [
-    member.role,
-    member.user_role,
-    member.account_role,
-    member.portal_role,
-    member.admin_role,
-  ]
-    .map(
-      normalizeLower
-    )
-    .filter(Boolean);
-
-  return (
-    roleValues.some(
-      (role) =>
-        [
-          "super_admin",
-          "superadmin",
-          "owner",
-        ].includes(role)
-    ) ||
-
-    normalizeBoolean(
-      member.is_super_admin,
-      false
-    ) ||
-
-    normalizeBoolean(
-      member.super_admin,
-      false
-    )
-  );
-}
-
-/* ==========================================================================
-   MEMBER LOOKUP
-============================================================================ */
-
-async function findAdminMember({
-  memberId,
-  email,
-}) {
-  if (memberId) {
-    const {
-      data,
-      error,
-    } =
-      await supabaseAdmin
-        .from("signups")
-        .select("*")
-        .eq(
-          "id",
-          memberId
-        )
-        .limit(1)
-        .maybeSingle();
-
-    if (error) {
-      throw error;
-    }
-
-    if (data?.id) {
-      return data;
-    }
-  }
-
-  if (email) {
-    const {
-      data,
-      error,
-    } =
-      await supabaseAdmin
-        .from("signups")
-        .select("*")
-        .ilike(
-          "email",
-          email
-        )
-        .limit(1)
-        .maybeSingle();
-
-    if (error) {
-      throw error;
-    }
-
-    return data || null;
-  }
-
-  return null;
-}
-
-/* ==========================================================================
-   ADMIN AUTH
-============================================================================ */
-
-async function authenticateAdmin(
-  req,
-  res
-) {
-  const session =
-    readSession(req);
-
-  if (!session?.value) {
-    return {
-      member: null,
-
-      response:
-        unauthorized(
-          res,
-          "Admin session required."
-        ),
-    };
-  }
-
-  if (
-    sessionIsExpired(
-      session
-    )
-  ) {
-    return {
-      member: null,
-
-      response:
-        unauthorized(
-          res,
-          "Admin session expired."
-        ),
-    };
-  }
-
-  if (
-    session.value
-      .authenticated !== true
-  ) {
-    return {
-      member: null,
-
-      response:
-        unauthorized(
-          res,
-          "Invalid Card Leo session."
-        ),
-    };
-  }
-
-  const memberId =
-    getSessionMemberId(
-      session
-    );
-
-  const email =
-    getSessionEmail(
-      session
-    );
-
-  if (
-    !memberId &&
-    !email
-  ) {
-    return {
-      member: null,
-
-      response:
-        unauthorized(
-          res,
-          "Admin identity missing from session."
-        ),
-    };
-  }
-
-  const member =
-    await findAdminMember({
-      memberId,
-      email,
-    });
-
-  if (!member?.id) {
-    return {
-      member: null,
-
-      response:
-        unauthorized(
-          res,
-          "Card Leo administrator account not found."
-        ),
-    };
-  }
-
-  const safeEmail =
-    normalizeEmail(
-      member.email
-    );
-
-  const configuredAdmins =
-    getConfiguredAdminEmails();
-
-  const emailIsConfigured =
-    configuredAdmins.has(
-      safeEmail
-    );
-
-  const roleIsAdmin =
-    memberHasAdminRole(
-      member
-    );
-
-  if (
-    !emailIsConfigured &&
-    !roleIsAdmin
-  ) {
-    return {
-      member: null,
-
-      response:
-        forbidden(
-          res,
-          "Administrator access required."
-        ),
-    };
-  }
-
-  return {
-    member,
-
-    admin: {
-      id:
-        member.id,
-
-      email:
-        safeEmail,
-
-      fullName:
-        normalizeString(
-          member.full_name
-        ) ||
-        [
-          member.first_name,
-          member.last_name,
-        ]
-          .map(
-            normalizeString
-          )
-          .filter(Boolean)
-          .join(" ") ||
-        safeEmail,
-
-      role:
-        memberIsSuperAdmin(
-          member
-        )
-          ? "super_admin"
-          : "admin",
-
-      isSuperAdmin:
-        memberIsSuperAdmin(
-          member
-        ),
-
-      canManageMembers:
-        true,
-
-      canManageSupport:
-        true,
-
-      canManageRewards:
-        true,
-
-      canManageCards:
-        true,
-
-      canManageGrowthPool:
-        true,
-
-      canManageAccessPerks:
-        true,
-    },
-
-    response: null,
-  };
-}
-
-/* ==========================================================================
-   MEMBER QUALIFICATION
-============================================================================ */
-
-function isPaidMember(member) {
-  const paymentStatus =
-    normalizeLower(
-      member?.payment_status
-    );
-
-  return (
-    PAID_PAYMENT_STATUSES.has(
-      paymentStatus
-    )
-  );
-}
-
-function isActiveMember(member) {
-  const status =
-    normalizeLower(
-      member?.status
-    );
-
-  const membershipStatus =
-    normalizeLower(
-      member
-        ?.membership_status
-    );
-
-  return (
-    ACTIVE_ACCOUNT_STATUSES.has(
-      status
-    ) ||
-
-    ACTIVE_MEMBERSHIP_STATUSES.has(
-      membershipStatus
-    )
-  );
-}
-
-function isActivePaidMember(member) {
-  return (
-    isPaidMember(member) &&
-    isActiveMember(member)
-  );
-}
-
-function needsPayment(member) {
-  const paymentStatus =
-    normalizeLower(
-      member
-        ?.payment_status
-    );
-
-  return (
-    !PAID_PAYMENT_STATUSES.has(
-      paymentStatus
-    )
-  );
-}
-
-/* ==========================================================================
-   SIGNUPS / MEMBERS
-============================================================================ */
-
-async function loadMembers() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from("signups")
-      .select("*")
-      .order(
-        "created_at",
-        {
-          ascending: false,
-        }
-      );
-
-  if (error) {
-    throw error;
-  }
-
-  return (
-    Array.isArray(data)
-      ? data
-      : []
-  );
-}
-
-function buildMemberSummary(
-  members
-) {
-  const activePaid =
-    members.filter(
-      isActivePaidMember
-    );
-
-  const pendingPayment =
-    members.filter(
-      needsPayment
-    );
-
-  const accessReady =
-    members.filter(
-      (member) =>
-        normalizeBoolean(
-          member.access_perks_ready,
-          false
-        ) ||
-
-        normalizeLower(
-          member
-            .access_member_status
-        ) ===
-          "open"
-    );
-
-  const monthlyRevenue =
-    activePaid.reduce(
-      (
-        total,
-        member
-      ) => {
-        const monthlyFee =
-          normalizeNumber(
-            member
-              .monthly_fee_amount,
-            DEFAULT_MONTHLY_MEMBERSHIP_FEE
-          );
-
-        return (
-          total +
-          monthlyFee
-        );
-      },
-      0
-    );
-
-  return {
-    total:
-      members.length,
-
-    activePaid:
-      activePaid.length,
-
-    pendingPayment:
-      pendingPayment.length,
-
-    accessReady:
-      accessReady.length,
-
-    monthlyRevenue:
-      money(
-        monthlyRevenue
-      ),
-
-    defaultMonthlyFee:
-      DEFAULT_MONTHLY_MEMBERSHIP_FEE,
-  };
-}
-
-/* ==========================================================================
-   RECENT SIGNUPS
-============================================================================ */
-
-function buildRecentSignups(
-  members
-) {
-  return members
-    .slice(
-      0,
-      MAX_RECENT_SIGNUPS
-    )
-    .map(
-      (member) => ({
-        id:
-          member.id,
-
-        email:
-          normalizeEmail(
-            member.email
-          ),
-
-        firstName:
-          normalizeString(
-            member.first_name
-          ),
-
-        lastName:
-          normalizeString(
-            member.last_name
-          ),
-
-        fullName:
-          normalizeString(
-            member.full_name
-          ) ||
-          [
-            member.first_name,
-            member.last_name,
-          ]
-            .map(
-              normalizeString
-            )
-            .filter(Boolean)
-            .join(" "),
-
-        status:
-          normalizeString(
-            member.status
-          ),
-
-        statusLabel:
-          titleCase(
-            member.status ||
-            "new"
-          ),
-
-        paymentStatus:
-          normalizeString(
-            member.payment_status
-          ),
-
-        membershipStatus:
-          normalizeString(
-            member.membership_status
-          ),
-
-        accessPerksReady:
-          normalizeBoolean(
-            member
-              .access_perks_ready,
-            false
-          ),
-
-        accessMemberStatus:
-          normalizeString(
-            member
-              .access_member_status
-          ),
-
-        createdAt:
-          safeDate(
-            member.created_at
-          ),
-      })
-    );
-}
-
-/* ==========================================================================
-   GROWTH POOL
-============================================================================ */
-
-async function loadGrowthPool() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "growth_pool"
-      )
-      .select("*")
-      .eq(
-        "id",
-        GROWTH_POOL_ID
-      )
-      .limit(1)
-      .maybeSingle();
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        available: false,
-
-        balance: 0,
-
-        totalContributed: 0,
-
-        totalMembersContributed: 0,
-      };
-    }
-
-    throw error;
-  }
-
-  if (!data) {
-    return {
-      available: true,
-
-      exists: false,
-
-      id:
-        GROWTH_POOL_ID,
-
-      balance:
-        0,
-
-      totalContributed:
-        0,
-
-      totalMembersContributed:
-        0,
-    };
-  }
-
-  return {
-    available: true,
-
-    exists: true,
-
-    id:
-      data.id,
-
-    poolName:
-      normalizeString(
-        data.pool_name ||
-        "Card Leo Growth Pool"
-      ),
-
-    balance:
-      money(
-        data.balance
-      ),
-
-    totalContributed:
-      money(
-        data.total_contributed
-      ),
-
-    totalMembersContributed:
-      normalizeInteger(
-        data
-          .total_members_contributed,
-        0
-      ),
-
-    updatedAt:
-      safeDate(
-        data.updated_at
-      ),
-  };
-}
-
-/* ==========================================================================
-   GROWTH POOL LEDGER
-============================================================================ */
-
-async function loadGrowthPoolLedger() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "growth_pool_transactions"
-      )
-      .select(
-        [
-          "id",
-          "member_id",
-          "member_email",
-          "amount_cents",
-          "amount",
-          "transaction_type",
-          "status",
-          "created_at",
-        ].join(", ")
-      )
-      .eq(
-        "growth_pool_id",
-        GROWTH_POOL_ID
-      )
-      .eq(
-        "transaction_type",
-        "member_activation"
-      )
-      .in(
-        "status",
-        [
-          "completed",
-          "paid",
-          "succeeded",
-        ]
-      );
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        available: false,
-
-        contributionCount: 0,
-
-        uniqueMembers: 0,
-
-        totalCents: 0,
-
-        total: 0,
-      };
-    }
-
-    throw error;
-  }
-
-  const rows =
-    Array.isArray(data)
-      ? data
-      : [];
-
-  let totalCents = 0;
-
-  const memberIds =
-    new Set();
-
-  for (const row of rows) {
-    let cents =
-      normalizeInteger(
-        row.amount_cents,
-        0
-      );
-
-    if (
-      cents <= 0
-    ) {
-      cents =
-        Math.round(
-          normalizeNumber(
-            row.amount,
-            0
-          ) *
-          100
-        );
-    }
-
-    totalCents += cents;
-
-    if (
-      normalizeString(
-        row.member_id
-      )
-    ) {
-      memberIds.add(
-        normalizeString(
-          row.member_id
-        )
-      );
-    }
-  }
-
-  return {
-    available: true,
-
-    contributionCount:
-      rows.length,
-
-    uniqueMembers:
-      memberIds.size,
-
-    totalCents,
-
-    total:
-      centsToDollars(
-        totalCents
-      ),
-  };
-}
-
-/* ==========================================================================
-   OPTIONAL MEMBER CARDS
-============================================================================ */
-
-async function loadCards() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "member_cards"
-      )
-      .select("*");
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        available: false,
-
-        total: 0,
-
-        active: 0,
-
-        paused: 0,
-
-        closed: 0,
-      };
-    }
-
-    throw error;
-  }
-
-  const cards =
-    Array.isArray(data)
-      ? data
-      : [];
-
-  const active =
-    cards.filter(
-      (card) =>
-        [
-          "active",
-          "open",
-          "created",
-          "ready",
-        ].includes(
-          normalizeLower(
-            card.card_status ||
-            card.status
-          )
-        )
-    );
-
-  const paused =
-    cards.filter(
-      (card) =>
-        normalizeLower(
-          card.card_status ||
-          card.status
-        ) ===
-          "paused" ||
-
-        normalizeBoolean(
-          card.card_paused,
-          false
-        )
-    );
-
-  const closed =
-    cards.filter(
-      (card) =>
-        [
-          "closed",
-          "terminated",
-          "cancelled",
-          "canceled",
-        ].includes(
-          normalizeLower(
-            card.card_status ||
-            card.status
-          )
-        )
-    );
-
-  const loadedCents =
-    cards.reduce(
-      (
-        total,
-        card
-      ) =>
-        total +
-        normalizeInteger(
-          card
-            .total_allowance_loaded_cents ??
-          card
-            .lifetime_loaded_cents,
-          0
-        ),
-      0
-    );
-
-  return {
-    available: true,
-
-    total:
-      cards.length,
-
-    active:
-      active.length,
-
-    paused:
-      paused.length,
-
-    closed:
-      closed.length,
-
-    totalAllowanceLoadedCents:
-      loadedCents,
-
-    totalAllowanceLoaded:
-      centsToDollars(
-        loadedCents
-      ),
-  };
-}
-
-/* ==========================================================================
-   ALLOWANCE TABLES
-============================================================================ */
-
-async function queryAllowanceTable(
-  table
-) {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(table)
-      .select("*");
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        available: false,
-
-        rows: [],
-      };
-    }
-
-    throw error;
-  }
-
-  return {
-    available: true,
-
-    rows:
-      Array.isArray(data)
-        ? data
-        : [],
-  };
-}
-
-async function loadAllowance() {
-  const tableNames = [
-    "member_allowances",
-    "member_allowance",
-  ];
-
-  for (
-    const table
-    of tableNames
-  ) {
-    const result =
-      await queryAllowanceTable(
-        table
-      );
-
-    if (!result.available) {
-      continue;
-    }
-
-    let pendingCents = 0;
-
-    let approvedCents = 0;
-
-    let availableCents = 0;
-
-    let processingCents = 0;
-
-    let loadedCents = 0;
-
-    let spentCents = 0;
-
-    for (
-      const row
-      of result.rows
-    ) {
-      pendingCents +=
-        normalizeInteger(
-          row
-            .pending_earnings_cents ??
-          row.pending_cents,
-          0
-        );
-
-      approvedCents +=
-        normalizeInteger(
-          row
-            .approved_waiting_cents ??
-          row
-            .approved_allowance_cents,
-          0
-        );
-
-      availableCents +=
-        normalizeInteger(
-          row
-            .available_balance_cents ??
-          row
-            .allowance_balance_cents,
-          0
-        );
-
-      processingCents +=
-        normalizeInteger(
-          row.processing_cents,
-          0
-        );
-
-      loadedCents +=
-        normalizeInteger(
-          row
-            .lifetime_loaded_cents,
-          0
-        );
-
-      spentCents +=
-        normalizeInteger(
-          row
-            .lifetime_spent_cents,
-          0
-        );
-    }
-
-    return {
-      available: true,
-
-      table,
-
-      memberRecords:
-        result.rows.length,
-
-      pendingCents,
-
-      pending:
-        centsToDollars(
-          pendingCents
-        ),
-
-      approvedCents,
-
-      approved:
-        centsToDollars(
-          approvedCents
-        ),
-
-      availableCents,
-
-      availableAmount:
-        centsToDollars(
-          availableCents
-        ),
-
-      processingCents,
-
-      processing:
-        centsToDollars(
-          processingCents
-        ),
-
-      lifetimeLoadedCents:
-        loadedCents,
-
-      lifetimeLoaded:
-        centsToDollars(
-          loadedCents
-        ),
-
-      lifetimeSpentCents:
-        spentCents,
-
-      lifetimeSpent:
-        centsToDollars(
-          spentCents
-        ),
-    };
-  }
-
+function unknown(extra = {}) {
   return {
     available: false,
-
-    memberRecords: 0,
-
-    pendingCents: 0,
-
-    pending: 0,
-
-    approvedCents: 0,
-
-    approved: 0,
-
-    availableCents: 0,
-
-    availableAmount: 0,
-
-    processingCents: 0,
-
-    processing: 0,
-
-    lifetimeLoadedCents: 0,
-
-    lifetimeLoaded: 0,
-
-    lifetimeSpentCents: 0,
-
-    lifetimeSpent: 0,
+    status: "unavailable",
+    ...extra,
   };
 }
 
-/* ==========================================================================
-   REFERRALS
-============================================================================ */
-
-async function loadReferrals() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "referrals"
-      )
-      .select("*");
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        available: false,
-
-        total: 0,
-
-        direct: 0,
-
-        team: 0,
-
-        pending: 0,
-
-        rewarded: 0,
-
-        estimatedRewardAmount: 0,
-      };
-    }
-
-    throw error;
-  }
-
-  const rows =
-    Array.isArray(data)
-      ? data
-      : [];
-
-  let direct = 0;
-
-  let team = 0;
-
-  let pending = 0;
-
-  let rewarded = 0;
-
-  let explicitRewardAmount = 0;
-
-  for (const row of rows) {
-    const type =
-      normalizeLower(
-        row.referral_type ||
-        row.type ||
-        row.level ||
-        "direct"
-      );
-
-    const status =
-      normalizeLower(
-        row.status
-      );
-
-    if (
-      type.includes(
-        "team"
-      ) ||
-      type.includes(
-        "level_2"
-      ) ||
-      type ===
-        "indirect"
-    ) {
-      team += 1;
-    } else {
-      direct += 1;
-    }
-
-    if (
-      [
-        "pending",
-        "invited",
-        "opened",
-        "registered",
-        "reward_pending",
-      ].includes(status)
-    ) {
-      pending += 1;
-    }
-
-    if (
-      [
-        "rewarded",
-        "approved",
-        "active",
-        "paid",
-        "completed",
-      ].includes(status)
-    ) {
-      rewarded += 1;
-    }
-
-    explicitRewardAmount +=
-      normalizeNumber(
-        row.reward_amount ??
-        row.amount ??
-        row.earned,
-        0
-      );
-  }
-
-  const estimatedRewardAmount =
-    explicitRewardAmount >
-    0
-      ? explicitRewardAmount
-      : (
-          direct *
-            7 +
-          team *
-            1
-        );
-
-  return {
-    available: true,
-
-    total:
-      rows.length,
-
-    direct,
-
-    team,
-
-    pending,
-
-    rewarded,
-
-    estimatedRewardAmount:
-      money(
-        estimatedRewardAmount
-      ),
-  };
+function fullName(row) {
+  return (
+    text(row.full_name) ||
+    [
+      text(row.first_name),
+      text(row.last_name),
+    ]
+      .filter(Boolean)
+      .join(" ")
+  );
 }
 
-/* ==========================================================================
-   SUPPORT
-============================================================================ */
+/**
+ * Read-only adapter lets the existing entitlement and pool services
+ * evaluate the same fetched records without issuing several database
+ * reads per member.
+ *
+ * It exposes no insert/update/delete/RPC methods.
+ */
+function snapshotClient(tables) {
+  const indexes = new Map();
 
-async function loadSupport() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "support_tickets"
-      )
-      .select("*")
-      .order(
-        "updated_at",
-        {
-          ascending: false,
+  function indexFor(table, key, source) {
+    const name = `${table}:${key}`;
+
+    if (!indexes.has(name)) {
+      const index = new Map();
+
+      for (const row of source) {
+        if (!index.has(row[key])) {
+          index.set(row[key], []);
         }
-      );
 
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        available: false,
+        index.get(row[key]).push(row);
+      }
 
-        total: 0,
+      indexes.set(name, index);
+    }
 
-        open: 0,
+    return indexes.get(name);
+  }
 
-        urgent: 0,
+  return {
+    from(table) {
+      const source = tables[table];
 
-        tickets: [],
+      if (!Array.isArray(source)) {
+        throw unavailable();
+      }
+
+      let rows = source;
+      let start = 0;
+      let end = null;
+      let limit = null;
+      let single = false;
+
+      const query = {
+        select() {
+          return query;
+        },
+
+        eq(key, value) {
+          rows =
+            rows === source
+              ? indexFor(table, key, source).get(value) || []
+              : rows.filter((row) => row[key] === value);
+
+          return query;
+        },
+
+        in(key, values) {
+          rows = rows.filter((row) =>
+            values.includes(row[key])
+          );
+
+          return query;
+        },
+
+        order(key, options = {}) {
+          rows = [...rows].sort(
+            (a, b) =>
+              String(a[key]).localeCompare(String(b[key])) *
+              (options.ascending === false ? -1 : 1)
+          );
+
+          return query;
+        },
+
+        range(first, last) {
+          start = first;
+          end = last + 1;
+          return query;
+        },
+
+        limit(value) {
+          limit = value;
+          return query;
+        },
+
+        maybeSingle() {
+          single = true;
+          return query;
+        },
+
+        abortSignal() {
+          return query;
+        },
+
+        then(resolve, reject) {
+          let result = rows.slice(
+            start,
+            end ?? undefined
+          );
+
+          if (limit != null) {
+            result = result.slice(0, limit);
+          }
+
+          return Promise.resolve(
+            single && result.length > 1
+              ? {
+                  error: {
+                    code: "DUPLICATE_RECORD",
+                  },
+                }
+              : {
+                  data: single
+                    ? result[0] || null
+                    : result,
+                }
+          ).then(resolve, reject);
+        },
       };
-    }
 
-    throw error;
+      return query;
+    },
+  };
+}
+
+function summarizeAwards(awards, items) {
+  if (!awards || !items) {
+    throw unavailable();
   }
 
-  const tickets =
-    Array.isArray(data)
-      ? data
-      : [];
-
-  const openTickets =
-    tickets.filter(
-      (ticket) =>
-        OPEN_SUPPORT_STATUSES.has(
-          normalizeLower(
-            ticket.status
-          )
-        )
-    );
-
-  const urgent =
-    tickets.filter(
-      (ticket) =>
-        normalizeLower(
-          ticket.priority
-        ) ===
-          "urgent"
-    );
-
-  return {
-    available: true,
-
-    total:
-      tickets.length,
-
-    open:
-      openTickets.length,
-
-    urgent:
-      urgent.length,
-
-    tickets:
-      tickets
-        .slice(
-          0,
-          8
-        )
-        .map(
-          (ticket) => ({
-            id:
-              ticket.id,
-
-            ticketNumber:
-              normalizeString(
-                ticket.ticket_number
-              ),
-
-            subject:
-              normalizeString(
-                ticket.subject
-              ),
-
-            status:
-              normalizeString(
-                ticket.status
-              ),
-
-            statusLabel:
-              titleCase(
-                ticket.status ||
-                "open"
-              ),
-
-            priority:
-              normalizeString(
-                ticket.priority
-              ),
-
-            priorityLabel:
-              titleCase(
-                ticket.priority ||
-                "normal"
-              ),
-
-            memberId:
-              normalizeString(
-                ticket.member_id ||
-                ticket.signup_id
-              ),
-
-            createdAt:
-              safeDate(
-                ticket.created_at
-              ),
-
-            updatedAt:
-              safeDate(
-                ticket.updated_at
-              ),
-
-            lastMessageAt:
-              safeDate(
-                ticket.last_message_at
-              ),
-          })
-        ),
-  };
-}
-
-/* ==========================================================================
-   RECENT ACTIVITY
-============================================================================ */
-
-async function loadRecentActivity() {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "member_activity"
-      )
-      .select("*")
-      .order(
-        "created_at",
-        {
-          ascending: false,
-        }
-      )
-      .limit(
-        MAX_RECENT_ACTIVITY
-      );
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        available: false,
-
-        items: [],
-      };
-    }
-
-    throw error;
-  }
-
-  const rows =
-    Array.isArray(data)
-      ? data
-      : [];
-
-  return {
-    available: true,
-
-    items:
-      rows.map(
-        (row) => ({
-          id:
-            row.id,
-
-          memberId:
-            normalizeString(
-              row.member_id ||
-              row.signup_id
-            ),
-
-          type:
-            normalizeString(
-              row.activity_type ||
-              row.type ||
-              "activity"
-            ),
-
-          title:
-            normalizeString(
-              row.title
-            ) ||
-            titleCase(
-              row.activity_type ||
-              row.type ||
-              "Activity"
-            ),
-
-          description:
-            normalizeString(
-              row.description
-            ),
-
-          status:
-            normalizeString(
-              row.status
-            ),
-
-          createdAt:
-            safeDate(
-              row.created_at
-            ),
-
-          occurredAt:
-            safeDate(
-              row.occurred_at ||
-              row.created_at
-            ),
-        })
-      ),
-  };
-}
-
-/* ==========================================================================
-   ACCESS PERKS
-============================================================================ */
-
-function buildAccessSummary(
-  members
-) {
-  let ready = 0;
-
-  let open = 0;
-
-  let suspended = 0;
-
-  let syncErrors = 0;
-
-  let pending = 0;
-
-  for (
-    const member
-    of members
-  ) {
-    const status =
-      normalizeLower(
-        member
-          .access_member_status
-      );
-
-    const perksReady =
-      normalizeBoolean(
-        member
-          .access_perks_ready,
-        false
-      );
-
-    const error =
-      normalizeString(
-        member
-          .access_sync_error
-      );
-
-    if (
-      perksReady ||
-      status ===
-        "open"
-    ) {
-      ready += 1;
-    }
-
-    if (
-      status ===
-      "open"
-    ) {
-      open += 1;
-    }
-
-    if (
-      status ===
-      "suspend"
-    ) {
-      suspended += 1;
-    }
-
-    if (error) {
-      syncErrors += 1;
-    }
-
-    if (
-      !perksReady &&
-      status !==
-        "open" &&
-      status !==
-        "suspend"
-    ) {
-      pending += 1;
-    }
-  }
-
-  return {
-    ready,
-
-    open,
-
-    suspended,
-
-    syncErrors,
-
-    pending,
-
-    total:
-      members.length,
-  };
-}
-
-/* ==========================================================================
-   PLATFORM HEALTH
-============================================================================ */
-
-function buildHealth({
-  growthPool,
-  growthPoolLedger,
-  cards,
-  allowance,
-  referrals,
-  support,
-}) {
-  const growthPoolMatchesLedger =
-    growthPool.available &&
-    growthPoolLedger.available
-      ? (
-          Math.round(
-            normalizeNumber(
-              growthPool.balance,
-              0
-            ) *
-            100
-          ) ===
-            growthPoolLedger
-              .totalCents &&
-
-          normalizeInteger(
-            growthPool
-              .totalMembersContributed,
-            0
-          ) ===
-            growthPoolLedger
-              .uniqueMembers
-        )
-      : null;
-
-  return {
-    database: {
-      status:
-        "online",
-
-      healthy:
-        true,
-    },
-
-    members: {
-      status:
-        "online",
-
-      healthy:
-        true,
-    },
-
-    growthPool: {
-      status:
-        !growthPool.available
-          ? "unavailable"
-          : growthPoolMatchesLedger ===
-              false
-            ? "reconciliation_required"
-            : "online",
-
-      healthy:
-        growthPool.available &&
-        growthPoolMatchesLedger !==
-          false,
-
-      summaryMatchesLedger:
-        growthPoolMatchesLedger,
-    },
-
-    cards: {
-      status:
-        cards.available
-          ? "online"
-          : "not_configured",
-
-      healthy:
-        cards.available,
-    },
-
-    allowance: {
-      status:
-        allowance.available
-          ? "online"
-          : "not_configured",
-
-      healthy:
-        allowance.available,
-    },
-
-    referrals: {
-      status:
-        referrals.available
-          ? "online"
-          : "not_configured",
-
-      healthy:
-        referrals.available,
-    },
-
-    support: {
-      status:
-        support.available
-          ? "online"
-          : "not_configured",
-
-      healthy:
-        support.available,
-    },
-  };
-}
-
-/* ==========================================================================
-   HANDLER
-============================================================================ */
-
-export default async function handler(
-  req,
-  res
-) {
-  setNoStore(res);
-
-  logRequestStart(
-    req,
-    {
-      scope:
-        "admin_overview",
-    }
+  const balances = Object.fromEntries(
+    AWARD_STATUSES.map((status) => [status, 0])
   );
 
-  /* ------------------------------------------------------------------------
-     METHOD
-  ------------------------------------------------------------------------ */
+  const amounts = Object.fromEntries(
+    ITEM_STATUSES.map((status) => [status, 0])
+  );
+
+  const counts = Object.fromEntries(
+    ITEM_STATUSES.map((status) => [status, 0])
+  );
+
+  const byAward = new Map();
+
+  for (const award of awards) {
+    const amount = integer(award.amount_cents);
+
+    if (
+      !UUID.test(text(award.id)) ||
+      !UUID.test(text(award.recipient_signup_id)) ||
+      byAward.has(award.id) ||
+      !AWARD_STATUSES.includes(award.status) ||
+      award.currency !== "usd" ||
+      amount <= 0 ||
+      ![
+        "direct",
+        "second_level",
+        "bonus",
+        "founder_pool",
+      ].includes(award.award_kind)
+    ) {
+      throw unavailable();
+    }
+
+    const expected = {
+      direct: 700,
+      second_level: 100,
+      bonus: 10000,
+    }[award.award_kind];
+
+    if (expected && amount !== expected) {
+      throw unavailable();
+    }
+
+    byAward.set(award.id, award);
+
+    balances[award.status] += amount;
+
+    if (
+      !Number.isSafeInteger(
+        balances[award.status]
+      )
+    ) {
+      throw unavailable();
+    }
+  }
+
+  let requiresReview = false;
+
+  const paidAwards = new Set();
+  const claimedAwards = new Set();
+
+  for (const item of items) {
+    const award = byAward.get(item.award_id);
+    const amount = integer(item.amount_cents);
+
+    if (
+      !UUID.test(text(item.id)) ||
+      !ITEM_STATUSES.includes(item.status) ||
+      !award ||
+      claimedAwards.has(item.award_id) ||
+      item.recipient_signup_id !==
+        award.recipient_signup_id ||
+      amount !== integer(award.amount_cents)
+    ) {
+      throw unavailable();
+    }
+
+    claimedAwards.add(item.award_id);
+
+    amounts[item.status] += amount;
+    counts[item.status] += 1;
+
+    if (
+      !Number.isSafeInteger(
+        amounts[item.status]
+      )
+    ) {
+      throw unavailable();
+    }
+
+    if (item.status === "settled") {
+      paidAwards.add(award.id);
+
+      if (
+        !iso(item.settled_at) ||
+        award.status !== "paid"
+      ) {
+        requiresReview = true;
+      }
+    }
+
+    if (
+      ["failed", "unknown"].includes(item.status)
+    ) {
+      requiresReview = true;
+    }
+  }
 
   if (
-    req.method !==
-    "GET"
+    awards.some(
+      (award) =>
+        award.status === "paid" &&
+        !paidAwards.has(award.id)
+    )
   ) {
-    return methodNotAllowed(
-      res,
-      ["GET"],
-      "Method not allowed. Use GET."
+    requiresReview = true;
+  }
+
+  const netAwards = awards.filter(
+    (award) => award.status !== "reversed"
+  );
+
+  const referralAwards = netAwards.filter(
+    (award) =>
+      ["direct", "second_level"].includes(
+        award.award_kind
+      )
+  );
+
+  return {
+    balances,
+    requiresReview,
+
+    referralEarnedCents:
+      sum(referralAwards, "amount_cents"),
+
+    heldReferralCount:
+      referralAwards.filter(
+        (award) => award.status === "held"
+      ).length,
+
+    bonusEarnedCents:
+      sum(
+        netAwards.filter(
+          (award) => award.award_kind === "bonus"
+        ),
+        "amount_cents"
+      ),
+
+    founderPoolEarnedCents:
+      sum(
+        netAwards.filter(
+          (award) =>
+            award.award_kind === "founder_pool"
+        ),
+        "amount_cents"
+      ),
+
+    payouts: {
+      available: true,
+      ledgerSource: "clr",
+      counts,
+      amountsCents: amounts,
+      settledCents: amounts.settled,
+      providerCashBalanceCents: null,
+      providerSettlementVerified: false,
+      requiresReview,
+    },
+  };
+}
+
+function summarizePayments(payments) {
+  if (!payments) {
+    throw unavailable();
+  }
+
+  const kinds = Object.fromEntries(
+    [
+      "enrollment",
+      "monthly",
+      "arrears",
+      "founder",
+    ].map((kind) => [
+      kind,
+      {
+        count: 0,
+        collectedCents: 0,
+        refundedCents: 0,
+      },
+    ])
+  );
+
+  let requiresReview = false;
+
+  for (const payment of payments) {
+    if (
+      !kinds[payment.payment_kind] ||
+      payment.currency !== "usd" ||
+      ![
+        "pending",
+        "paid",
+        "failed",
+        "canceled",
+        "partially_refunded",
+        "refunded",
+        "disputed",
+      ].includes(payment.status)
+    ) {
+      throw unavailable();
+    }
+
+    const collected = integer(
+      payment.collected_cents
+    );
+
+    const refunded = integer(
+      payment.refunded_cents
+    );
+
+    const expected = integer(
+      payment.expected_cents
+    );
+
+    if (
+      refunded > collected ||
+      collected > expected ||
+      expected < 1 ||
+      (
+        payment.payment_kind === "enrollment" &&
+        expected !== 2500
+      ) ||
+      (
+        payment.payment_kind === "monthly" &&
+        expected !== 2000
+      ) ||
+      (
+        payment.payment_kind === "founder" &&
+        expected !== 100000
+      ) ||
+      (
+        payment.payment_kind === "arrears" &&
+        expected % 2000 !== 0
+      ) ||
+      (
+        payment.status === "paid" &&
+        (
+          collected !== expected ||
+          refunded !== 0 ||
+          !iso(payment.paid_at)
+        )
+      )
+    ) {
+      throw unavailable();
+    }
+
+    const kind = kinds[payment.payment_kind];
+
+    kind.count += 1;
+    kind.collectedCents += collected;
+    kind.refundedCents += refunded;
+
+    if (
+      !Number.isSafeInteger(kind.collectedCents) ||
+      !Number.isSafeInteger(kind.refundedCents)
+    ) {
+      throw unavailable();
+    }
+
+    if (
+      [
+        "disputed",
+        "partially_refunded",
+        "refunded",
+      ].includes(payment.status)
+    ) {
+      requiresReview = true;
+    }
+  }
+
+  const collected = sum(
+    Object.values(kinds),
+    "collectedCents"
+  );
+
+  const refunded = sum(
+    Object.values(kinds),
+    "refundedCents"
+  );
+
+  return {
+    available: true,
+    ledgerSource: "clr_payments",
+    currency: "USD",
+    kinds,
+    collectedCents: collected,
+    refundedCents: refunded,
+    recordedNetCents: collected - refunded,
+    providerCashBalanceCents: null,
+    providerVerificationPerformed: false,
+    requiresReview,
+  };
+}
+
+function buildCapacity(reservations) {
+  if (!reservations) {
+    throw unavailable();
+  }
+
+  const states = new Map(
+    US_STATE_CODES.map((state) => [
+      state,
+      {
+        stateCode: state,
+        maximumFounders: 100,
+        paidSeats: 0,
+        reservedSeats: 0,
+        availableSpots: 100,
+      },
+    ])
+  );
+
+  const seats = new Set();
+  const owners = new Set();
+
+  for (
+    const row of reservations.filter(
+      (reservation) =>
+        OCCUPIED.includes(reservation.status)
+    )
+  ) {
+    const seat =
+      `${row.state_code}:${row.seat_number}`;
+
+    if (
+      !states.has(row.state_code) ||
+      !Number.isInteger(row.seat_number) ||
+      row.seat_number < 1 ||
+      row.seat_number > 100 ||
+      !UUID.test(text(row.signup_id)) ||
+      seats.has(seat) ||
+      owners.has(row.signup_id)
+    ) {
+      throw unavailable();
+    }
+
+    seats.add(seat);
+    owners.add(row.signup_id);
+
+    const state = states.get(
+      row.state_code
+    );
+
+    state[
+      row.status === "paid"
+        ? "paidSeats"
+        : "reservedSeats"
+    ] += 1;
+
+    state.availableSpots -= 1;
+  }
+
+  const rows = [...states.values()];
+
+  return {
+    available: true,
+    maximumPerState: 100,
+    maximumSeats: 5000,
+    states: rows,
+
+    paidSeats: rows.reduce(
+      (total, row) => total + row.paidSeats,
+      0
+    ),
+
+    reservedSeats: rows.reduce(
+      (total, row) => total + row.reservedSeats,
+      0
+    ),
+
+    availableSpots: rows.reduce(
+      (total, row) => total + row.availableSpots,
+      0
+    ),
+
+    basis:
+      "occupied_reservations_not_active_memberships",
+
+    elapsedReservationsRemainOccupied: true,
+  };
+}
+
+export function createAdminOverviewHandler({
+  authenticate = authenticateAdmin,
+
+  rateLimit = adminRateLimit,
+
+  getClient = async () =>
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
+
+  audit = (req, metadata) =>
+    logRequestSuccess(req, metadata),
+
+  now = () => Date.now(),
+
+  timeoutMs = 5000,
+
+  runBudgetMs = 25000,
+
+  maximumRows = 50000,
+} = {}) {
+  if (
+    ![
+      timeoutMs,
+      runBudgetMs,
+      maximumRows,
+    ].every(Number.isInteger) ||
+    timeoutMs < 1 ||
+    timeoutMs > 10000 ||
+    runBudgetMs < timeoutMs ||
+    runBudgetMs > 50000 ||
+    maximumRows < 500 ||
+    maximumRows > 100000
+  ) {
+    throw new TypeError(
+      "Invalid overview limits."
     );
   }
 
-  try {
-    /* ======================================================================
-       ADMIN AUTH
-    ====================================================================== */
-
-    const {
-      member:
-        adminMember,
-
-      admin,
-
-      response,
-    } =
-      await authenticateAdmin(
-        req,
-        res
-      );
-
-    if (!adminMember) {
-      return response;
-    }
-
-    /* ======================================================================
-       MEMBERS
-
-       Members are our primary dataset because many dashboard KPIs can be
-       calculated directly from the real signups table.
-    ====================================================================== */
-
-    const members =
-      await loadMembers();
-
-    const memberSummary =
-      buildMemberSummary(
-        members
-      );
-
-    const recentSignups =
-      buildRecentSignups(
-        members
-      );
-
-    const access =
-      buildAccessSummary(
-        members
-      );
-
-    /* ======================================================================
-       OPTIONAL / EXTENDED SYSTEMS
-    ====================================================================== */
-
-    const [
-      growthPool,
-      growthPoolLedger,
-      cards,
-      allowance,
-      referrals,
-      support,
-      activity,
-    ] =
-      await Promise.all([
-        loadGrowthPool(),
-
-        loadGrowthPoolLedger(),
-
-        loadCards(),
-
-        loadAllowance(),
-
-        loadReferrals(),
-
-        loadSupport(),
-
-        loadRecentActivity(),
-      ]);
-
-    /* ======================================================================
-       HEALTH
-    ====================================================================== */
-
-    const health =
-      buildHealth({
-        growthPool,
-
-        growthPoolLedger,
-
-        cards,
-
-        allowance,
-
-        referrals,
-
-        support,
-      });
-
-    /* ======================================================================
-       EXECUTIVE SUMMARY
-    ====================================================================== */
-
-    const summary = {
-      totalMembers:
-        memberSummary.total,
-
-      activePaidMembers:
-        memberSummary
-          .activePaid,
-
-      pendingPayments:
-        memberSummary
-          .pendingPayment,
-
-      monthlyMembershipRevenue:
-        memberSummary
-          .monthlyRevenue,
-
-      growthPoolBalance:
-        growthPool.balance,
-
-      growthPoolMembers:
-        growthPool
-          .totalMembersContributed,
-
-      allowanceOutstanding:
-        allowance
-          .availableAmount,
-
-      cardsIssued:
-        cards.active,
-
-      accessPerksReady:
-        access.ready,
-
-      directReferrals:
-        referrals.direct,
-
-      teamReferrals:
-        referrals.team,
-
-      pendingReferralRewards:
-        referrals.pending,
-
-      estimatedReferralRewards:
-        referrals
-          .estimatedRewardAmount,
-
-      openSupportTickets:
-        support.open,
-
-      urgentSupportTickets:
-        support.urgent,
-    };
-
-    /* ======================================================================
-       LOG SUCCESS
-    ====================================================================== */
-
-    logRequestSuccess(
-      req,
-      {
-        scope:
-          "admin_overview",
-
-        adminId:
-          admin.id,
-
-        adminEmail:
-          admin.email,
-
-        totalMembers:
-          memberSummary.total,
-
-        activePaid:
-          memberSummary
-            .activePaid,
-
-        pendingPayments:
-          memberSummary
-            .pendingPayment,
-
-        monthlyRevenue:
-          memberSummary
-            .monthlyRevenue,
-
-        growthPool:
-          growthPool.balance,
-
-        cards:
-          cards.active,
-
-        accessReady:
-          access.ready,
-
-        supportOpen:
-          support.open,
-
-        ip:
-          getClientIp(req),
-      }
+  return async function handler(req, res) {
+    res.setHeader(
+      "Content-Type",
+      "application/json; charset=utf-8"
     );
 
-    /* ======================================================================
-       RESPONSE
-    ====================================================================== */
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store, no-cache, must-revalidate"
+    );
 
-    return ok(
-      res,
+    res.setHeader("CDN-Cache-Control", "no-store");
+    res.setHeader("Vercel-CDN-Cache-Control", "no-store");
+    res.setHeader("Vary", "Authorization");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
 
-      {
-        authenticated:
+    const reply = (status, body) =>
+      res.status(status).json(body);
+
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+
+      return reply(405, {
+        success: false,
+        ok: false,
+        code: "METHOD_NOT_ALLOWED",
+      });
+    }
+
+    const deadline = Date.now() + runBudgetMs;
+
+    async function bounded(operation) {
+      const remaining = Math.min(
+        timeoutMs,
+        deadline - Date.now()
+      );
+
+      if (remaining <= 0) {
+        throw unavailable();
+      }
+
+      let timer;
+
+      try {
+        return await Promise.race([
+          Promise.resolve(operation),
+
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(unavailable()),
+              remaining
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    try {
+      if (
+        rateLimit(req, res)?.allowed === false
+      ) {
+        throw new OverviewError(
+          429,
+          "ADMIN_RATE_LIMITED",
+          "Too many requests. Please try again shortly."
+        );
+      }
+
+      const admin = await bounded(
+        authenticate(req, {
+          requiredPermissions: REQUIRED,
+        })
+      );
+
+      if (
+        !UUID.test(text(admin?.id)) ||
+        !REQUIRED.every(
+          (key) =>
+            admin.permissions?.[key] === true
+        )
+      ) {
+        throw new OverviewError(
+          403,
+          "ADMIN_PERMISSION_REQUIRED",
+          "Member management, rewards management and audit access are required."
+        );
+      }
+
+      if (
+        Object.keys(req.query || {}).length ||
+        (
+          req.body != null &&
+          (
+            typeof req.body !== "object" ||
+            Array.isArray(req.body) ||
+            Object.keys(req.body).length
+          )
+        )
+      ) {
+        throw new OverviewError(
+          400,
+          "INVALID_OVERVIEW_REQUEST",
+          "The overview accepts no request-selected members, amounts or actions."
+        );
+      }
+
+      const timestamp = now();
+
+      if (!Number.isFinite(timestamp)) {
+        throw unavailable();
+      }
+
+      const client = await bounded(
+        getClient()
+      );
+
+      const moduleStatus = {};
+
+      async function rows(
+        table,
+        key = "id",
+        limit = null
+      ) {
+        const result = [];
+        const seen = new Set();
+
+        let cursor = null;
+
+        for (;;) {
+          let query = client
+            .from(table)
+            .select("*")
+            .order(key, {
+              ascending: true,
+            })
+            .limit(limit || 500);
+
+          if (cursor) {
+            query = query.gt(
+              key,
+              cursor
+            );
+          }
+
+          const response = await bounded(
+            query.abortSignal(
+              AbortSignal.timeout(timeoutMs)
+            )
+          );
+
+          if (
+            response.error ||
+            !Array.isArray(response.data)
+          ) {
+            throw unavailable();
+          }
+
+          for (const row of response.data) {
+            if (
+              !UUID.test(text(row[key])) ||
+              seen.has(row[key])
+            ) {
+              throw unavailable();
+            }
+
+            seen.add(row[key]);
+            result.push(row);
+          }
+
+          if (
+            result.length > maximumRows
+          ) {
+            throw unavailable();
+          }
+
+          if (
+            limit ||
+            response.data.length < 500
+          ) {
+            return result;
+          }
+
+          cursor = response.data.at(-1)[key];
+        }
+      }
+
+      const definitions = [
+        ["signups", "id"],
+        ["clr_founder_memberships", "signup_id"],
+        ["clr_founder_reservations", "id"],
+        ["clr_payments", "id"],
+        ["clr_monthly_allocations", "id"],
+        ["clr_reward_awards", "id"],
+        ["clr_payout_items", "id"],
+        ["clr_referral_links", "recruited_signup_id"],
+        ["member_cards", "id"],
+        ["support_tickets", "id"],
+      ];
+
+      const reads = await Promise.allSettled(
+        definitions.map(([table, key]) =>
+          table === "support_tickets" &&
+          admin.permissions.canManageSupport !== true
+            ? Promise.reject(unavailable())
+            : rows(table, key)
+        )
+      );
+
+      const tables = {};
+
+      definitions.forEach(([table], index) => {
+        const result = reads[index];
+
+        tables[table] =
+          result.status === "fulfilled"
+            ? result.value
+            : null;
+
+        moduleStatus[table] =
+          result.status === "fulfilled"
+            ? "available"
+            : "unavailable";
+      });
+
+      const members = tables.signups;
+
+      if (!members) {
+        throw unavailable();
+      }
+
+      const snapshot = snapshotClient(tables);
+      const contexts = new Map();
+
+      let membershipVerified = true;
+
+      if (
+        [
+          "clr_founder_memberships",
+          "clr_founder_reservations",
+          "clr_payments",
+        ].some((table) => !tables[table])
+      ) {
+        membershipVerified = false;
+      }
+
+      if (membershipVerified) {
+        const service = createMemberEntitlements({
+          getClient: async () => snapshot,
+          now: () => timestamp,
+          timeoutMs,
+        });
+
+        for (
+          let offset = 0;
+          offset < members.length;
+          offset += 100
+        ) {
+          const batch = await Promise.allSettled(
+            members
+              .slice(offset, offset + 100)
+              .map((member) =>
+                service.getMemberEntitlements(
+                  member.id
+                )
+              )
+          );
+
+          batch.forEach((result, index) => {
+            const member =
+              members[offset + index];
+
+            if (
+              result.status !== "fulfilled" ||
+              result.value?.member?.id !== member.id
+            ) {
+              membershipVerified = false;
+            } else {
+              contexts.set(
+                member.id,
+                result.value
+              );
+            }
+          });
+
+          if (Date.now() >= deadline) {
+            throw unavailable();
+          }
+        }
+      }
+
+      const active = membershipVerified
+        ? [...contexts.values()].filter(
+            (context) =>
+              context.entitlements.canUseBenefits
+          )
+        : null;
+
+      const regularActive =
+        active?.filter(
+          (context) =>
+            context.entitlements.membershipType ===
+            "regular"
+        ) || null;
+
+      const activeFounders =
+        active?.filter(
+          (context) =>
+            context.entitlements.isLifetimeFounder
+        ) || null;
+
+      const pending = membershipVerified
+        ? [...contexts.values()].filter(
+            (context) =>
+              context.entitlements.membershipType ===
+                "regular" &&
+              context.entitlements.reason ===
+                "MEMBERSHIP_PAYMENT_REQUIRED"
+          ).length
+        : null;
+
+      const monthlyCents = regularActive
+        ? regularActive.length *
+          PROGRAM_RULES.regular.monthlyCents
+        : null;
+
+      if (
+        monthlyCents !== null &&
+        !Number.isSafeInteger(monthlyCents)
+      ) {
+        throw unavailable();
+      }
+
+      const memberSummary = {
+        available: membershipVerified,
+        total: members.length,
+
+        activePaid: active?.length ?? null,
+        activeMembers: active?.length ?? null,
+        active_members: active?.length ?? null,
+
+        activeRegularMembers:
+          regularActive?.length ?? null,
+
+        activeLifetimeFounders:
+          activeFounders?.length ?? null,
+
+        pendingPayment: pending,
+        pendingPayments: pending,
+        pending_payments: pending,
+
+        monthlyRevenue:
+          dollars(monthlyCents),
+
+        monthly_revenue:
+          dollars(monthlyCents),
+
+        monthlyFee: 20,
+
+        basis:
+          "central_member_entitlements",
+
+        paidAliasMeansBenefitsActive:
           true,
 
-        admin,
+        providerPaymentVerificationPerformed:
+          false,
+      };
 
-        /* ------------------------------------------------------------------
-           EXECUTIVE SUMMARY
-        ------------------------------------------------------------------ */
+      const recentSignups = [...members]
+        .sort(
+          (a, b) =>
+            String(b.created_at).localeCompare(
+              String(a.created_at)
+            ) ||
+            a.id.localeCompare(b.id)
+        )
+        .slice(0, 8)
+        .map((member) => {
+          const entitlement =
+            contexts.get(member.id)?.entitlements;
+
+          return {
+            id: member.id,
+            email: lower(member.email),
+            firstName: text(member.first_name),
+            lastName: text(member.last_name),
+            fullName: fullName(member),
+
+            status: text(member.status),
+            statusLabel: title(member.status || "new"),
+
+            paymentStatus:
+              text(member.payment_status),
+
+            membershipStatus:
+              text(member.membership_status),
+
+            accessPerksReady:
+              member.access_perks_ready === true,
+
+            accessMemberStatus:
+              text(member.access_member_status),
+
+            membershipType:
+              entitlement?.membershipType || null,
+
+            benefitsActive:
+              entitlement?.canUseBenefits ?? null,
+
+            lifetimeFounderVerified:
+              entitlement?.isLifetimeFounder ?? null,
+
+            founderState:
+              entitlement?.founderState || null,
+
+            founderSeatNumber:
+              entitlement?.founderSeatNumber || null,
+
+            createdAt:
+              iso(member.created_at),
+          };
+        });
+
+      let paymentSummary = null;
+      let financial = null;
+      let config = null;
+
+      let growthPool = unknown({
+        balance: null,
+        balanceCents: null,
+        totalContributed: null,
+        totalMembersContributed: null,
+
+        ledger: unknown({
+          contributionCount: null,
+          uniqueMembers: null,
+          totalCents: null,
+          total: null,
+        }),
+
+        reconciliation: {
+          matches: null,
+          difference: null,
+          providerCashBalanceVerified: false,
+        },
+      });
+
+      try {
+        const response = await bounded(
+          client
+            .from("clr_program_configuration")
+            .select(
+              "financial_processing_enabled,payouts_enabled," +
+                "expected_stripe_livemode,pool_payout_interval_months," +
+                "approved_at"
+            )
+            .eq("id", 1)
+            .maybeSingle()
+            .abortSignal(
+              AbortSignal.timeout(timeoutMs)
+            )
+        );
+
+        if (
+          response.error ||
+          !response.data ||
+          typeof response.data.financial_processing_enabled !==
+            "boolean" ||
+          typeof response.data.payouts_enabled !==
+            "boolean" ||
+          response.data.pool_payout_interval_months !== 3
+        ) {
+          throw unavailable();
+        }
+
+        config = response.data;
+
+        if (
+          typeof config.expected_stripe_livemode !==
+          "boolean"
+        ) {
+          throw unavailable();
+        }
+
+        if (
+          !tables.clr_payments ||
+          tables.clr_payments.some(
+            (payment) =>
+              payment.livemode !==
+              config.expected_stripe_livemode
+          )
+        ) {
+          throw unavailable();
+        }
+
+        paymentSummary = summarizePayments(
+          tables.clr_payments
+        );
+
+        financial = summarizeAwards(
+          tables.clr_reward_awards,
+          tables.clr_payout_items
+        );
+      } catch {
+        financial = null;
+        paymentSummary = null;
+      }
+
+      if (
+        financial &&
+        tables.clr_monthly_allocations &&
+        tables.clr_payments
+      ) {
+        try {
+          const poolService =
+            createGrowthPoolService({
+              getClient: async () => snapshot,
+              timeoutMs,
+            });
+
+          const totals = await bounded(
+            poolService.getGrowthPoolTotals()
+          );
+
+          if (
+            totals.source !== "clr_monthly_allocations" ||
+            totals.currency !== "USD" ||
+            totals.contributionAmountCents !== 200 ||
+            totals.payoutIntervalMonths !== 3
+          ) {
+            throw unavailable();
+          }
+
+          const ledger = {
+            available: true,
+            contributionCount:
+              totals.contributionCount,
+            uniqueMembers:
+              totals.uniqueMemberCount,
+            totalCents:
+              totals.totalContributionsCents,
+            total:
+              totals.totalContributionsCents / 100,
+            source:
+              "clr_monthly_allocations",
+          };
+
+          growthPool = {
+            available: true,
+            id: 1,
+            poolName: "Card Leo Growth Pool",
+            ledgerSource: "clr",
+
+            balance:
+              totals.balanceCents / 100,
+
+            balanceCents:
+              totals.balanceCents,
+
+            totalContributed:
+              totals.totalContributionsCents / 100,
+
+            totalMembersContributed:
+              totals.uniqueMemberCount,
+
+            contributionCount:
+              totals.contributionCount,
+
+            allocatedFounderSharesCents:
+              totals.allocatedFounderSharesCents,
+
+            settledFounderPayoutsCents:
+              totals.settledFounderPayoutsCents,
+
+            uncommittedCents:
+              totals.uncommittedCents,
+
+            sharedPoolCount: 1,
+            payoutIntervalMonths: 3,
+            ledger,
+
+            reconciliation: {
+              summaryBalance:
+                totals.balanceCents / 100,
+
+              ledgerBalance:
+                ledger.total,
+
+              summaryMemberCount:
+                totals.uniqueMemberCount,
+
+              ledgerMemberCount:
+                totals.uniqueMemberCount,
+
+              difference: null,
+              matches: null,
+
+              requiresReview:
+                totals.reconciliation.requiresReview ||
+                totals.balanceCents < 0 ||
+                totals.uncommittedCents < 0,
+
+              providerCashBalanceVerified:
+                false,
+
+              independentReads:
+                true,
+            },
+          };
+        } catch {
+          // Canonical pool failure remains unavailable.
+          // No legacy balance fallback is used.
+        }
+      }
+
+      const balances = financial?.balances;
+
+      const allowance = {
+        available: Boolean(financial),
+        ledgerSource: "clr",
+        table: "clr_reward_awards",
+
+        memberRecords: financial
+          ? new Set(
+              tables.clr_reward_awards.map(
+                (award) => award.recipient_signup_id
+              )
+            ).size
+          : null,
+
+        pendingCents:
+          balances?.held ?? null,
+
+        pending:
+          dollars(balances?.held),
+
+        approvedCents: null,
+        approved: null,
+
+        availableCents:
+          balances?.available ?? null,
+
+        availableAmount:
+          dollars(balances?.available),
+
+        reservedCents:
+          balances?.reserved ?? null,
+
+        reserved:
+          dollars(balances?.reserved),
+
+        processingCents:
+          balances?.processing ?? null,
+
+        processing:
+          dollars(balances?.processing),
+
+        lifetimeLoadedCents: null,
+        lifetimeLoaded: null,
+        lifetimeSpentCents: null,
+        lifetimeSpent: null,
+
+        paidAwardCents:
+          balances?.paid ?? null,
+
+        paid:
+          dollars(balances?.paid),
+
+        settledPayoutCents:
+          financial?.payouts.settledCents ?? null,
+
+        liveCardBalanceVerified:
+          false,
+
+        requiresReview:
+          financial?.requiresReview ?? true,
+      };
+
+      let founders;
+
+      try {
+        founders = buildCapacity(
+          tables.clr_founder_reservations
+        );
+      } catch {
+        founders = unknown({
+          paidSeats: null,
+          reservedSeats: null,
+          availableSpots: null,
+          states: [],
+        });
+      }
+
+      founders.activeLifetimeFounders =
+        activeFounders?.length ?? null;
+
+      founders.purchasePriceCents = 100000;
+      founders.monthlyChargeCents = 0;
+      founders.enrollmentChargeCents = 0;
+
+      const cardRows = tables.member_cards;
+
+      const cardStatus = (row) =>
+        lower(row.card_status || row.status);
+
+      const cards = cardRows
+        ? {
+            available: true,
+            total: cardRows.length,
+
+            active: cardRows.filter(
+              (row) =>
+                ["active", "open"].includes(
+                  cardStatus(row)
+                ) &&
+                row.card_paused !== true
+            ).length,
+
+            paused: cardRows.filter(
+              (row) =>
+                cardStatus(row) === "paused" ||
+                row.card_paused === true
+            ).length,
+
+            closed: cardRows.filter(
+              (row) =>
+                [
+                  "closed",
+                  "terminated",
+                  "cancelled",
+                  "canceled",
+                ].includes(cardStatus(row))
+            ).length,
+
+            totalAllowanceLoadedCents: null,
+            totalAllowanceLoaded: null,
+            providerStateVerified: false,
+          }
+        : unknown({
+            total: null,
+            active: null,
+            paused: null,
+            closed: null,
+            totalAllowanceLoadedCents: null,
+            totalAllowanceLoaded: null,
+          });
+
+      const access = {
+        available: true,
+        total: members.length,
+        ready: 0,
+        open: 0,
+        suspended: 0,
+        syncErrors: 0,
+        pending: 0,
+        basis: "stored_access_sync_flags",
+        liveAccessVerificationPerformed: false,
+      };
+
+      for (const member of members) {
+        const status = lower(
+          member.access_member_status
+        );
+
+        const ready =
+          member.access_perks_ready === true ||
+          status === "open";
+
+        if (ready) {
+          access.ready += 1;
+        }
+
+        if (status === "open") {
+          access.open += 1;
+        }
+
+        if (
+          ["suspend", "suspended"].includes(status)
+        ) {
+          access.suspended += 1;
+        }
+
+        if (text(member.access_sync_error)) {
+          access.syncErrors += 1;
+        }
+
+        if (
+          !ready &&
+          !["suspend", "suspended"].includes(status)
+        ) {
+          access.pending += 1;
+        }
+      }
+
+      const links = tables.clr_referral_links;
+
+      const byRecruit = links
+        ? new Map(
+            links.map((link) => [
+              link.recruited_signup_id,
+              link.referrer_signup_id,
+            ])
+          )
+        : null;
+
+      const teamCount = links
+        ? links.filter(
+            (link) =>
+              byRecruit.has(
+                link.referrer_signup_id
+              )
+          ).length
+        : null;
+
+      const referrals = {
+        available: Boolean(links),
+
+        total:
+          links?.length ?? null,
+
+        direct:
+          links?.length ?? null,
+
+        team:
+          teamCount,
+
+        directReferrals:
+          links?.length ?? null,
+
+        teamReferrals:
+          teamCount,
+
+        pending:
+          financial?.heldReferralCount ?? null,
+
+        pendingReferrals:
+          null,
+
+        pendingRewards:
+          financial?.heldReferralCount ?? null,
+
+        rewarded:
+          null,
+
+        estimatedRewardAmount:
+          dollars(financial?.referralEarnedCents),
+
+        recordedRewardCents:
+          financial?.referralEarnedCents ?? null,
+
+        rewardBasis:
+          "recorded_nonreversed_direct_and_second_level_awards_including_held",
+
+        estimatesFromSignupCounts:
+          false,
+
+        teamDeletionPerformed:
+          false,
+      };
+
+      const supportRows = tables.support_tickets;
+
+      const support = supportRows
+        ? {
+            available: true,
+            total: supportRows.length,
+
+            open: supportRows.filter(
+              (row) =>
+                OPEN_SUPPORT.has(
+                  lower(row.status)
+                )
+            ).length,
+
+            urgent: supportRows.filter(
+              (row) =>
+                lower(row.priority) === "urgent"
+            ).length,
+
+            tickets: [...supportRows]
+              .sort(
+                (a, b) =>
+                  String(b.updated_at).localeCompare(
+                    String(a.updated_at)
+                  )
+              )
+              .slice(0, 8)
+              .map((row) => ({
+                id: row.id,
+                ticketNumber: text(row.ticket_number),
+                subject: text(row.subject),
+                status: text(row.status),
+                statusLabel: title(row.status || "open"),
+                priority: text(row.priority),
+                priorityLabel: title(row.priority || "normal"),
+
+                memberId:
+                  text(row.member_id || row.signup_id),
+
+                createdAt:
+                  iso(row.created_at),
+
+                updatedAt:
+                  iso(row.updated_at),
+
+                lastMessageAt:
+                  iso(row.last_message_at),
+              })),
+          }
+        : unknown({
+            total: null,
+            open: null,
+            urgent: null,
+            tickets: [],
+          });
+
+      let activity = unknown({
+        items: [],
+      });
+
+      try {
+        const response = await bounded(
+          client
+            .from("member_activity")
+            .select("*")
+            .order("created_at", {
+              ascending: false,
+            })
+            .limit(12)
+            .abortSignal(
+              AbortSignal.timeout(timeoutMs)
+            )
+        );
+
+        if (
+          response.error ||
+          !Array.isArray(response.data)
+        ) {
+          throw unavailable();
+        }
+
+        activity = {
+          available: true,
+
+          items: response.data.map((row) => ({
+            id: row.id,
+
+            memberId:
+              text(row.member_id || row.signup_id),
+
+            type:
+              text(row.activity_type || row.type) ||
+              "activity",
+
+            title:
+              text(row.title) ||
+              title(
+                row.activity_type ||
+                row.type ||
+                "activity"
+              ),
+
+            description: null,
+
+            status:
+              text(row.status),
+
+            createdAt:
+              iso(row.created_at),
+
+            occurredAt:
+              iso(row.occurred_at || row.created_at),
+          })),
+        };
+      } catch {
+        // Optional activity does not invent
+        // an empty verified history.
+      }
+
+      const health = {};
+
+      const availability = {
+        database: true,
+        members: membershipVerified,
+        growthPool: growthPool.available,
+        cards: cards.available,
+        allowance: allowance.available,
+        referrals: referrals.available,
+        support: support.available,
+        founders: founders.available,
+        payments: Boolean(paymentSummary),
+        payouts: Boolean(financial),
+        activity: activity.available,
+      };
+
+      for (
+        const [name, available] of
+        Object.entries(availability)
+      ) {
+        const needsReview =
+          name === "growthPool"
+            ? growthPool.reconciliation?.requiresReview
+            : name === "payments"
+              ? paymentSummary?.requiresReview
+              : ["allowance", "payouts"].includes(name) &&
+                financial?.requiresReview;
+
+        health[name] = {
+          status:
+            !available
+              ? "unavailable"
+              : needsReview
+                ? "reconciliation_required"
+                : "available",
+
+          healthy:
+            available && !needsReview,
+
+          providerVerified:
+            false,
+        };
+      }
+
+      health.growthPool.summaryMatchesLedger = null;
+
+      const partial = Object.values(health).some(
+        (module) => module.healthy !== true
+      );
+
+      const summary = {
+        totalMembers: members.length,
+        activePaidMembers: memberSummary.activePaid,
+
+        activeRegularMembers:
+          regularActive?.length ?? null,
+
+        activeLifetimeFounders:
+          activeFounders?.length ?? null,
+
+        pendingPayments:
+          pending,
+
+        monthlyMembershipRevenue:
+          dollars(monthlyCents),
+
+        growthPoolBalance:
+          growthPool.balance,
+
+        growthPoolMembers:
+          growthPool.totalMembersContributed,
+
+        allowanceOutstanding:
+          allowance.availableAmount,
+
+        cardsIssued:
+          cards.active,
+
+        accessPerksReady:
+          access.ready,
+
+        directReferrals:
+          referrals.direct,
+
+        teamReferrals:
+          referrals.team,
+
+        pendingReferralRewards:
+          referrals.pending,
+
+        estimatedReferralRewards:
+          referrals.estimatedRewardAmount,
+
+        openSupportTickets:
+          support.open,
+
+        urgentSupportTickets:
+          support.urgent,
+
+        recordedCollectedRevenueCents:
+          paymentSummary?.collectedCents ?? null,
+
+        referralBonusEarnedCents:
+          financial?.bonusEarnedCents ?? null,
+
+        founderPoolEarnedCents:
+          financial?.founderPoolEarnedCents ?? null,
+      };
+
+      const safeAdmin = {
+        id: admin.id,
+        email: text(admin.email),
+        fullName: text(admin.email),
+
+        role:
+          admin.isSuperAdmin
+            ? "super_admin"
+            : "admin",
+
+        isSuperAdmin:
+          admin.isSuperAdmin === true,
+
+        ...admin.permissions,
+
+        canManageCards:
+          admin.permissions.canManageMembers === true,
+
+        canManageGrowthPool:
+          admin.permissions.canManageRewards === true &&
+          admin.permissions.canViewAuditLogs === true,
+
+        canManageAccessPerks:
+          admin.permissions.canManageMembers === true,
+      };
+
+      const todayKey = (date) =>
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: "America/New_York",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(date);
+
+      const today = todayKey(
+        new Date(timestamp)
+      );
+
+      const data = {
+        authenticated: true,
+
+        admin:
+          safeAdmin,
 
         summary,
 
-        /* ------------------------------------------------------------------
-           MEMBERS
-        ------------------------------------------------------------------ */
-
-        members: {
-          total:
-            memberSummary.total,
-
-          activePaid:
-            memberSummary
-              .activePaid,
-
-          activeMembers:
-            memberSummary
-              .activePaid,
-
-          active_members:
-            memberSummary
-              .activePaid,
-
-          pendingPayment:
-            memberSummary
-              .pendingPayment,
-
-          pendingPayments:
-            memberSummary
-              .pendingPayment,
-
-          pending_payments:
-            memberSummary
-              .pendingPayment,
-
-          monthlyRevenue:
-            memberSummary
-              .monthlyRevenue,
-
-          monthly_revenue:
-            memberSummary
-              .monthlyRevenue,
-
-          monthlyFee:
-            DEFAULT_MONTHLY_MEMBERSHIP_FEE,
-        },
-
-        /* ------------------------------------------------------------------
-           REVENUE
-        ------------------------------------------------------------------ */
+        members:
+          memberSummary,
 
         revenue: {
           estimatedMonthlyMembership:
-            memberSummary
-              .monthlyRevenue,
+            dollars(monthlyCents),
 
           estimatedMonthlyMembershipCents:
-            Math.round(
-              memberSummary
-                .monthlyRevenue *
-              100
-            ),
+            monthlyCents,
 
           activePaidMembers:
-            memberSummary
-              .activePaid,
+            regularActive?.length ?? null,
 
           defaultMonthlyFee:
-            DEFAULT_MONTHLY_MEMBERSHIP_FEE,
+            20,
+
+          recordedCollectedCents:
+            paymentSummary?.collectedCents ?? null,
+
+          recordedRefundedCents:
+            paymentSummary?.refundedCents ?? null,
 
           source:
-            "active_paid_membership_estimate",
+            "active_regular_member_estimate_excluding_lifetime_founders",
 
           note:
-            "Estimated recurring membership revenue based on active paid members and stored monthly fee amounts. This is not a Stripe payout report.",
+            "Estimate only. Excludes founders and enrollment fees; does not prove Stripe collection or bank settlement.",
         },
 
-        /* ------------------------------------------------------------------
-           SIGNUPS
-        ------------------------------------------------------------------ */
-
         signups: {
-          total:
-            memberSummary.total,
+          total: members.length,
+
+          today: members.filter(
+            (member) =>
+              iso(member.created_at) &&
+              todayKey(
+                new Date(member.created_at)
+              ) === today
+          ).length,
+
+          timeZone:
+            "America/New_York",
 
           recent:
             recentSignups,
@@ -2759,253 +1909,165 @@ export default async function handler(
 
         recentSignups,
 
-        /* ------------------------------------------------------------------
-           GROWTH POOL
-        ------------------------------------------------------------------ */
-
-        growthPool: {
-          ...growthPool,
-
-          ledger:
-            growthPoolLedger,
-
-          reconciliation: {
-            summaryBalance:
-              growthPool.balance,
-
-            ledgerBalance:
-              growthPoolLedger
-                .total,
-
-            summaryMemberCount:
-              growthPool
-                .totalMembersContributed,
-
-            ledgerMemberCount:
-              growthPoolLedger
-                .uniqueMembers,
-
-            difference:
-              money(
-                normalizeNumber(
-                  growthPool.balance,
-                  0
-                ) -
-                normalizeNumber(
-                  growthPoolLedger
-                    .total,
-                  0
-                )
-              ),
-
-            matches:
-              health
-                .growthPool
-                .summaryMatchesLedger,
-          },
-        },
-
-        /* ------------------------------------------------------------------
-           ALLOWANCE
-        ------------------------------------------------------------------ */
+        growthPool,
 
         allowance,
 
         rewards: {
-          pending:
-            allowance.pending,
-
-          pendingCents:
-            allowance.pendingCents,
-
-          approved:
-            allowance.approved,
-
-          approvedCents:
-            allowance.approvedCents,
+          ...allowance,
 
           available:
-            allowance
-              .availableAmount,
+            allowance.availableAmount,
 
-          availableCents:
-            allowance
-              .availableCents,
+          dataAvailable:
+            allowance.available,
 
-          processing:
-            allowance.processing,
+          bonusEarnedCents:
+            financial?.bonusEarnedCents ?? null,
 
-          processingCents:
-            allowance
-              .processingCents,
-
-          lifetimeLoaded:
-            allowance
-              .lifetimeLoaded,
-
-          lifetimeSpent:
-            allowance
-              .lifetimeSpent,
+          founderPoolEarnedCents:
+            financial?.founderPoolEarnedCents ?? null,
         },
-
-        /* ------------------------------------------------------------------
-           CARDS
-        ------------------------------------------------------------------ */
 
         cards,
 
-        /* ------------------------------------------------------------------
-           ACCESS
-        ------------------------------------------------------------------ */
+        access,
 
-        access: {
-          available:
-            true,
+        accessPerks:
+          access,
 
-          ...access,
-        },
-
-        accessPerks: {
-          ready:
-            access.ready,
-
-          open:
-            access.open,
-
-          suspended:
-            access.suspended,
-
-          pending:
-            access.pending,
-
-          syncErrors:
-            access.syncErrors,
-
-          total:
-            access.total,
-        },
-
-        /* ------------------------------------------------------------------
-           REFERRALS
-        ------------------------------------------------------------------ */
-
-        referrals: {
-          ...referrals,
-
-          directReferrals:
-            referrals.direct,
-
-          teamReferrals:
-            referrals.team,
-
-          pendingReferrals:
-            referrals.pending,
-
-          pendingRewards:
-            referrals.pending,
-
-          estimatedRewardAmount:
-            referrals
-              .estimatedRewardAmount,
-        },
-
-        /* ------------------------------------------------------------------
-           SUPPORT
-        ------------------------------------------------------------------ */
+        referrals,
 
         support,
 
-        /* ------------------------------------------------------------------
-           ACTIVITY
-        ------------------------------------------------------------------ */
-
         activity,
 
-        /* ------------------------------------------------------------------
-           HEALTH
-        ------------------------------------------------------------------ */
+        founders,
+
+        payments:
+          paymentSummary ||
+          unknown({
+            collectedCents: null,
+            refundedCents: null,
+            recordedNetCents: null,
+          }),
+
+        payouts:
+          financial?.payouts ||
+          unknown({
+            counts: null,
+            amountsCents: null,
+            settledCents: null,
+          }),
 
         health,
 
-        /* ------------------------------------------------------------------
-           LINKS
-        ------------------------------------------------------------------ */
+        financialConfiguration: config
+          ? {
+              financialProcessingEnabled:
+                config.financial_processing_enabled,
+
+              payoutsEnabled:
+                config.payouts_enabled,
+
+              expectedStripeLivemode:
+                config.expected_stripe_livemode,
+
+              poolPayoutIntervalMonths:
+                3,
+
+              approvedAt:
+                iso(config.approved_at),
+            }
+          : null,
+
+        partial,
+
+        requiresReview:
+          partial,
+
+        independentReads:
+          true,
+
+        providerCashBalanceVerified:
+          false,
+
+        healthScope:
+          "database_read_availability_not_production_readiness",
+
+        ledgerSource:
+          "clr",
+
+        moduleStatus,
 
         links: {
-          dashboard:
-            "/admin/index.html",
-
-          signups:
-            "/admin/signups.html",
-
-          members:
-            "/admin/members.html",
-
-          referrals:
-            "/admin/referrals.html",
-
-          rewards:
-            "/admin/rewards.html",
-
-          cards:
-            "/admin/cards.html",
-
-          growthPool:
-            "/admin/growth-pool.html",
-
-          accessPerks:
-            "/admin/access-perks.html",
-
-          activity:
-            "/admin/activity.html",
-
-          support:
-            "/admin/support.html",
+          dashboard: "/admin/index.html",
+          signups: "/admin/signups.html",
+          members: "/admin/members.html",
+          referrals: "/admin/referrals.html",
+          rewards: "/admin/rewards.html",
+          cards: "/admin/cards.html",
+          growthPool: "/admin/growth-pool.html",
+          accessPerks: "/admin/access-perks.html",
+          activity: "/admin/activity.html",
+          support: "/admin/support.html",
+          founders: "/admin/founders.html",
+          payouts: "/admin/payouts.html",
+          reports: "/admin/reports.html",
         },
 
         fetchedAt:
-          new Date()
-            .toISOString(),
-      },
+          new Date(timestamp).toISOString(),
+      };
 
-      "Admin overview loaded successfully."
-    );
-  } catch (error) {
-    logRequestError(
-      req,
-      error,
-      {
-        scope:
-          "admin_overview_unexpected",
+      try {
+        await bounded(
+          audit(req, {
+            action: "admin_overview_read",
+            adminId: admin.id,
+            partial,
+          })
+        );
+      } catch {
+        // Read-only reporting remains read-only.
       }
-    );
 
-    console.error(
-      "Card Leo admin overview error:",
-      error
-    );
+      return reply(200, {
+        success: true,
+        ok: true,
 
-    return serverError(
-      res,
+        message:
+          partial
+            ? "Admin overview loaded with sections requiring review."
+            : "Admin overview loaded successfully.",
 
-      "Failed to load the Card Leo admin overview.",
+        data,
+      });
+    } catch (error) {
+      const safe =
+        error instanceof AdminAuthError ||
+        error instanceof OverviewError
+          ? error
+          : unavailable();
 
-      process.env.NODE_ENV ===
-        "development"
-        ? {
-            error:
-              error?.message ||
-              "Unknown error.",
+      if (safe.status === 401) {
+        res.setHeader(
+          "WWW-Authenticate",
+          "Bearer"
+        );
+      }
 
-            code:
-              error?.code ||
-              null,
-
-            details:
-              error?.details ||
-              null,
-          }
-        : null
-    );
-  }
+      return reply(
+        safe.status,
+        {
+          success: false,
+          ok: false,
+          code: safe.code,
+          message: safe.message,
+        }
+      );
+    }
+  };
 }
+
+export default createAdminOverviewHandler();

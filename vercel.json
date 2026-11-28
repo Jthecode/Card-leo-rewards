@@ -46,14 +46,31 @@
       "source": "/offer",
       "destination": "/portal/offer.html",
       "permanent": false
+    },
+    {
+      "source": "/founders",
+      "destination": "/founders.html",
+      "permanent": false
     }
   ],
   "crons": [
     {
       "path": "/api/cron/nightly-new-members-email",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/process-payouts",
+      "schedule": "0 3 * * *"
     }
   ],
+  "functions": {
+    "api/cron/process-payouts.js": {
+      "maxDuration": 60
+    },
+    "api/cron/nightly-new-members-email.js": {
+      "maxDuration": 60
+    }
+  },
   "headers": [
     {
       "source": "/api/(.*)",
@@ -91,7 +108,24 @@
       ]
     },
     {
-      "source": "/((?!portal/).*).html",
+      "source": "/admin/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, no-cache, must-revalidate"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/((?!portal/|admin/).*).html",
       "headers": [
         {
           "key": "Cache-Control",

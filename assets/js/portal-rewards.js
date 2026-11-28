@@ -1,6 +1,27 @@
 // assets/js/portal-rewards.js
 
-(function () {
+(function bootRewards() {
+  "use strict";
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootRewards, { once: true });
+    return;
+  }
+
+  if (window.CardLeoPortalRewards?.version === "38") return;
+
+  // File 35 already owns its rewards UI. Do not attach a second controller.
+  if (
+    document.body.dataset.rewardsPageVersion === "35" &&
+    document.body.dataset.rewardsController !== "external"
+  ) {
+    window.CardLeoPortalRewards = Object.freeze({
+      version: "38",
+      mode: "inline-35",
+    });
+    return;
+  }
+
   const CONFIG = {
     meEndpoint: "/api/auth/me",
     rewardsEndpoint: "/api/portal/rewards",
@@ -13,17 +34,18 @@
     monthlyFee: 20,
     billingDay: 10,
     referralRewardAmount: 7,
-    payoutWindow: "1st–3rd monthly",
+    payoutWindow:
+      "Founder pool every three months; payouts require verification",
 
     authGuardOptions: {
       meEndpoint: "/api/auth/me",
       logoutEndpoint: "/api/auth/logout",
       loginPage: "/login.html",
       unauthorizedPage: "/unauthorized.html",
-      redirectOnFail: true,
-      requirePortalAccess: true,
-      showLoader: true,
-      autoBindLogout: true,
+      redirectOnFail: false,
+      requirePortalAccess: false,
+      showLoader: false,
+      autoBindLogout: false,
       debug: false,
     },
   };
@@ -70,7 +92,162 @@
     raw: null,
     isLoading: false,
     authReady: false,
+    entitlements: null,
+    sessionVerified: false,
+    referralSummary: null,
+    recruitmentBonus: null,
   };
+
+  let loadingPromise = null;
+  let initialized = false;
+  let refreshBound = false;
+
+  const verifiedPayloads = new WeakSet();
+
+  const awardStatuses = new Set([
+    "held",
+    "available",
+    "reserved",
+    "processing",
+    "paid",
+    "reversed",
+  ]);
+
+  const entitlementFields = [
+    "membershipType",
+    "membershipActive",
+    "canAccessPortal",
+    "canUseBenefits",
+    "canRecruit",
+    "isLifetimeFounder",
+    "requiresMonthlyPayment",
+    "founderState",
+    "founderSeatNumber",
+  ];
+
+  function recordedAmount(value) {
+    if (
+      typeof value !== "number" ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      !Number.isSafeInteger(Math.round(value * 100)) ||
+      Math.abs(value * 100 - Math.round(value * 100)) > 0.000001
+    ) {
+      throw new Error("Reward amount could not be verified.");
+    }
+
+    return value;
+  }
+
+  function readEntitlements(data) {
+    const e = data?.entitlements || data?.member?.entitlements;
+
+    if (
+      !e ||
+      !["regular", "founder"].includes(e.membershipType) ||
+      [
+        "membershipActive",
+        "canAccessPortal",
+        "canUseBenefits",
+        "canRecruit",
+        "isLifetimeFounder",
+        "requiresMonthlyPayment",
+      ].some((key) => typeof e[key] !== "boolean")
+    ) {
+      throw new Error("Membership verification is unavailable.");
+    }
+
+    if (
+      e.membershipActive &&
+      e.membershipType === "founder" &&
+      (
+        !e.isLifetimeFounder ||
+        e.requiresMonthlyPayment ||
+        !/^[A-Z]{2}$/.test(e.founderState || "") ||
+        !Number.isInteger(e.founderSeatNumber) ||
+        e.founderSeatNumber < 1 ||
+        e.founderSeatNumber > 100
+      )
+    ) {
+      throw new Error("Founder membership could not be verified.");
+    }
+
+    if (
+      e.membershipType === "regular" &&
+      (e.isLifetimeFounder || !e.requiresMonthlyPayment)
+    ) {
+      throw new Error("Membership verification is unavailable.");
+    }
+
+    return { ...e };
+  }
+
+  function verifyOwner(data, financial = false) {
+    const e = readEntitlements(data);
+    const member = data.member || data.profile || data.user;
+
+    if (
+      !state.sessionVerified ||
+      member?.id !== state.member?.id ||
+      entitlementFields.some(
+        (key) => e[key] !== state.entitlements[key]
+      ) ||
+      (
+        financial &&
+        (
+          data.ledgerSource !== "clr" ||
+          data.summary?.ledgerSource !== "clr"
+        )
+      )
+    ) {
+      throw new Error("Rewards could not be verified.");
+    }
+
+    return data;
+  }
+
+  function requireResult(result) {
+    if (
+      !result.response.ok ||
+      result.payload?.ok === false ||
+      result.payload?.success === false ||
+      !isObject(result.payload)
+    ) {
+      const error = new Error(
+        "The requested information could not be verified."
+      );
+
+      error.status = result.response.status;
+      throw error;
+    }
+
+    return result.data;
+  }
+
+  function safeRewardLink(value) {
+    if (!value || value === "#") return "#";
+
+    try {
+      const url = new URL(value, window.location.href);
+      const origin = new URL(window.location.href).origin;
+
+      return (
+        url.origin === origin &&
+        !url.username &&
+        !url.password &&
+        [
+          "/portal/rewards.html",
+          "/portal/referrals.html",
+          "/portal/benefits.html",
+          "/portal/billing.html",
+        ].includes(url.pathname)
+      )
+        ? url.pathname
+        : "#";
+    } catch {
+      return "#";
+    }
+  }
 
   function normalizeText(value, fallback = "") {
     const text = String(value ?? "").trim();
@@ -82,7 +259,11 @@
   }
 
   function isObject(value) {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+    return (
+      Boolean(value) &&
+      typeof value === "object" &&
+      !Array.isArray(value)
+    );
   }
 
   function unwrapApiPayload(payload) {
@@ -104,33 +285,36 @@
       .replace(/[_-]+/g, " ")
       .split(/\s+/)
       .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .map(
+        (part) =>
+          part.charAt(0).toUpperCase() +
+          part.slice(1).toLowerCase()
+      )
       .join(" ");
   }
 
   function money(value) {
-    const num = Number(value || 0);
-
-    if (!Number.isFinite(num)) {
-      return "$0.00";
+    if (
+      typeof value !== "number" ||
+      !Number.isFinite(value)
+    ) {
+      return "—";
     }
 
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
-    }).format(num);
+    }).format(value);
   }
 
   function formatNumber(value) {
-    const num = Number(value ?? 0);
-    if (!Number.isFinite(num)) return "0";
-    return new Intl.NumberFormat("en-US").format(num);
+    return Number.isSafeInteger(value) && value >= 0
+      ? value.toLocaleString("en-US")
+      : "—";
   }
 
-  function formatPoints(value) {
-    const num = Number(value ?? 0);
-    if (!Number.isFinite(num)) return "0 pts";
-    return `${new Intl.NumberFormat("en-US").format(num)} pts`;
+  function formatPoints() {
+    return "Not applicable — rewards are USD";
   }
 
   function formatDate(value, fallback = "—") {
@@ -164,35 +348,52 @@
   }
 
   async function fetchJson(url, options = {}) {
-    const response = await fetch(url, {
-      credentials: "include",
-      method: options.method || "GET",
-      headers: {
-        Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
 
-    const payload = await response.json().catch(() => ({}));
+    try {
+      const response = await fetch(url, {
+        ...options,
+        method: options.method || "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        signal: controller.signal,
+        headers: {
+          Accept: "application/json",
+          ...(options.body
+            ? { "Content-Type": "application/json" }
+            : {}),
+          ...(options.headers || {}),
+        },
+      });
 
-    return {
-      response,
-      payload,
-      data: unwrapApiPayload(payload),
-      message: normalizeText(payload?.message || unwrapApiPayload(payload)?.message),
-    };
+      const payload = await response.json().catch(() => null);
+
+      return {
+        response,
+        payload,
+        data: unwrapApiPayload(payload),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function redirectToLogin() {
-    const next = `${window.location.pathname}${window.location.search || ""}`;
-    window.location.href = `${CONFIG.loginPage}?next=${encodeURIComponent(next)}`;
+    const next =
+      `${window.location.pathname}${window.location.search || ""}`;
+
+    window.location.href =
+      `${CONFIG.loginPage}?next=${encodeURIComponent(next)}`;
   }
 
   function redirectToUnauthorized() {
-    const next = `${window.location.pathname}${window.location.search || ""}`;
-    window.location.href = `${CONFIG.unauthorizedPage}?next=${encodeURIComponent(next)}`;
+    const next =
+      `${window.location.pathname}${window.location.search || ""}`;
+
+    window.location.href =
+      `${CONFIG.unauthorizedPage}?next=${encodeURIComponent(next)}`;
   }
 
   function setText(selector, value) {
@@ -230,7 +431,10 @@
   }
 
   function setStatus(target, type, message) {
-    const el = typeof target === "string" ? document.querySelector(target) : target;
+    const el =
+      typeof target === "string"
+        ? document.querySelector(target)
+        : target;
 
     if (!el) return;
 
@@ -266,7 +470,10 @@
   }
 
   function clearStatus(target) {
-    const el = typeof target === "string" ? document.querySelector(target) : target;
+    const el =
+      typeof target === "string"
+        ? document.querySelector(target)
+        : target;
 
     if (!el) return;
 
@@ -294,7 +501,10 @@
       normalizeText(member.lastName || member.last_name) ||
       normalizeText(profile.lastName || profile.last_name);
 
-    return [firstName, lastName].filter(Boolean).join(" ") || "Card Leo Member";
+    return (
+      [firstName, lastName].filter(Boolean).join(" ") ||
+      "Card Leo Member"
+    );
   }
 
   function getFirstName(member = {}, profile = {}) {
@@ -344,6 +554,10 @@
   }
 
   function getTier(member = {}, profile = {}) {
+    if (state.entitlements?.membershipType === "founder") {
+      return "Lifetime Founder";
+    }
+
     return normalizeText(
       member.tier_name ||
         member.tierName ||
@@ -373,47 +587,44 @@
     return titleCase(value || "Payment Pending");
   }
 
-  function isPaidActive(member = {}, profile = {}) {
-    const memberStatus = getMemberStatus(member, profile);
-    const paymentStatus = getPaymentStatus(member, profile);
-    const approvalStatus = getApprovalStatus(member, profile);
-
+  function isPaidActive(member = {}) {
     return (
-      ACTIVE_STATUSES.has(memberStatus) ||
-      ACTIVE_STATUSES.has(paymentStatus) ||
-      ACTIVE_STATUSES.has(approvalStatus)
+      state.sessionVerified &&
+      member.id === state.member?.id &&
+      state.entitlements?.membershipActive === true &&
+      state.entitlements?.canAccessPortal === true
     );
   }
 
-  function isPendingPayment(member = {}, profile = {}) {
-    const memberStatus = getMemberStatus(member, profile);
-    const paymentStatus = getPaymentStatus(member, profile);
-    const approvalStatus = getApprovalStatus(member, profile);
-
+  function isPendingPayment(member = {}) {
     return (
-      PENDING_STATUSES.has(memberStatus) ||
-      PENDING_STATUSES.has(paymentStatus) ||
-      PENDING_STATUSES.has(approvalStatus)
+      state.sessionVerified &&
+      member.id === state.member?.id &&
+      state.entitlements?.requiresMonthlyPayment === true &&
+      !isPaidActive(member)
     );
   }
 
-  function isBadStatus(member = {}, profile = {}) {
-    const memberStatus = getMemberStatus(member, profile);
-    const paymentStatus = getPaymentStatus(member, profile);
-    const approvalStatus = getApprovalStatus(member, profile);
-
+  function isBadStatus(member = {}) {
     return (
-      BAD_STATUSES.has(memberStatus) ||
-      BAD_STATUSES.has(paymentStatus) ||
-      BAD_STATUSES.has(approvalStatus)
+      state.sessionVerified &&
+      member.id === state.member?.id &&
+      (
+        !state.entitlements?.canAccessPortal ||
+        (
+          state.entitlements?.membershipType === "founder" &&
+          !state.entitlements?.membershipActive
+        )
+      )
     );
   }
 
-  function getPortalAccess(member = {}, profile = {}) {
-    if (typeof member.portalAccess === "boolean") return member.portalAccess;
-    if (typeof member.portal_access === "boolean") return member.portal_access;
-
-    return isPaidActive(member, profile);
+  function getPortalAccess(member = {}) {
+    return (
+      state.sessionVerified &&
+      member.id === state.member?.id &&
+      state.entitlements?.canAccessPortal === true
+    );
   }
 
   function getNextBillingDate(member = {}) {
@@ -434,20 +645,27 @@
     const firstName = getFirstName(safeMember, safeProfile);
     const status = getMemberStatus(safeMember, safeProfile);
     const paymentStatus = getPaymentStatus(safeMember, safeProfile);
+
     const approvalStatus =
       getApprovalStatus(safeMember, safeProfile) ||
-      (isPaidActive(safeMember, safeProfile) ? "auto_approved" : "payment_pending");
+      (
+        isPaidActive(safeMember, safeProfile)
+          ? "auto_approved"
+          : "payment_pending"
+      );
 
     const tier = getTier(safeMember, safeProfile);
 
     return {
       ...safeMember,
+
       id:
         safeMember.id ||
         safeMember.signupId ||
         safeMember.signup_id ||
         safeProfile.id ||
         "",
+
       signupId:
         safeMember.signupId ||
         safeMember.signup_id ||
@@ -456,33 +674,53 @@
         safeProfile.signup_id ||
         safeProfile.id ||
         "",
-      portalUserId: safeMember.portalUserId || safeMember.portal_user_id || "",
+
+      portalUserId:
+        safeMember.portalUserId ||
+        safeMember.portal_user_id ||
+        "",
+
       firstName,
       first_name: firstName,
+
       lastName:
         safeMember.lastName ||
         safeMember.last_name ||
         safeProfile.lastName ||
         safeProfile.last_name ||
         "",
+
       fullName,
       full_name: fullName,
       name: fullName,
-      email: normalizeEmail(safeMember.email || safeProfile.email),
+
+      email: normalizeEmail(
+        safeMember.email || safeProfile.email
+      ),
+
       phone: safeMember.phone || safeProfile.phone || "",
       city: safeMember.city || safeProfile.city || "",
-      state: safeMember.state || safeProfile.state || "",
+
+      state:
+        state.entitlements?.membershipType === "founder"
+          ? state.entitlements.founderState || ""
+          : safeMember.state || safeProfile.state || "",
+
       status,
       memberStatus: status,
       member_status: status,
       membershipStatus: status,
       membership_status: status,
+
       paymentStatus,
       payment_status: paymentStatus,
+
       approvalStatus,
       approval_status: approvalStatus,
+
       tier,
       tierLabel: titleCase(tier),
+
       portalAccess: getPortalAccess(
         {
           ...safeMember,
@@ -492,34 +730,74 @@
         },
         safeProfile
       ),
-      accessLevel: safeMember.accessLevel || safeMember.access_level || tier || "member",
+
+      accessLevel:
+        safeMember.accessLevel ||
+        safeMember.access_level ||
+        tier ||
+        "member",
+
       joinedAt:
         safeMember.joinedAt ||
         safeMember.joined_at ||
         safeMember.createdAt ||
         safeMember.created_at ||
         null,
-      createdAt: safeMember.createdAt || safeMember.created_at || null,
-      updatedAt: safeMember.updatedAt || safeMember.updated_at || null,
+
+      createdAt:
+        safeMember.createdAt ||
+        safeMember.created_at ||
+        null,
+
+      updatedAt:
+        safeMember.updatedAt ||
+        safeMember.updated_at ||
+        null,
+
       stripeCustomerId:
-        safeMember.stripeCustomerId || safeMember.stripe_customer_id || "",
+        safeMember.stripeCustomerId ||
+        safeMember.stripe_customer_id ||
+        "",
+
       stripe_customer_id:
-        safeMember.stripeCustomerId || safeMember.stripe_customer_id || "",
+        safeMember.stripeCustomerId ||
+        safeMember.stripe_customer_id ||
+        "",
+
       stripeSubscriptionId:
-        safeMember.stripeSubscriptionId || safeMember.stripe_subscription_id || "",
+        safeMember.stripeSubscriptionId ||
+        safeMember.stripe_subscription_id ||
+        "",
+
       stripe_subscription_id:
-        safeMember.stripeSubscriptionId || safeMember.stripe_subscription_id || "",
-      nextBillingDate: getNextBillingDate(safeMember),
-      next_billing_date: getNextBillingDate(safeMember),
+        safeMember.stripeSubscriptionId ||
+        safeMember.stripe_subscription_id ||
+        "",
+
+      nextBillingDate:
+        state.entitlements?.membershipType === "founder"
+          ? ""
+          : getNextBillingDate(safeMember),
+
+      next_billing_date:
+        state.entitlements?.membershipType === "founder"
+          ? ""
+          : getNextBillingDate(safeMember),
+
       activationFeeAmount:
-        Number(safeMember.activationFeeAmount || safeMember.activation_fee_amount) ||
-        CONFIG.activationFee,
+        state.entitlements?.membershipType === "founder"
+          ? 0
+          : CONFIG.activationFee,
+
       monthlyFeeAmount:
-        Number(safeMember.monthlyFeeAmount || safeMember.monthly_fee_amount) ||
-        CONFIG.monthlyFee,
+        state.entitlements?.membershipType === "founder"
+          ? 0
+          : CONFIG.monthlyFee,
+
       billingDay:
-        Number(safeMember.billingDay || safeMember.billing_day) ||
-        CONFIG.billingDay,
+        state.entitlements?.membershipType === "founder"
+          ? null
+          : CONFIG.billingDay,
     };
   }
 
@@ -612,91 +890,55 @@
     };
   }
 
-  function inferRewardsPayload(payload, fallback = {}) {
+  function inferRewardsPayload(payload) {
     const data = unwrapApiPayload(payload);
 
-    const fallbackMember = isObject(fallback.member) ? fallback.member : {};
-    const fallbackProfile = isObject(fallback.profile) ? fallback.profile : {};
-    const fallbackSupport = isObject(fallback.support) ? fallback.support : {};
+    if (!verifiedPayloads.has(data)) {
+      throw new Error("Reload rewards to verify current records.");
+    }
 
-    const member = normalizeMember(
-      {
-        ...fallbackMember,
-        ...(isObject(data.member) ? data.member : {}),
-        ...(isObject(data.user) ? data.user : {}),
-      },
-      {
-        ...fallbackProfile,
-        ...(isObject(data.profile) ? data.profile : {}),
-      }
-    );
-
-    const profile =
-      (isObject(data.profile) && data.profile) ||
-      fallbackProfile ||
-      {};
-
-    const support =
-      (isObject(data.support) && data.support) ||
-      fallbackSupport ||
-      {};
-
-    const summary =
-      (isObject(data.summary) && data.summary) ||
-      (isObject(data.stats) && data.stats) ||
-      {};
-
-    const rewardAccount =
-      (isObject(data.rewardAccount) && data.rewardAccount) ||
-      (isObject(data.reward_account) && data.reward_account) ||
-      null;
-
-    const rewards = Array.isArray(data.rewards)
-      ? data.rewards
-      : Array.isArray(data.transactions)
-        ? data.transactions
-        : [];
-
-    const payouts = Array.isArray(data.payouts) ? data.payouts : [];
-
-    const payments = Array.isArray(data.membershipPayments)
-      ? data.membershipPayments
-      : Array.isArray(data.payments)
-        ? data.payments
-        : [];
-
-    const cycles = Array.isArray(data.cycles) ? data.cycles : [];
-
-    const notices = Array.isArray(data.notices)
-      ? data.notices
-      : Array.isArray(data.announcements)
-        ? data.announcements
-        : [];
+    verifyOwner(data, true);
 
     return {
-      member,
-      profile,
-      support,
-      summary,
-      rewardAccount,
-      rewards,
-      payouts,
-      payments,
-      cycles,
-      notices,
+      member: normalizeMember(
+        data.member || data.profile || data.user
+      ),
+      profile: {},
+      support: isObject(data.support) ? data.support : {},
+      summary: data.summary,
+      rewardAccount: data.rewardAccount || null,
+      rewards: Array.isArray(data.rewards)
+        ? data.rewards
+        : data.transactions,
+      payouts: data.payouts,
+      payments: data.membershipPayments,
+      cycles: [],
+      notices: defaultNotices(state.member),
       raw: data,
     };
   }
 
   function applyMember(member = {}) {
-    state.member = normalizeMember(member, state.profile || {});
+    state.member = normalizeMember(
+      member,
+      state.profile || {}
+    );
 
     const fullName = state.member.fullName;
     const firstName = state.member.firstName || "Member";
-    const status = state.member.memberStatus || state.member.status || "payment_pending";
+
+    const status =
+      state.member.memberStatus ||
+      state.member.status ||
+      "payment_pending";
+
     const paymentStatus = state.member.payment_status || "";
     const approvalStatus = state.member.approval_status || "";
-    const accessLevel = state.member.accessLevel || state.member.tier || "member";
+
+    const accessLevel =
+      state.member.accessLevel ||
+      state.member.tier ||
+      "member";
 
     const paid = isPaidActive(state.member);
     const pending = isPendingPayment(state.member);
@@ -705,7 +947,7 @@
     const visibleStatus = paid
       ? "Active"
       : bad
-        ? getStatusLabel(status || paymentStatus)
+        ? "Membership Review Required"
         : pending
           ? "Payment Required"
           : getStatusLabel(status);
@@ -715,21 +957,136 @@
     setText("[data-member-first-name]", firstName);
     setText("[data-member-email]", state.member.email || "");
     setText("[data-member-status]", visibleStatus);
-    setText("[data-member-tier]", titleCase(state.member.tier || "VIP Member"));
+
+    setText(
+      "[data-member-tier]",
+      titleCase(state.member.tier || "VIP Member")
+    );
+
     setText("[data-member-access-level]", titleCase(accessLevel));
     setText("[data-member-accesslevel]", titleCase(accessLevel));
-    setText("[data-member-joined-at]", formatDate(state.member.joinedAt));
 
-    setText("[data-payment-status]", getStatusLabel(paymentStatus || (paid ? "paid" : "payment_pending")));
-    setText("[data-approval-status]", getStatusLabel(approvalStatus || (paid ? "auto_approved" : "payment_pending")));
-    setText("[data-portal-access]", paid ? "Enabled" : "Payment Required");
+    setText(
+      "[data-member-joined-at]",
+      formatDate(state.member.joinedAt)
+    );
 
-    setText("[data-activation-fee]", money(state.member.activationFeeAmount || CONFIG.activationFee));
-    setText("[data-monthly-fee]", `${money(state.member.monthlyFeeAmount || CONFIG.monthlyFee)}/month`);
-    setText("[data-billing-day]", `${state.member.billingDay || CONFIG.billingDay}th monthly`);
-    setText("[data-next-billing-date]", formatDate(state.member.nextBillingDate, `${CONFIG.billingDay}th monthly`));
+    setText(
+      "[data-payment-status]",
+      state.entitlements?.membershipType === "founder"
+        ? paid
+          ? "Lifetime payment verified"
+          : "Founder review required"
+        : getStatusLabel(paymentStatus || "Status unavailable")
+    );
+
+    setText(
+      "[data-approval-status]",
+      getStatusLabel(
+        approvalStatus ||
+        (paid ? "auto_approved" : "payment_pending")
+      )
+    );
+
+    setText(
+      "[data-portal-access]",
+      paid ? "Enabled" : "Membership review required"
+    );
+
+    const founder =
+      state.entitlements?.membershipType === "founder";
+
+    setText(
+      "[data-activation-fee]",
+      money(state.member.activationFeeAmount)
+    );
+
+    setText(
+      "[data-monthly-fee]",
+      founder
+        ? "$0.00 — lifetime membership"
+        : `${money(state.member.monthlyFeeAmount)}/month`
+    );
+
+    setText(
+      "[data-billing-day]",
+      founder
+        ? "No monthly billing"
+        : `${CONFIG.billingDay}th monthly`
+    );
+
+    setText(
+      "[data-next-billing-date]",
+      founder
+        ? "Not applicable"
+        : formatDate(
+            state.member.nextBillingDate,
+            "Not confirmed"
+          )
+    );
+
     setText("[data-payout-window]", CONFIG.payoutWindow);
-    setText("[data-referral-reward-amount]", money(CONFIG.referralRewardAmount));
+
+    setText(
+      "[data-referral-reward-amount]",
+      money(CONFIG.referralRewardAmount)
+    );
+
+    setText("#memberName, #cardMemberName", fullName);
+    setText("#memberEmail", state.member.email);
+
+    setText(
+      "#membershipStatus, #cardMemberStatus",
+      visibleStatus
+    );
+
+    setText(
+      "#memberCardStatus, #cardStatusText",
+      "Checking card information"
+    );
+
+    setText(
+      "#paymentStatus",
+      founder
+        ? paid
+          ? "Lifetime payment verified"
+          : "Founder review required"
+        : getStatusLabel(paymentStatus)
+    );
+
+    setText(
+      "#cardMemberTier",
+      founder ? "Lifetime Founder" : "Member"
+    );
+
+    setText(
+      "#membershipPlanDetails",
+      founder
+        ? "Founder membership. No $25 enrollment or $20 monthly charges. Founders may recruit and earn referral rewards."
+        : "$25 one-time enrollment and $20 monthly on the 10th. Missed payments pause benefits; your referral team remains saved."
+    );
+
+    setHidden(
+      "#founderRewardsPanel",
+      !founder || !paid
+    );
+
+    setText(
+      "#founderRewardsDetails",
+      founder && paid
+        ? `${state.entitlements.founderState} · Seat ${state.entitlements.founderSeatNumber} of 100. Recorded pool shares are shown below; distributions occur every three months.`
+        : "Founder membership review required."
+    );
+
+    document
+      .querySelectorAll("#membershipReviewLink")
+      .forEach((node) => {
+        node.href = founder
+          ? "/founders.html"
+          : "/portal/billing.html";
+
+        node.hidden = paid;
+      });
 
     document.body.dataset.memberName = fullName;
     document.body.dataset.memberEmail = state.member.email || "";
@@ -737,281 +1094,282 @@
     document.body.dataset.memberPaymentStatus = paymentStatus;
     document.body.dataset.memberApprovalStatus = approvalStatus;
     document.body.dataset.memberAccessLevel = accessLevel;
-    document.body.dataset.memberId = state.member.id || state.member.signupId || "";
-    document.body.dataset.portalAccess = paid ? "enabled" : "payment_required";
 
-    document.querySelectorAll("[data-paid-only]").forEach((node) => {
-      node.hidden = !paid;
-    });
+    document.body.dataset.memberId =
+      state.member.id || state.member.signupId || "";
 
-    document.querySelectorAll("[data-payment-required-only]").forEach((node) => {
-      node.hidden = paid;
-    });
+    document.body.dataset.portalAccess =
+      paid ? "enabled" : "payment_required";
 
-    document.querySelectorAll("[data-member-status-pill]").forEach((node) => {
-      node.textContent = visibleStatus;
-      node.dataset.status = paid ? "active" : bad ? "error" : "pending";
-      node.classList.toggle("pending", !paid && !bad);
-      node.classList.toggle("error", bad);
-    });
+    document
+      .querySelectorAll("[data-paid-only]")
+      .forEach((node) => {
+        node.hidden = !paid;
+      });
+
+    document
+      .querySelectorAll("[data-payment-required-only]")
+      .forEach((node) => {
+        node.hidden = !isPendingPayment(state.member);
+      });
+
+    document
+      .querySelectorAll("[data-member-status-pill]")
+      .forEach((node) => {
+        node.textContent = visibleStatus;
+        node.dataset.status =
+          paid ? "active" : bad ? "error" : "pending";
+
+        node.classList.toggle("pending", !paid && !bad);
+        node.classList.toggle("error", bad);
+      });
   }
 
   function applySupport(support = {}) {
     state.support = isObject(support) ? support : {};
 
-    const email = normalizeText(state.support.email, "support@cardleorewards.com");
-    const phone = normalizeText(state.support.phone, "Not listed");
-    const hours = normalizeText(state.support.hours, "Mon–Fri, 9:00 AM–6:00 PM");
+    const candidate = normalizeText(state.support.email);
+
+    const email =
+      /^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i.test(
+        candidate
+      )
+        ? candidate
+        : "support@cardleorewards.com";
 
     setText("[data-support-email]", email);
-    setText("[data-support-phone]", phone);
-    setText("[data-support-hours]", hours);
 
-    document.querySelectorAll("[data-support-email-link]").forEach((node) => {
-      node.textContent = email;
-      node.href = `mailto:${email}`;
-    });
+    setText(
+      "[data-support-phone]",
+      normalizeText(state.support.phone, "Not listed")
+    );
+
+    setText(
+      "[data-support-hours]",
+      normalizeText(state.support.hours, "Not listed")
+    );
+
+    document
+      .querySelectorAll("[data-support-email-link]")
+      .forEach((node) => {
+        node.textContent = email;
+        node.href = `mailto:${email}`;
+      });
   }
 
-  function buildDefaultRewards(member = {}) {
-    const paid = isPaidActive(member);
-
-    return [
-      {
-        id: "approved-referral-reward",
-        title: "Approved Referral Reward",
-        description: `Earn ${money(CONFIG.referralRewardAmount)} for each approved member you refer.`,
-        category: "Referral Reward",
-        status: paid ? "active" : "payment_pending",
-        amount: CONFIG.referralRewardAmount,
-        code: "REFERRAL-7",
-      },
-      {
-        id: "monthly-leaderboard",
-        title: "Monthly Leaderboard Rewards",
-        description:
-          "Compete on the referral leaderboard and rise each month with approved referrals.",
-        category: "Leaderboard",
-        status: paid ? "active" : "payment_pending",
-        amount: 0,
-        code: "LEADERBOARD",
-      },
-      {
-        id: "member-benefits",
-        title: "Member Benefits Access",
-        description:
-          "Unlock dining, travel, shopping, entertainment, and lifestyle benefit access with active membership.",
-        category: "Benefits",
-        status: paid ? "active" : "locked",
-        amount: 0,
-        code: "BENEFITS",
-      },
-      {
-        id: "monthly-payout-window",
-        title: "Monthly Payout Window",
-        description:
-          "Eligible monthly reward payouts are prepared between the 1st and 3rd of each month.",
-        category: "Payouts",
-        status: "processing",
-        amount: 0,
-        code: "PAYOUT-1-3",
-      },
-    ];
+  function buildDefaultRewards() {
+    // Program examples are not financial awards.
+    return [];
   }
 
-  function buildComputedSummary(summary = {}, rewards = [], rewardAccount = null, member = {}) {
-    const account = isObject(rewardAccount) ? rewardAccount : {};
-    const safeRewards = rewards.length ? rewards : buildDefaultRewards(member);
+  function buildComputedSummary(summary = {}, rewards = []) {
+    if (summary.ledgerSource !== "clr") {
+      throw new Error("Reward ledger could not be verified.");
+    }
 
-    const approvedReferrals = Number(
-      summary.approvedReferrals ||
-        summary.approved_referrals ||
-        account.approvedReferrals ||
-        account.approved_referrals ||
-        0
-    );
-
-    const pendingReferrals = Number(
-      summary.pendingReferrals ||
-        summary.pending_referrals ||
-        account.pendingReferrals ||
-        account.pending_referrals ||
-        0
-    );
-
-    const totalRewardsEarned = Number(
-      summary.totalRewardsEarned ??
-        summary.total_rewards_earned ??
-        account.totalRewardsEarned ??
-        account.total_rewards_earned ??
-        summary.earnedAmount ??
-        summary.earned_amount ??
-        approvedReferrals * CONFIG.referralRewardAmount ??
-        0
-    );
-
-    const totalRewardsPaid = Number(
-      summary.totalRewardsPaid ??
-        summary.total_rewards_paid ??
-        account.totalRewardsPaid ??
-        account.total_rewards_paid ??
-        0
-    );
-
-    const companyBuildingPending = Number(
-      summary.companyBuildingPending ??
-        account.companyBuildingPending ??
-        account.company_building_pending ??
-        0
-    );
-
-    const companyBuildingReleased = Number(
-      summary.companyBuildingReleased ??
-        account.companyBuildingReleased ??
-        account.company_building_released ??
-        0
-    );
-
-    const directReferralEarned = Number(
-      summary.totalDirectReferralEarned ??
-        account.totalDirectReferralEarned ??
-        account.total_direct_referral_earned ??
-        approvedReferrals * CONFIG.referralRewardAmount ??
-        0
-    );
-
-    const overrideEarned = Number(
-      summary.totalOverrideEarned ??
-        account.totalOverrideEarned ??
-        account.total_override_earned ??
-        0
-    );
-
-    const activeRewards = safeRewards.filter((reward) =>
-      [
-        "active",
-        "available",
-        "earned",
-        "unlocked",
-        "posted",
-        "released",
-        "paid",
-        "approved",
-      ].includes(
-        normalizeText(
-          reward.status || reward.transactionStatus || reward.transaction_status
-        ).toLowerCase()
-      )
-    ).length;
-
-    const pendingRewards = safeRewards.filter((reward) =>
-      [
-        "pending",
-        "processing",
-        "scheduled",
-        "reward_pending",
-        "payment_pending",
-      ].includes(
-        normalizeText(
-          reward.status || reward.transactionStatus || reward.transaction_status
-        ).toLowerCase()
-      )
-    ).length;
+    const value = (key) => recordedAmount(summary[key]);
 
     return {
-      totalRewards: Number(summary.totalRewards ?? summary.total_rewards ?? safeRewards.length),
-      activeRewards: Number(summary.activeRewards ?? summary.active_rewards ?? activeRewards),
-      pendingRewards: Number(summary.pendingRewards ?? summary.pending_rewards ?? pendingRewards),
+      totalRewards: rewards.length,
 
-      approvedReferrals: Number.isFinite(approvedReferrals) ? approvedReferrals : 0,
-      pendingReferrals: Number.isFinite(pendingReferrals) ? pendingReferrals : 0,
-      totalRewardsEarned: Number.isFinite(totalRewardsEarned) ? totalRewardsEarned : 0,
-      totalRewardsPaid: Number.isFinite(totalRewardsPaid) ? totalRewardsPaid : 0,
-      companyBuildingPending: Number.isFinite(companyBuildingPending) ? companyBuildingPending : 0,
-      companyBuildingReleased: Number.isFinite(companyBuildingReleased) ? companyBuildingReleased : 0,
-      directReferralEarned: Number.isFinite(directReferralEarned) ? directReferralEarned : 0,
-      overrideEarned: Number.isFinite(overrideEarned) ? overrideEarned : 0,
+      activeRewards: rewards.filter(
+        (row) => row.awardStatus === "available"
+      ).length,
 
-      accessLevel: normalizeText(summary.accessLevel || summary.access_level || state.member?.accessLevel || "member"),
-      statusLabel: normalizeText(summary.statusLabel || summary.status_label || state.member?.memberStatus || "Payment Pending"),
+      pendingRewards: rewards.filter(
+        (row) =>
+          ["held", "reserved", "processing"].includes(
+            row.awardStatus
+          )
+      ).length,
+
+      countsBasis: "recent_recorded_awards",
+
+      totalRewardsEarned: value("totalRewardsEarned"),
+      totalRewardsPaid: value("totalRewardsPaid"),
+
+      available: value("availableRewardsBalance"),
+      held: value("heldRewardsBalance"),
+      reserved: value("reservedRewardsBalance"),
+      processing: value("processingRewardsBalance"),
+      reversed: value("reversedRewardsAmount"),
+
+      directReferralEarned: value("totalDirectReferralEarned"),
+      overrideEarned: value("totalOverrideEarned"),
+      bonus: value("totalRecruitmentBonusEarned"),
+
+      founderAwarded: value("founderPoolAwarded"),
+      companyBuildingPending: value("founderPoolPending"),
+      companyBuildingReleased: value("founderPoolPaid"),
+
+      accessLevel:
+        state.entitlements?.membershipType === "founder"
+          ? "Lifetime Founder"
+          : "Member",
+
+      statusLabel: "Verified records",
     };
   }
 
-  function applySummary(summary = {}, rewards = [], rewardAccount = null) {
+  function applySummary(
+    summary = {},
+    rewards = [],
+    rewardAccount = null
+  ) {
     state.summary = buildComputedSummary(
       summary,
       rewards,
-      rewardAccount,
-      state.member || {}
+      rewardAccount
     );
 
-    setText("[data-total-rewards]", formatNumber(state.summary.totalRewards));
-    setText("[data-active-rewards]", formatNumber(state.summary.activeRewards));
-    setText("[data-pending-rewards]", formatNumber(state.summary.pendingRewards));
+    const s = state.summary;
 
-    setText("[data-approved-referrals]", formatNumber(state.summary.approvedReferrals));
-    setText("[data-pending-referrals]", formatNumber(state.summary.pendingReferrals));
+    setText("[data-total-rewards]", formatNumber(s.totalRewards));
+    setText("[data-active-rewards]", formatNumber(s.activeRewards));
+    setText("[data-pending-rewards]", formatNumber(s.pendingRewards));
 
-    setText("[data-rewards-access-level]", titleCase(state.summary.accessLevel));
-    setText("[data-rewards-status-label]", titleCase(state.summary.statusLabel));
+    setText(
+      "[data-rewards-counts-basis]",
+      "Recent recorded awards"
+    );
 
-    setText("[data-total-points]", formatPoints(state.summary.totalRewardsEarned));
-    setText("[data-total-rewards-earned]", money(state.summary.totalRewardsEarned));
-    setText("[data-total-rewards-paid]", money(state.summary.totalRewardsPaid));
-    setText("[data-company-building-pending]", money(state.summary.companyBuildingPending));
-    setText("[data-company-building-released]", money(state.summary.companyBuildingReleased));
-    setText("[data-direct-referral-earned]", money(state.summary.directReferralEarned));
-    setText("[data-override-earned]", money(state.summary.overrideEarned));
+    setText("[data-rewards-access-level]", s.accessLevel);
 
-    setText("[data-current-balance]", money(Math.max(0, state.summary.totalRewardsEarned - state.summary.totalRewardsPaid)));
+    setText(
+      "[data-rewards-status-label], #rewardStatusBadge",
+      s.statusLabel
+    );
+
+    setText("[data-total-points]", formatPoints());
+
+    const values = [
+      [
+        "[data-total-rewards-earned], #lifetimeRewardsEarned",
+        s.totalRewardsEarned,
+      ],
+      [
+        "[data-total-rewards-paid], #loadedAllowance",
+        s.totalRewardsPaid,
+      ],
+      [
+        "[data-company-building-pending], #founderSharesPending",
+        s.companyBuildingPending,
+      ],
+      [
+        "[data-company-building-released], #founderSharesPaid",
+        s.companyBuildingReleased,
+      ],
+      [
+        "[data-direct-referral-earned], #directEarnings",
+        s.directReferralEarned,
+      ],
+      [
+        "[data-override-earned], #teamEarnings",
+        s.overrideEarned,
+      ],
+      [
+        "[data-current-balance], #availableAllowance",
+        s.available,
+      ],
+      [
+        "[data-held-rewards], #pendingEarnings",
+        s.held,
+      ],
+      [
+        "[data-reserved-rewards]",
+        s.reserved,
+      ],
+      [
+        "[data-processing-rewards]",
+        s.processing,
+      ],
+      [
+        "#approvedAllowance",
+        Math.round((s.reserved + s.processing) * 100) / 100,
+      ],
+      [
+        "[data-recruitment-bonus-earned], #recruitmentBonusesEarned",
+        s.bonus,
+      ],
+      [
+        "[data-reversed-rewards], #reversedRewards",
+        s.reversed,
+      ],
+      [
+        "[data-founder-pool-awarded], #founderSharesAwarded",
+        s.founderAwarded,
+      ],
+    ];
+
+    values.forEach(([selector, value]) => {
+      setText(selector, money(value));
+    });
   }
 
   function normalizeReward(reward = {}, index = 0) {
-    const amount =
-      reward.amount ??
-      reward.points ??
-      reward.value ??
-      reward.balance ??
-      reward.total ??
-      null;
+    if (
+      reward.ledgerSource !== "clr" ||
+      (
+        reward.memberId &&
+        reward.memberId !== state.member?.id
+      ) ||
+      !awardStatuses.has(reward.awardStatus) ||
+      (
+        reward.currencyCode &&
+        reward.currencyCode !== "USD"
+      )
+    ) {
+      throw new Error("Reward record could not be verified.");
+    }
 
     return {
-      id: normalizeText(reward.id || reward.rewardId || reward.reward_id || reward.slug || `reward-${index + 1}`),
-      title:
-        normalizeText(reward.title || reward.name || reward.label || reward.transactionType || reward.transaction_type) ||
-        `Reward ${index + 1}`,
-      description:
-        normalizeText(reward.description || reward.summary || reward.details) ||
-        "Premium member reward activity available through Card Leo Rewards.",
-      category: normalizeText(reward.category || reward.type || reward.transactionType || reward.transaction_type || "Member Reward"),
-      status: normalizeText(reward.status || reward.transactionStatus || reward.transaction_status || reward.state || "posted"),
-      amount,
-      expiresAt:
-        reward.expiresAt ||
-        reward.expires_at ||
-        reward.expirationDate ||
-        reward.expiration_date ||
-        null,
+      id: normalizeText(
+        reward.id,
+        `reward-${index + 1}`
+      ),
+
+      title: normalizeText(
+        reward.title || reward.transactionType,
+        "Recorded reward"
+      ),
+
+      description: normalizeText(
+        reward.description,
+        "Recorded reward activity. Payout eligibility is verified separately."
+      ),
+
+      category: normalizeText(
+        reward.transactionType || reward.category,
+        "Member Reward"
+      ),
+
+      status: reward.awardStatus,
+      amount: recordedAmount(reward.amount),
+
+      expiresAt: reward.expiresAt || null,
+
       redeemedAt:
-        reward.redeemedAt ||
-        reward.redeemed_at ||
-        reward.usedAt ||
-        reward.used_at ||
-        reward.paidAt ||
-        reward.paid_at ||
-        null,
+        reward.awardStatus === "paid"
+          ? reward.paidAt || null
+          : null,
+
       createdAt:
         reward.postedAt ||
-        reward.posted_at ||
         reward.createdAt ||
-        reward.created_at ||
-        reward.earnedAt ||
-        reward.earned_at ||
         null,
-      code: normalizeText(reward.code || reward.redemptionCode || reward.referenceId || reward.reference_id || ""),
-      ctaLabel: normalizeText(reward.ctaLabel || reward.buttonLabel || "View Details"),
-      ctaHref: normalizeText(reward.ctaHref || reward.link || "#"),
-      metadata: isObject(reward.metadata) ? reward.metadata : {},
+
+      code: normalizeText(reward.referenceId),
+
+      ctaLabel: normalizeText(
+        reward.ctaLabel,
+        "View Details"
+      ),
+
+      ctaHref: safeRewardLink(
+        reward.ctaHref || reward.link || "#"
+      ),
+
+      metadata: {},
     };
   }
 
@@ -1025,7 +1383,7 @@
         color:rgba(244,234,211,0.76);
       ">
         <strong style="display:block;color:#f8f3e8;font-size:1rem;margin-bottom:8px;">
-          Rewards are ready
+          No recorded rewards yet
         </strong>
         <span>
           Your next Card Leo Rewards activity will appear here once rewards, referrals, or payouts are issued.
@@ -1039,9 +1397,11 @@
     const badge = badgeStyles(tone);
 
     const valueLabel =
-      reward.amount !== null && reward.amount !== undefined && reward.amount !== ""
+      reward.amount !== null &&
+      reward.amount !== undefined &&
+      reward.amount !== ""
         ? money(reward.amount)
-        : "Included";
+        : "Unavailable";
 
     return `
       <article style="
@@ -1110,9 +1470,24 @@
         ">
           ${[
             ["Reward Value", valueLabel],
-            ["Posted / Added", reward.createdAt ? formatDate(reward.createdAt) : "—"],
-            ["Expires", reward.expiresAt ? formatDate(reward.expiresAt) : "No expiry"],
-            ["Redeemed / Paid", reward.redeemedAt ? formatDate(reward.redeemedAt) : "Not yet"],
+            [
+              "Posted / Added",
+              reward.createdAt
+                ? formatDate(reward.createdAt)
+                : "—",
+            ],
+            [
+              "Expires",
+              reward.expiresAt
+                ? formatDate(reward.expiresAt)
+                : "Not recorded",
+            ],
+            [
+              "Redeemed / Paid",
+              reward.redeemedAt
+                ? formatDate(reward.redeemedAt)
+                : "Not recorded",
+            ],
           ]
             .map(
               ([label, value]) => `
@@ -1152,7 +1527,11 @@
               reward.code
                 ? `<strong style="color:#f4ead3;">Reference:</strong> ${escapeHtml(reward.code)}`
                 : `<strong style="color:#f4ead3;">Last updated:</strong> ${escapeHtml(
-                    formatDateTime(reward.createdAt || reward.expiresAt || reward.redeemedAt)
+                    formatDateTime(
+                      reward.createdAt ||
+                      reward.expiresAt ||
+                      reward.redeemedAt
+                    )
                   )}`
             }
           </div>
@@ -1204,7 +1583,7 @@
 
     if (!containers.length) return;
 
-    const sourceRewards = rewards.length ? rewards : buildDefaultRewards(state.member || {});
+    const sourceRewards = rewards;
     const normalized = sourceRewards.map(normalizeReward);
 
     containers.forEach((container) => {
@@ -1216,35 +1595,57 @@
 
   function normalizeNotice(notice = {}, index = 0) {
     return {
-      id: normalizeText(notice.id || `notice-${index + 1}`),
-      title: normalizeText(notice.title || notice.name || `Reward Notice ${index + 1}`),
+      id: normalizeText(
+        notice.id || `notice-${index + 1}`
+      ),
+
+      title: normalizeText(
+        notice.title ||
+        notice.name ||
+        `Reward Notice ${index + 1}`
+      ),
+
       body: normalizeText(
-        notice.body || notice.message || notice.description,
+        notice.body ||
+        notice.message ||
+        notice.description,
         "Important Card Leo Rewards update available."
       ),
     };
   }
 
   function defaultNotices(member = {}) {
-    const paid = isPaidActive(member);
+    const founder =
+      state.entitlements?.membershipType === "founder";
 
     return [
       {
         id: "membership-status",
-        title: paid ? "Membership active" : "Payment required",
-        body: paid
-          ? "Your paid membership is active, so your rewards, benefits, referrals, and portal access can remain unlocked."
-          : "Complete your activation payment to unlock full rewards, referrals, benefits, and portal access.",
+        title: isPaidActive(member)
+          ? "Membership active"
+          : "Membership review required",
+
+        body: founder
+          ? "The $1,000 lifetime founder membership replaces the $25 enrollment and $20 monthly membership charges. Founders may recruit."
+          : "$25 one-time enrollment and $20 monthly. Missed payments pause benefits; your referral team remains saved.",
       },
       {
         id: "referral-rewards",
-        title: "Referral rewards",
-        body: `Every approved referral can add ${money(CONFIG.referralRewardAmount)} to your rewards account.`,
+        title: "Verified referral rewards",
+        body:
+          "$7 direct and $1 second-level rewards come from qualifying paid $20 membership payments. Signup approval alone is not an earned reward. Each additional 10 qualifying personal recruits earns a $100 bonus, subject to verification.",
       },
       {
-        id: "payout-window",
-        title: "Monthly payout window",
-        body: `Monthly reward payouts are prepared ${CONFIG.payoutWindow}.`,
+        id: "founder-pool",
+        title: "Founder pool",
+        body:
+          "$2 from each paid $20 membership goes to one shared founder pool. Founder shares are divided equally among eligible founders; distributions occur every three months. A state has at most 100 founders. Only recorded shares appear as your earnings.",
+      },
+      {
+        id: "payout-checks",
+        title: "Payout requirements",
+        body:
+          "Payouts require a 30-day hold, at least four qualifying personal recruits, and the verified payout workflow. An available reward balance does not prove payout approval or a funded card balance.",
       },
     ];
   }
@@ -1284,245 +1685,723 @@
     });
   }
 
-  function renderCycles(cycles = []) {
-    const containers = document.querySelectorAll(
-      "[data-rewards-cycles], [data-cycles-list], #rewards-cycles"
+  function renderCycles() {
+    const s = state.summary;
+
+    setHtml(
+      "[data-rewards-cycles], [data-cycles-list], #rewards-cycles",
+      `<div style="color:rgba(244,234,211,0.72);line-height:1.6;">
+        Founder pool distributions occur every three months.
+        Recorded shares pending: ${escapeHtml(
+          money(s?.companyBuildingPending)
+        )}.
+        Recorded shares paid: ${escapeHtml(
+          money(s?.companyBuildingReleased)
+        )}.
+        Pool contributions are not personal rewards.
+        Payout eligibility requires separate verification.
+      </div>`
     );
-
-    if (!containers.length) return;
-
-    containers.forEach((container) => {
-      if (!cycles.length) {
-        container.innerHTML = `
-          <div style="color:rgba(244,234,211,0.72);line-height:1.6;">
-            Company-building cycles will appear here after eligible membership activity.
-          </div>
-        `;
-        return;
-      }
-
-      container.innerHTML = cycles
-        .map((cycle, index) => {
-          const cycleNumber = cycle.cycleNumber || cycle.cycle_number || index + 1;
-          const status = cycle.cycleStatus || cycle.cycle_status || "open";
-          const paidMonths = cycle.paidMonthsCount || cycle.paid_months_count || 0;
-          const requiredMonths = cycle.requiredPaidMonths || cycle.required_paid_months || 4;
-
-          return `
-            <div style="
-              padding:16px;
-              border-radius:18px;
-              background:rgba(255,255,255,0.035);
-              border:1px solid rgba(255,255,255,0.07);
-              margin-bottom:12px;
-            ">
-              <strong style="display:block;color:#f8f3e8;margin-bottom:6px;">
-                Cycle ${escapeHtml(cycleNumber)} · ${escapeHtml(titleCase(status))}
-              </strong>
-              <p style="margin:0;color:rgba(244,234,211,0.72);line-height:1.6;">
-                Paid months: ${escapeHtml(paidMonths)} / ${escapeHtml(requiredMonths)}
-                · Released: ${escapeHtml(money(cycle.companyBuildingReleased || cycle.company_building_released || 0))}
-              </p>
-            </div>
-          `;
-        })
-        .join("");
-    });
   }
 
   function applyStaticBillingText() {
-    setText("[data-static-activation-fee]", money(CONFIG.activationFee));
-    setText("[data-static-monthly-fee]", `${money(CONFIG.monthlyFee)}/month`);
-    setText("[data-static-billing-day]", `${CONFIG.billingDay}th monthly`);
-    setText("[data-static-approval-method]", "Automatic after payment");
-    setText("[data-static-payout-window]", CONFIG.payoutWindow);
-    setText("[data-static-referral-reward]", money(CONFIG.referralRewardAmount));
+    const known = state.sessionVerified;
+    const founder =
+      state.entitlements?.membershipType === "founder";
+
+    setText(
+      "[data-static-activation-fee]",
+      known
+        ? money(founder ? 0 : CONFIG.activationFee)
+        : "—"
+    );
+
+    setText(
+      "[data-static-monthly-fee]",
+      known
+        ? founder
+          ? "$0.00 — lifetime membership"
+          : "$20.00/month"
+        : "—"
+    );
+
+    setText(
+      "[data-static-billing-day]",
+      known
+        ? founder
+          ? "No monthly billing"
+          : "10th monthly"
+        : "Not verified"
+    );
+
+    setText(
+      "[data-static-approval-method]",
+      "Verified payment and membership entitlement"
+    );
+
+    setText(
+      "[data-static-payout-window]",
+      CONFIG.payoutWindow
+    );
+
+    setText(
+      "[data-static-referral-reward]",
+      "$7.00 from a qualifying paid $20 membership"
+    );
   }
 
-  function renderPayload(payload, fallback = {}) {
-    const parsed = inferRewardsPayload(payload, fallback);
+  function renderPayload(payload) {
+    const parsed = inferRewardsPayload(payload);
 
-    state.raw = parsed.raw;
-    state.member = parsed.member;
-    state.profile = parsed.profile;
-    state.rewardAccount = parsed.rewardAccount;
+    // Validate every financial amount before displaying a successful summary.
+    buildComputedSummary(
+      parsed.summary,
+      parsed.rewards || []
+    );
+
+    if (!Array.isArray(parsed.rewards)) {
+      throw new Error("Reward history could not be verified.");
+    }
+
+    parsed.rewards.forEach(normalizeReward);
+
+    state.raw = null;
+    state.rewardAccount = null;
     state.rewards = parsed.rewards;
-    state.payouts = parsed.payouts;
-    state.payments = parsed.payments;
-    state.cycles = parsed.cycles;
+
+    state.payouts = Array.isArray(parsed.payouts)
+      ? parsed.payouts
+      : [];
+
+    state.payments = Array.isArray(parsed.payments)
+      ? parsed.payments
+      : [];
+
+    state.cycles = [];
     state.notices = parsed.notices;
 
-    applyStaticBillingText();
-    applyMember(parsed.member);
     applySupport(parsed.support);
-    applySummary(parsed.summary, parsed.rewards, parsed.rewardAccount);
+    applySummary(parsed.summary, parsed.rewards);
     renderRewards(parsed.rewards);
     renderNotices(parsed.notices);
-    renderCycles(parsed.cycles);
+    renderCycles();
+    renderRecordedHistory(parsed.raw);
 
-    setHidden("[data-rewards-loading]", true);
     setHidden("[data-rewards-ready]", false);
 
-    return parsed;
+    return true;
+  }
+
+  function clearRewardAmounts(
+    message =
+      "Reward information could not be verified. Please refresh."
+  ) {
+    state.summary = null;
+    state.rewardAccount = null;
+    state.rewards = [];
+    state.payouts = [];
+    state.payments = [];
+    state.cycles = [];
+    state.raw = null;
+
+    setText(
+      [
+        "[data-total-rewards]",
+        "[data-active-rewards]",
+        "[data-pending-rewards]",
+        "[data-total-rewards-earned]",
+        "[data-total-rewards-paid]",
+        "[data-company-building-pending]",
+        "[data-company-building-released]",
+        "[data-direct-referral-earned]",
+        "[data-override-earned]",
+        "[data-current-balance]",
+        "[data-held-rewards]",
+        "[data-reserved-rewards]",
+        "[data-processing-rewards]",
+        "[data-recruitment-bonus-earned]",
+        "[data-reversed-rewards]",
+        "[data-founder-pool-awarded]",
+        "#pendingEarnings",
+        "#approvedAllowance",
+        "#availableAllowance",
+        "#loadedAllowance",
+        "#directEarnings",
+        "#teamEarnings",
+        "#lifetimeRewardsEarned",
+        "#recruitmentBonusesEarned",
+        "#reversedRewards",
+        "#founderSharesAwarded",
+        "#founderSharesPending",
+        "#founderSharesPaid",
+      ].join(", "),
+      "—"
+    );
+
+    setText(
+      "[data-rewards-status-label], #rewardStatusBadge",
+      "Unavailable"
+    );
+
+    setText("[data-total-points]", formatPoints());
+
+    setText(
+      "[data-rewards-grid], #rewards-grid, #portal-rewards-grid, #rewardsList",
+      message
+    );
+
+    setText(
+      "#recordedAwardsList, #payoutHistoryList, #membershipPaymentList",
+      message
+    );
+
+    renderCycles();
+  }
+
+  function clearFinancialDisplay(message) {
+    clearRewardAmounts(message);
+
+    state.referralSummary = null;
+    state.recruitmentBonus = null;
+
+    setHidden(
+      "[data-paid-only], [data-payment-required-only]",
+      true
+    );
+
+    setText(
+      "[data-activation-fee], [data-monthly-fee], [data-billing-day], [data-next-billing-date]",
+      "—"
+    );
+
+    setText(
+      "[data-portal-access]",
+      "Verification required"
+    );
+
+    setText(
+      "[data-approved-referrals], [data-pending-referrals], #directReferralCount, #teamReferralCount, #pendingReferralCount",
+      "—"
+    );
+
+    setText(
+      "#recruitmentBonusProgress",
+      "Recruitment bonus qualification is awaiting verification. Signup counts alone do not confirm a bonus."
+    );
+
+    setText(
+      "#activityList",
+      "Referral information is unavailable."
+    );
+
+    setText(
+      "#currentCardBalance, #cardAvailableBalance, #lifetimeLoaded, #lifetimeSpent",
+      "—"
+    );
+
+    setText(
+      "#cardDetailStatus, #memberCardStatus, #cardStatusText",
+      "Unavailable"
+    );
+
+    setText("#cardLastFour, #cardType", "—");
+  }
+
+  async function loadReferralSummary() {
+    const data = verifyOwner(
+      requireResult(
+        await fetchJson("/api/portal/referrals")
+      )
+    );
+
+    const summary = data.summary;
+
+    if (
+      !isObject(summary) ||
+      summary.ledgerSource !== "clr"
+    ) {
+      throw new Error(
+        "Referral information could not be verified."
+      );
+    }
+
+    const count = (key) =>
+      Number.isSafeInteger(summary[key]) &&
+      summary[key] >= 0
+        ? summary[key]
+        : null;
+
+    state.referralSummary = {
+      directReferrals: count("directReferrals"),
+      teamReferrals: count("teamReferrals"),
+      approvedReferrals: count("approvedReferrals"),
+      pendingReferrals: count("pendingReferrals"),
+    };
+
+    setText(
+      "[data-approved-referrals]",
+      formatNumber(
+        state.referralSummary.approvedReferrals
+      )
+    );
+
+    setText(
+      "[data-pending-referrals], #pendingReferralCount",
+      formatNumber(
+        state.referralSummary.pendingReferrals
+      )
+    );
+
+    setText(
+      "#directReferralCount",
+      formatNumber(
+        state.referralSummary.directReferrals
+      )
+    );
+
+    setText(
+      "#teamReferralCount",
+      formatNumber(
+        state.referralSummary.teamReferrals
+      )
+    );
+
+    const bonus = data.recruitmentBonus;
+
+    if (
+      bonus &&
+      (
+        !bonus.memberId ||
+        bonus.memberId === state.member.id
+      )
+    ) {
+      const qualified = bonus.qualifyingPersonalRecruits;
+
+      const verified =
+        bonus.qualificationPolicyReady === true &&
+        Number.isSafeInteger(qualified) &&
+        qualified >= 0;
+
+      state.recruitmentBonus = {
+        qualificationPolicyReady: verified,
+        qualifyingPersonalRecruits:
+          verified ? qualified : null,
+      };
+
+      if (verified) {
+        setText(
+          "#recruitmentBonusProgress",
+          `${qualified} qualifying personal recruits recorded. Next $100 milestone: ${(Math.floor(qualified / 10) + 1) * 10}. Only recorded bonus awards appear as earnings.`
+        );
+      }
+    }
+
+    if (Array.isArray(data.referrals)) {
+      setHtml(
+        "#activityList",
+        data.referrals.length
+          ? data.referrals
+              .slice(0, 12)
+              .map(
+                (row) => `
+                  <article class="activity-card">
+                    <h3 class="activity-title">
+                      ${escapeHtml(
+                        row.name ||
+                        row.fullName ||
+                        "Member"
+                      )}
+                    </h3>
+                    <p class="activity-description">
+                      ${escapeHtml(
+                        titleCase(
+                          row.relationship ||
+                          row.level ||
+                          "Referral"
+                        )
+                      )}
+                      ·
+                      ${escapeHtml(
+                        titleCase(
+                          row.status ||
+                          "Registered"
+                        )
+                      )}
+                    </p>
+                    <span class="pill">
+                      Reward not itemized
+                    </span>
+                  </article>
+                `
+              )
+              .join("")
+          : '<div class="empty-box">No referrals recorded yet.</div>'
+      );
+    }
+  }
+
+  async function loadCardInformation() {
+    const data = requireResult(
+      await fetchJson("/api/cards/member-card")
+    );
+
+    if (
+      !state.sessionVerified ||
+      data.member?.id !== state.member?.id
+    ) {
+      throw new Error("Card identity could not be verified.");
+    }
+
+    const card = data.card || data.memberCard || {};
+    const balance = data.balance || {};
+
+    const live =
+      balance.live === true &&
+      ["lithic_card", "lithic_account"].includes(
+        balance.source
+      ) &&
+      balance.currency === "USD";
+
+    const amount = live
+      ? recordedAmount(balance.available)
+      : null;
+
+    setText(
+      "#currentCardBalance, #cardAvailableBalance",
+      money(amount)
+    );
+
+    const status = normalizeText(
+      card.cardStatus ||
+      card.card_status ||
+      card.status,
+      "Not confirmed"
+    );
+
+    setText(
+      "#cardDetailStatus, #memberCardStatus, #cardStatusText",
+      titleCase(status)
+    );
+
+    const lastFour = normalizeText(
+      card.lastFour || card.last_four
+    );
+
+    setText(
+      "#cardLastFour",
+      /^\d{4}$/.test(lastFour)
+        ? `•••• ${lastFour}`
+        : "—"
+    );
+
+    setText(
+      "#cardType",
+      titleCase(
+        card.cardType ||
+        card.card_type ||
+        card.type ||
+        "Virtual"
+      )
+    );
+
+    // No independently verified settlement history is returned for these totals.
+    setText("#lifetimeLoaded, #lifetimeSpent", "—");
+  }
+
+  function renderRecordedHistory(data) {
+    verifyOwner(data, true);
+
+    const groups = [
+      [
+        "#recordedAwardsList",
+        data.transactions || data.rewards,
+        "awards",
+      ],
+      [
+        "#payoutHistoryList",
+        data.payouts,
+        "payouts",
+      ],
+      [
+        "#membershipPaymentList",
+        data.membershipPayments,
+        "payments",
+      ],
+    ];
+
+    for (const [selector, rows, kind] of groups) {
+      if (!Array.isArray(rows)) {
+        setText(
+          selector,
+          "History could not be verified. Please refresh."
+        );
+        continue;
+      }
+
+      try {
+        const entries = rows.slice(0, 12).map((row) => {
+          const invalidSource =
+            kind === "payouts"
+              ? row.ledgerSource != null &&
+                row.ledgerSource !== "clr"
+              : row.ledgerSource !== "clr";
+
+          if (
+            invalidSource ||
+            (
+              row.memberId &&
+              row.memberId !== state.member.id
+            ) ||
+            (
+              row.currencyCode &&
+              row.currencyCode !== "USD"
+            )
+          ) {
+            throw new Error("Unverified history");
+          }
+
+          const amount = recordedAmount(
+            kind === "payments"
+              ? row.amountCharged
+              : row.amount
+          );
+
+          const status =
+            kind === "awards"
+              ? row.awardStatus
+              : kind === "payouts"
+                ? row.payoutStatus
+                : row.paymentStatus;
+
+          if (
+            kind === "awards" &&
+            !awardStatuses.has(status)
+          ) {
+            throw new Error("Unverified award");
+          }
+
+          const title =
+            kind === "awards"
+              ? row.title || row.transactionType
+              : kind === "payouts"
+                ? row.payoutType
+                : row.paymentKind;
+
+          // A processing payout's paidAt alias does not prove settlement.
+          const date =
+            kind === "payouts" && status !== "paid"
+              ? row.createdAt
+              : row.postedAt ||
+                row.paidAt ||
+                row.createdAt;
+
+          const refund =
+            kind === "payments" &&
+            row.refundedAmount != null
+              ? recordedAmount(row.refundedAmount)
+              : 0;
+
+          return `
+            <article class="activity-card">
+              <div class="activity-top">
+                <div>
+                  <h3 class="activity-title">
+                    ${escapeHtml(
+                      titleCase(title || kind)
+                    )}
+                  </h3>
+                  <p class="activity-description">
+                    Recorded: ${escapeHtml(formatDate(date))}
+                  </p>
+                </div>
+                <span class="pill">
+                  ${escapeHtml(money(amount))}
+                </span>
+              </div>
+              <div class="activity-meta">
+                <span class="pill">
+                  ${escapeHtml(
+                    titleCase(status || "Status unavailable")
+                  )}
+                </span>
+                ${
+                  refund > 0
+                    ? `<span class="pill">Refund recorded: ${escapeHtml(money(refund))}</span>`
+                    : ""
+                }
+              </div>
+            </article>
+          `;
+        });
+
+        setHtml(
+          selector,
+          entries.join("") ||
+          `<div class="empty-box">No recorded ${kind} yet.</div>`
+        );
+      } catch {
+        setText(
+          selector,
+          "History could not be verified. Please refresh."
+        );
+      }
+    }
   }
 
   async function loadSessionFirst() {
-    const result = await fetchJson(CONFIG.meEndpoint, {
-      method: "GET",
-    });
+    const result = await fetchJson(CONFIG.meEndpoint);
 
     if (result.response.status === 401) {
       redirectToLogin();
       return null;
     }
 
-    if (!result.response.ok) {
-      throw new Error(result.message || "Unable to verify your session.");
+    const data = requireResult(result);
+    const member =
+      data.member || data.profile || data.user;
+
+    if (!member?.id) {
+      throw new Error(
+        "Membership identity could not be verified."
+      );
     }
 
-    if (result.data.authenticated !== true) {
-      redirectToLogin();
-      return null;
-    }
+    const e = readEntitlements(data);
 
     if (
-      !isObject(result.data.member) &&
-      !isObject(result.data.profile) &&
-      !isObject(result.data.user)
+      data.authenticated !== true &&
+      data.requiresPayment !== true &&
+      data.requires_payment !== true &&
+      e.membershipType !== "founder"
     ) {
-      throw new Error("Your session is active, but your member details were not returned.");
+      throw new Error(
+        "Your session could not be verified."
+      );
     }
 
-    return renderPayload({
-      success: true,
-      data: {
-        member: result.data.member || result.data.profile || result.data.user || {},
-        profile: result.data.profile || null,
-        support: result.data.support || null,
-        summary: {
-          totalRewards: 0,
-          activeRewards: 0,
-          pendingRewards: 0,
-          accessLevel:
-            result.data.member?.accessLevel ||
-            result.data.member?.tier ||
-            "member",
-          statusLabel:
-            result.data.member?.memberStatus ||
-            result.data.member?.status ||
-            "Payment Pending",
-        },
-        rewards: [],
-        notices: defaultNotices(result.data.member || result.data.profile || {}),
-      },
-    });
+    state.entitlements = e;
+    state.sessionVerified = true;
+    state.authReady = true;
+    state.member = { id: member.id };
+
+    applyMember(member);
+    applySupport(data.support);
+    applyStaticBillingText();
+    renderNotices(defaultNotices(state.member));
+
+    return data;
   }
 
-  async function loadRewardsEnhancement(fallbackPayload) {
-    try {
-      const result = await fetchJson(CONFIG.rewardsEndpoint, {
-        method: "GET",
-      });
+  async function loadRewardsEnhancement() {
+    const data = verifyOwner(
+      requireResult(
+        await fetchJson(CONFIG.rewardsEndpoint)
+      ),
+      true
+    );
 
-      if (result.response.status === 401) {
-        redirectToLogin();
-        return null;
-      }
+    verifiedPayloads.add(data);
 
-      if (result.response.status === 403) {
-        redirectToUnauthorized();
-        return null;
-      }
-
-      if (!result.response.ok) {
-        return fallbackPayload || null;
-      }
-
-      return renderPayload(result.payload, fallbackPayload || {});
-    } catch (error) {
-      console.warn("Rewards enhancement skipped:", error);
-      return fallbackPayload || null;
-    }
+    return renderPayload(data);
   }
 
   async function loadRewards() {
-    if (state.isLoading) return false;
+    if (loadingPromise) return loadingPromise;
 
-    state.isLoading = true;
+    loadingPromise = (async () => {
+      state.isLoading = true;
+      state.sessionVerified = false;
+      state.entitlements = null;
 
-    const pageStatus = getStatusNode();
-    clearStatus(pageStatus);
-    setHidden("[data-rewards-loading]", false);
-
-    try {
-      const sessionPayload = await loadSessionFirst();
-
-      if (!sessionPayload) return false;
-
-      await loadRewardsEnhancement(sessionPayload);
-
-      const paid = isPaidActive(state.member || {});
-      const bad = isBadStatus(state.member || {});
-
-      if (paid) {
-        setStatus(pageStatus, "success", "Your rewards dashboard is active.");
-      } else if (bad) {
-        setStatus(pageStatus, "error", "Your membership status needs attention before rewards can be fully unlocked.");
-      } else {
-        setStatus(pageStatus, "warning", "Complete membership payment to unlock full reward access.");
-      }
-
-      return true;
-    } catch (error) {
-      renderRewards([]);
-      setStatus(
-        pageStatus,
-        "error",
-        error?.message || "We could not load your rewards right now."
+      clearFinancialDisplay(
+        "Checking verified reward records…"
       );
 
-      return false;
+      applyStaticBillingText();
+      setHidden("#founderRewardsPanel", true);
+      setHidden("[data-rewards-loading]", false);
+
+      setStatus(
+        getStatusNode(),
+        "info",
+        "Verifying your membership and rewards…"
+      );
+
+      try {
+        const session = await loadSessionFirst();
+
+        if (!session) return false;
+
+        if (!isPaidActive(state.member)) {
+          setStatus(
+            getStatusNode(),
+            "warning",
+            state.entitlements.membershipType === "founder"
+              ? "Your founder membership needs review. Regular enrollment and monthly charges do not apply."
+              : "Your membership needs review. Your referral team remains saved."
+          );
+
+          return false;
+        }
+
+        const results = await Promise.allSettled([
+          loadRewardsEnhancement(),
+          loadReferralSummary(),
+          loadCardInformation(),
+        ]);
+
+        const partial = results.some(
+          (result) => result.status === "rejected"
+        );
+
+        if (results[0].status === "rejected") {
+          clearRewardAmounts();
+        }
+
+        setStatus(
+          getStatusNode(),
+          partial ? "warning" : "success",
+          partial
+            ? "Some information could not be verified. Unavailable amounts are shown as —. Your saved records have not been changed."
+            : "Verified rewards loaded. Card balances and payout eligibility are checked separately."
+        );
+
+        return !partial;
+      } catch (error) {
+        state.sessionVerified = false;
+        state.entitlements = null;
+
+        clearFinancialDisplay();
+        applyStaticBillingText();
+
+        setText(
+          "#membershipPlanDetails",
+          "Membership information could not be verified. Please refresh or contact support."
+        );
+
+        setStatus(
+          getStatusNode(),
+          "error",
+          "Membership or reward verification is temporarily unavailable. Please refresh."
+        );
+
+        return false;
+      } finally {
+        state.isLoading = false;
+        setHidden("[data-rewards-loading]", true);
+      }
+    })();
+
+    try {
+      return await loadingPromise;
     } finally {
-      state.isLoading = false;
-      setHidden("[data-rewards-loading]", true);
+      loadingPromise = null;
     }
   }
 
   async function openBillingPortal() {
-    const pageStatus = getStatusNode();
-
-    try {
-      setStatus(pageStatus, "info", "Opening secure billing portal...");
-
-      const result = await fetchJson(CONFIG.billingPortalEndpoint, {
-        method: "POST",
-        body: JSON.stringify({
-          return_url: window.location.href,
-        }),
-      });
-
-      if (result.response.status === 401) {
-        redirectToLogin();
-        return;
-      }
-
-      const url =
-        normalizeText(result.data?.url) ||
-        normalizeText(result.data?.billing_portal_url) ||
-        normalizeText(result.data?.billingPortalUrl) ||
-        normalizeText(result.data?.redirectTo) ||
-        normalizeText(result.payload?.url);
-
-      if (!url) {
-        window.location.href = "/portal/billing.html";
-        return;
-      }
-
-      window.location.href = url;
-    } catch (error) {
-      console.warn("[portal-rewards] billing portal unavailable:", error);
-      window.location.href = "/portal/billing.html";
-    }
+    // File 36 verifies the current membership before any billing action.
+    window.location.href = "/portal/billing.html";
   }
 
   function bindBillingButtons() {
@@ -1531,152 +2410,198 @@
         "[data-billing-portal], [data-open-billing], #billingPortalButton, #manageBillingButton"
       )
       .forEach((button) => {
-        if (button.dataset.rewardsBillingBound === "true") return;
+        if (
+          button.dataset.rewardsBillingBound === "true"
+        ) {
+          return;
+        }
 
         button.dataset.rewardsBillingBound = "true";
 
-        button.addEventListener("click", async (event) => {
-          event.preventDefault();
-          await openBillingPortal();
-        });
+        button.addEventListener(
+          "click",
+          async (event) => {
+            event.preventDefault();
+            await openBillingPortal();
+          }
+        );
       });
   }
 
   function bindLogoutButtons() {
-    if (window.CardLeoAuthGuard?.bindLogoutButtons) {
-      window.CardLeoAuthGuard.bindLogoutButtons(CONFIG.authGuardOptions);
-      return;
-    }
-
-    document.querySelectorAll("[data-logout], [data-member-logout], #logoutButton").forEach((button) => {
-      if (button.dataset.rewardsLogoutBound === "true") return;
-
-      button.dataset.rewardsLogoutBound = "true";
-
-      button.addEventListener("click", async (event) => {
-        event.preventDefault();
-
-        try {
-          await fetch(CONFIG.logoutEndpoint, {
-            method: "POST",
-            credentials: "include",
-            headers: {
-              Accept: "application/json",
-            },
-          });
-        } catch {
-          // Still redirect.
+    document
+      .querySelectorAll(
+        "[data-logout], [data-member-logout], #logoutButton, [data-mobile-logout]"
+      )
+      .forEach((button) => {
+        if (
+          button.dataset.rewardsLogoutBound === "true"
+        ) {
+          return;
         }
 
-        window.location.href = CONFIG.loginPage;
+        button.dataset.rewardsLogoutBound = "true";
+
+        button.addEventListener(
+          "click",
+          async (event) => {
+            event.preventDefault();
+
+            if (button.disabled) return;
+
+            button.disabled = true;
+
+            try {
+              requireResult(
+                await fetchJson(
+                  CONFIG.logoutEndpoint,
+                  { method: "POST" }
+                )
+              );
+
+              state.sessionVerified = false;
+              clearFinancialDisplay("Signed out.");
+              window.location.href = CONFIG.loginPage;
+            } catch {
+              setStatus(
+                getStatusNode(),
+                "error",
+                "Sign out could not be confirmed. Please try again."
+              );
+            } finally {
+              button.disabled = false;
+            }
+          }
+        );
       });
-    });
   }
 
   function bindRefreshButtons() {
-    document.addEventListener("click", async (event) => {
-      const trigger = event.target.closest("[data-rewards-refresh]");
-      if (!trigger) return;
+    if (refreshBound) return;
 
-      event.preventDefault();
+    refreshBound = true;
 
-      const originalText = "value" in trigger ? trigger.value : trigger.textContent;
+    document.addEventListener(
+      "click",
+      async (event) => {
+        const trigger = event.target?.closest?.(
+          "[data-rewards-refresh], #refreshRewardsButton"
+        );
 
-      try {
-        if ("disabled" in trigger) trigger.disabled = true;
+        if (!trigger) return;
 
-        if ("value" in trigger) {
-          trigger.value = "Refreshing...";
-        } else {
-          trigger.textContent = "Refreshing...";
-        }
+        event.preventDefault();
 
-        await loadRewards();
-      } finally {
-        if ("disabled" in trigger) trigger.disabled = false;
+        const originalText =
+          "value" in trigger
+            ? trigger.value
+            : trigger.textContent;
 
-        if ("value" in trigger) {
-          trigger.value = originalText;
-        } else {
-          trigger.textContent = originalText;
+        try {
+          if ("disabled" in trigger) {
+            trigger.disabled = true;
+          }
+
+          if ("value" in trigger) {
+            trigger.value = "Refreshing...";
+          } else {
+            trigger.textContent = "Refreshing...";
+          }
+
+          await loadRewards();
+        } finally {
+          if ("disabled" in trigger) {
+            trigger.disabled = false;
+          }
+
+          if ("value" in trigger) {
+            trigger.value = originalText;
+          } else {
+            trigger.textContent = originalText;
+          }
         }
       }
-    });
+    );
   }
 
   async function init() {
-    const pageStatus = getStatusNode();
+    if (initialized) return loadingPromise;
 
-    try {
-      applyStaticBillingText();
-      bindLogoutButtons();
-      bindRefreshButtons();
-      bindBillingButtons();
+    initialized = true;
 
-      if (window.CardLeoAuthGuard?.init) {
-        await window.CardLeoAuthGuard.init(CONFIG.authGuardOptions);
-      }
+    bindLogoutButtons();
+    bindRefreshButtons();
+    bindBillingButtons();
 
-      await loadRewards();
-    } catch (error) {
-      setStatus(
-        pageStatus,
-        "error",
-        error?.message || "We could not load your rewards page."
-      );
-    }
+    return loadRewards();
   }
 
-  window.addEventListener("cardleo:auth-ready", (event) => {
-    const detail = event?.detail || {};
-
-    if (detail.member && !state.authReady) {
-      state.authReady = true;
-
-      renderPayload({
-        success: true,
-        data: {
-          member: detail.member,
-          profile: detail.profile || null,
-          support: detail.support || null,
-          rewards: [],
-          summary: {
-            totalRewards: 0,
-            activeRewards: 0,
-            pendingRewards: 0,
-            accessLevel: detail.member.accessLevel || detail.member.tier || "member",
-            statusLabel: detail.member.status || "Payment Pending",
-          },
-          notices: defaultNotices(detail.member),
-        },
-      });
+  // Events are refresh hints, never authentication or balance evidence.
+  window.addEventListener(
+    "cardleo:auth-ready",
+    () => {
+      if (!state.isLoading) void loadRewards();
     }
-  });
+  );
 
-  window.addEventListener("cardleo:auth-failed", () => {
-    redirectToLogin();
-  });
+  window.addEventListener(
+    "cardleo:auth-failed",
+    () => {
+      if (!state.isLoading) void loadRewards();
+    }
+  );
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  window.addEventListener(
+    "pageshow",
+    (event) => {
+      if (event.persisted) void loadRewards();
+    }
+  );
 
-  window.CardLeoPortalRewards = {
+  window.CardLeoPortalRewards = Object.freeze({
+    version: "38",
+    mode: "external",
+
     init,
     reload: loadRewards,
+
+    // Unverified caller-supplied records cannot become the displayed ledger.
     render: renderPayload,
+
     openBillingPortal,
-    getState: function () {
-      return { ...state };
+
+    getState() {
+      return JSON.parse(
+        JSON.stringify({
+          member: state.member,
+          entitlements: state.entitlements,
+          summary: state.summary,
+          referralSummary: state.referralSummary,
+          recruitmentBonus: state.recruitmentBonus,
+
+          rewards: state.rewards.map((row) => ({
+            id: row.id,
+            title: row.title,
+            awardStatus: row.awardStatus,
+            amount: row.amount,
+            ledgerSource: row.ledgerSource,
+          })),
+
+          isLoading: state.isLoading,
+          authReady: state.authReady,
+          sessionVerified: state.sessionVerified,
+        })
+      );
     },
-    helpers: {
+
+    helpers: Object.freeze({
       isPaidActive,
       isPendingPayment,
       isBadStatus,
       getStatusLabel,
       money,
-    },
-  };
+    }),
+  });
+
+  void init();
 })();

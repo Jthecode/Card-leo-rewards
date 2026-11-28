@@ -1,871 +1,1442 @@
-// assets/js/admin-members.js
+/**
+ * File 56 — assets/js/admin-members.js
+ *
+ * Card Leo Rewards — verified, read-only administrator member directory.
+ *
+ * Requires:
+ * - File 49: /api/admin/members
+ * - File 53: admin/members.html
+ *
+ * File 53 already contains its controller inline.
+ * This file stays passive while that controller owns the page.
+ * Replacing this JavaScript file does not require changing File 53.
+ *
+ * To select this external controller instead:
+ *
+ * 1. Remove File 53's complete inline member-controller script block.
+ * 2. Keep data-admin-members-version="53" on the body.
+ * 3. Change data-admin-members-controller="inline" to "external".
+ * 4. Add:
+ *    <script src="/assets/js/admin-members.js" defer></script>
+ *
+ * Keep all File 53 element IDs.
+ * Remove any older member auth guard from the administrator page.
+ *
+ * Uses the administrator bearer token.
+ * Server authorization remains authoritative.
+ *
+ * No manual paid flag, suspension, money transfer, or deletion occurs here.
+ * Global summaries come from the API.
+ * The table and CSV contain one server page.
+ */
 
-(() => {
-  const API = {
-    me: "/api/auth/me",
-    members: "/api/admin/members",
-    updateMember: "/api/admin/members/update",
-    logout: "/api/auth/logout",
-  };
+(function bootAdminMembers() {
+  "use strict";
 
-  const CONFIG = {
-    activationFee: 25,
-    monthlyFee: 20,
-    billingDay: 10,
-    referralRewardAmount: 7,
-    payoutWindow: "1st–3rd monthly",
-  };
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      bootAdminMembers,
+      { once: true }
+    );
 
-  const els = {
-    statusBanner: document.getElementById("statusBanner"),
-    logoutButton: document.getElementById("logoutButton"),
-
-    refreshButton: document.getElementById("refreshButton"),
-    exportButton: document.getElementById("exportButton"),
-    applyFiltersButton: document.getElementById("applyFiltersButton"),
-
-    searchInput: document.getElementById("searchInput"),
-    statusFilter: document.getElementById("statusFilter"),
-    tierFilter: document.getElementById("tierFilter"),
-
-    membersStatusBadge: document.getElementById("membersStatusBadge"),
-
-    totalMembers: document.getElementById("totalMembers"),
-    paidMembers: document.getElementById("paidMembers"),
-    pendingMembers: document.getElementById("pendingMembers"),
-    deniedMembers: document.getElementById("deniedMembers"),
-
-    membersTableBody: document.getElementById("membersTableBody"),
-
-    cardSubtitle: document.getElementById("cardSubtitle"),
-    cardStatus: document.getElementById("cardStatus"),
-  };
-
-  let members = [];
-  let admin = null;
-
-  function money(value) {
-    const number = Number(value || 0);
-
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(Number.isFinite(number) ? number : 0);
+    return;
   }
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
+  if (window.CardLeoAdminMembers) {
+    return;
   }
 
-  function normalizeText(value, fallback = "") {
-    const text = String(value ?? "").trim();
-    return text || fallback;
+  /*
+   * File 53 owns its inline controller unless explicitly switched.
+   *
+   * Do not set CardLeoAdminMembers while passive.
+   * File 53 needs that global boot guard for its inline controller.
+   */
+  if (
+    document.body?.dataset.adminMembersVersion !== "53" ||
+    document.body.dataset.adminMembersController !== "external"
+  ) {
+    return;
   }
 
-  function titleCase(value) {
-    return String(value || "")
+  const $ = id => document.getElementById(id);
+
+  const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const STATES = [
+    "AL", "AK", "AZ", "AR", "CA",
+    "CO", "CT", "DE", "FL", "GA",
+    "HI", "ID", "IL", "IN", "IA",
+    "KS", "KY", "LA", "ME", "MD",
+    "MA", "MI", "MN", "MS", "MO",
+    "MT", "NE", "NV", "NH", "NJ",
+    "NM", "NY", "NC", "ND", "OH",
+    "OK", "OR", "PA", "RI", "SC",
+    "SD", "TN", "TX", "UT", "VT",
+    "VA", "WA", "WV", "WI", "WY"
+  ];
+
+  const KEYS = [
+    "cardleo_admin_access_token",
+    "cardleo_admin_refresh_token",
+    "cardleo_admin_expires_at",
+    "cardleo_admin_profile"
+  ];
+
+  const ids = [
+    "statusBanner",
+    "refreshButton",
+    "exportButton",
+    "logoutButton",
+    "searchInput",
+    "statusFilter",
+    "paymentFilter",
+    "accessFilter",
+    "membershipTypeFilter",
+    "stateFilter",
+    "sortFilter",
+    "limitFilter",
+    "clearFiltersButton",
+    "membersBadge",
+    "membersTableBody",
+    "totalMembers",
+    "activePaidMembers",
+    "pendingMembers",
+    "accessReadyMembers",
+    "cardMembers",
+    "suspendedMembers",
+    "activeFounders",
+    "previewSubtitle",
+    "previewStatus",
+    "memberModal",
+    "memberModalTitle",
+    "memberModalSubtitle",
+    "memberDetails",
+    "closeModalButton",
+    "modalMarkPaidButton",
+    "modalSuspendButton",
+    "modalCloseButton",
+    "previousPage",
+    "nextPage",
+    "pageLabel"
+  ];
+
+  const el = Object.fromEntries(
+    ids.map(id => [id, $(id)])
+  );
+
+  if (Object.values(el).some(value => !value)) {
+    return;
+  }
+
+  let busy = false;
+  let signingOut = false;
+  let request = 0;
+  let controller = null;
+  let debounce = null;
+  let page = 1;
+  let data = null;
+  let loadedToken = null;
+  let returnFocus = null;
+
+  const text = value =>
+    typeof value === "string" ? value : "";
+
+  const label = value =>
+    text(value)
       .replace(/[_-]+/g, " ")
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-      .join(" ");
-  }
+      .replace(/\b\w/g, character => character.toUpperCase());
 
-  function isObject(value) {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-  }
+  const count = value =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat("en-US").format(value);
 
-  function unwrap(payload) {
-    if (!isObject(payload)) return {};
-    return isObject(payload.data) ? payload.data : payload;
-  }
+  const money = value =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: "USD"
+        }).format(value / 100);
 
-  function redirectToLogin() {
-    window.location.href =
-      "/login.html?next=" +
-      encodeURIComponent(window.location.pathname + window.location.search);
-  }
+  const date = value =>
+    value && Number.isFinite(Date.parse(value))
+      ? new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          dateStyle: "medium",
+          timeStyle: "short"
+        }).format(new Date(value)) + " ET"
+      : "Not verified";
 
-  async function fetchJson(url, options = {}) {
-    const response = await fetch(url, {
-      method: options.method || "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
+  const integer = value =>
+    value === null ||
+    (
+      typeof value === "number" &&
+      Number.isSafeInteger(value) &&
+      value >= 0
+    );
 
-    const payload = await response.json().catch(() => ({}));
+  const node = (tag, value, className) => {
+    const element = document.createElement(tag);
 
-    if (response.status === 401) {
-      redirectToLogin();
-      return null;
+    if (value != null) {
+      element.textContent = String(value);
     }
 
-    if (response.status === 403) {
-      window.location.href = "/unauthorized.html";
-      return null;
+    if (className) {
+      element.className = className;
     }
 
-    if (!response.ok || payload?.success === false || payload?.ok === false) {
-      const error = new Error(
-        payload?.message || payload?.error || "Request failed."
-      );
+    return element;
+  };
 
-      error.status = response.status;
-      error.payload = payload;
-      throw error;
+  function token() {
+    for (const name of ["sessionStorage", "localStorage"]) {
+      try {
+        const value = window[name].getItem(KEYS[0]);
+
+        if (
+          typeof value === "string" &&
+          value.trim() &&
+          value.length <= 10000
+        ) {
+          return value.trim();
+        }
+      } catch {}
     }
 
-    return unwrap(payload);
+    return "";
   }
 
-  function showBanner(message, type = "") {
-    if (!els.statusBanner) return;
+  function banner(message, type = "") {
+    el.statusBanner.textContent = message;
 
-    if (!message) {
-      els.statusBanner.className = "status-banner";
-      els.statusBanner.textContent = "";
-      return;
+    el.statusBanner.className =
+      "banner" +
+      (message ? " show" : "") +
+      (type ? ` ${type}` : "");
+  }
+
+  function login(message) {
+    banner(message, "error");
+
+    const link = node("a", " Open admin sign-in");
+    link.href = "/admin/index.html";
+
+    el.statusBanner.append(link);
+  }
+
+  function controls() {
+    el.refreshButton.disabled = busy || signingOut;
+
+    el.exportButton.disabled =
+      busy ||
+      !data?.members.length ||
+      signingOut;
+
+    el.logoutButton.disabled = signingOut;
+
+    el.previousPage.disabled =
+      busy ||
+      !data ||
+      !data.pagination.hasPreviousPage;
+
+    el.nextPage.disabled =
+      busy ||
+      !data ||
+      !data.pagination.hasNextPage;
+
+    el.modalMarkPaidButton.disabled = true;
+    el.modalSuspendButton.disabled = true;
+
+    el.membersTableBody.setAttribute(
+      "aria-busy",
+      String(busy)
+    );
+  }
+
+  function empty(message) {
+    const row = node("tr");
+    const cell = node("td");
+
+    cell.colSpan = 11;
+    cell.append(node("div", message, "empty"));
+    row.append(cell);
+
+    el.membersTableBody.replaceChildren(row);
+  }
+
+  function closeModal() {
+    el.memberModal.classList.remove("open");
+    el.memberModal.setAttribute("aria-hidden", "true");
+    el.memberDetails.replaceChildren();
+
+    if (returnFocus?.isConnected) {
+      returnFocus.focus();
     }
 
-    els.statusBanner.textContent = message;
-    els.statusBanner.className = `status-banner show ${type}`.trim();
+    returnFocus = null;
   }
 
-  function setLoading(button, loading, loadingText) {
-    if (!button) return;
+  function clear() {
+    data = null;
+    loadedToken = null;
 
-    if (!button.dataset.originalText) {
-      button.dataset.originalText = button.textContent;
+    closeModal();
+
+    for (const id of [
+      "totalMembers",
+      "activePaidMembers",
+      "pendingMembers",
+      "accessReadyMembers",
+      "cardMembers",
+      "suspendedMembers",
+      "activeFounders"
+    ]) {
+      el[id].textContent = "—";
     }
 
-    button.disabled = loading;
-    button.textContent = loading ? loadingText : button.dataset.originalText;
+    empty("No verified member records loaded.");
+
+    el.membersBadge.textContent = "Not verified";
+    el.membersBadge.className = "status-pill loading";
+
+    el.previewSubtitle.textContent =
+      "Administrator access and current member records must be verified.";
+
+    el.previewStatus.textContent = "Not verified";
+    el.pageLabel.textContent = "No page loaded.";
   }
 
-  function setStaticText() {
-    document.querySelectorAll("[data-static-activation-fee]").forEach((node) => {
-      node.textContent = money(CONFIG.activationFee);
-    });
-
-    document.querySelectorAll("[data-static-monthly-fee]").forEach((node) => {
-      node.textContent = `${money(CONFIG.monthlyFee)}/month`;
-    });
-
-    document.querySelectorAll("[data-static-billing-day]").forEach((node) => {
-      node.textContent = `${CONFIG.billingDay}th monthly`;
-    });
-
-    document.querySelectorAll("[data-static-payout-window]").forEach((node) => {
-      node.textContent = CONFIG.payoutWindow;
-    });
-
-    document.querySelectorAll("[data-static-referral-reward]").forEach((node) => {
-      node.textContent = money(CONFIG.referralRewardAmount);
-    });
-  }
-
-  function getFullName(member, index = 0) {
-    const full =
-      normalizeText(member.fullName) ||
-      normalizeText(member.full_name) ||
-      normalizeText(member.name);
-
-    if (full) return full;
-
-    const first = normalizeText(member.firstName || member.first_name);
-    const last = normalizeText(member.lastName || member.last_name);
-
-    return [first, last].filter(Boolean).join(" ") || `Member #${index + 1}`;
-  }
-
-  function getMemberStatus(member) {
-    return normalizeText(
-      member.membership_status ||
-        member.membershipStatus ||
-        member.memberStatus ||
-        member.member_status ||
-        member.status ||
-        "payment_pending"
-    ).toLowerCase();
-  }
-
-  function getPaymentStatus(member) {
-    return normalizeText(
-      member.payment_status ||
-        member.paymentStatus ||
-        "payment_pending"
-    ).toLowerCase();
-  }
-
-  function getApprovalStatus(member) {
-    return normalizeText(
-      member.approval_status ||
-        member.approvalStatus ||
-        ""
-    ).toLowerCase();
-  }
-
-  function getTier(member) {
-    return normalizeText(
-      member.tier_name ||
-        member.tierName ||
-        member.membership_tier ||
-        member.membershipTier ||
-        member.tier ||
-        member.accessLevel ||
-        member.access_level ||
-        "VIP Member"
-    );
-  }
-
-  function isPaidMember(member) {
-    const status = getMemberStatus(member);
-    const payment = getPaymentStatus(member);
-    const approval = getApprovalStatus(member);
-
-    return (
-      ["active", "approved", "auto_approved", "paid"].includes(status) ||
-      ["paid", "active", "current", "succeeded"].includes(payment) ||
-      ["approved", "auto_approved", "paid"].includes(approval)
-    );
-  }
-
-  function isPendingMember(member) {
-    const status = getMemberStatus(member);
-    const payment = getPaymentStatus(member);
-    const approval = getApprovalStatus(member);
-
-    return (
-      ["pending", "payment_pending", "pending_payment", "unpaid", "checkout_created"].includes(status) ||
-      ["pending", "payment_pending", "pending_payment", "unpaid", "checkout_created"].includes(payment) ||
-      ["pending", "payment_pending", "pending_payment"].includes(approval)
-    );
-  }
-
-  function isDeniedMember(member) {
-    const status = getMemberStatus(member);
-    const payment = getPaymentStatus(member);
-    const approval = getApprovalStatus(member);
-
-    return (
-      ["denied", "declined", "cancelled", "canceled", "failed", "suspended", "past_due"].includes(status) ||
-      ["denied", "declined", "cancelled", "canceled", "failed", "past_due"].includes(payment) ||
-      ["denied", "declined", "cancelled", "canceled", "failed"].includes(approval)
-    );
-  }
-
-  function normalizeMember(row, index) {
-    const approvedReferrals = Number(
-      row.approvedReferrals ||
-        row.approved_referrals ||
-        row.approved ||
-        row.approved_count ||
-        0
-    );
-
-    const totalReferrals = Number(
-      row.totalReferrals ||
-        row.total_referrals ||
-        row.referrals ||
-        approvedReferrals ||
-        0
-    );
-
-    const earned = Number(
-      row.earned ||
-        row.totalEarned ||
-        row.total_earned ||
-        row.earned_amount ||
-        approvedReferrals * CONFIG.referralRewardAmount ||
-        0
-    );
-
+  function filters() {
     return {
-      id:
-        normalizeText(row.id) ||
-        normalizeText(row.signup_id) ||
-        normalizeText(row.member_id) ||
-        `member-${index + 1}`,
-
-      name: getFullName(row, index),
-
-      email:
-        normalizeText(row.email) ||
-        normalizeText(row.member_email) ||
-        "No email",
-
-      phone:
-        normalizeText(row.phone) ||
-        normalizeText(row.phone_number) ||
-        "—",
-
-      city: normalizeText(row.city),
-      state: normalizeText(row.state),
-
-      status: getMemberStatus(row),
-      payment: getPaymentStatus(row),
-      approval: getApprovalStatus(row) || (isPaidMember(row) ? "auto_approved" : "payment_pending"),
-
-      tier: getTier(row),
-
-      referralName:
-        normalizeText(row.referralName) ||
-        normalizeText(row.referral_name) ||
-        normalizeText(row.sponsor) ||
-        "—",
-
-      referralCode:
-        normalizeText(row.referralCode) ||
-        normalizeText(row.referral_code) ||
-        normalizeText(row.code) ||
-        "",
-
-      approvedReferrals,
-      totalReferrals,
-      earned,
-
-      activationPaid:
-        row.activationPaid === true ||
-        row.activation_paid === true ||
-        row.activation_payment_status === "paid" ||
-        row.activation_payment_status === "succeeded" ||
-        isPaidMember(row),
-
-      monthlyPaid:
-        row.monthlyPaid === true ||
-        row.monthly_paid === true ||
-        row.monthly_payment_status === "paid" ||
-        row.monthly_payment_status === "current" ||
-        row.monthly_payment_status === "succeeded" ||
-        isPaidMember(row),
-
-      stripeCustomerId:
-        normalizeText(row.stripeCustomerId) ||
-        normalizeText(row.stripe_customer_id) ||
-        "",
-
-      stripeSubscriptionId:
-        normalizeText(row.stripeSubscriptionId) ||
-        normalizeText(row.stripe_subscription_id) ||
-        "",
-
-      joinedAt:
-        row.joinedAt ||
-        row.joined_at ||
-        row.createdAt ||
-        row.created_at ||
-        "",
-
-      updatedAt:
-        row.updatedAt ||
-        row.updated_at ||
-        "",
-
-      raw: row,
+      search: el.searchInput.value.trim().toLowerCase(),
+      status: el.statusFilter.value || "all",
+      payment: el.paymentFilter.value || "all",
+      access: el.accessFilter.value || "all",
+      membershipType: el.membershipTypeFilter.value || "all",
+      state: el.stateFilter.value || "ALL",
+      sort: el.sortFilter.value || "newest",
+      limit: Number(el.limitFilter.value),
+      page
     };
   }
 
-  function normalizePayload(payload = {}) {
-    const root = unwrap(payload);
+  function validate(payload, expected) {
+    const result = payload?.data;
 
-    admin = root.admin || root.user || admin;
-
-    const rows = Array.isArray(root.members)
-      ? root.members
-      : Array.isArray(root.signups)
-        ? root.signups
-        : Array.isArray(root.rows)
-          ? root.rows
-          : Array.isArray(root.items)
-            ? root.items
-            : [];
-
-    return rows.map(normalizeMember);
-  }
-
-  function renderStats() {
-    const total = members.length;
-    const paid = members.filter(isPaidMember).length;
-    const pending = members.filter(isPendingMember).length;
-    const denied = members.filter(isDeniedMember).length;
-
-    if (els.totalMembers) els.totalMembers.textContent = String(total);
-    if (els.paidMembers) els.paidMembers.textContent = String(paid);
-    if (els.pendingMembers) els.pendingMembers.textContent = String(pending);
-    if (els.deniedMembers) els.deniedMembers.textContent = String(denied);
-
-    if (els.cardSubtitle) {
-      els.cardSubtitle.textContent = `${total} member records`;
+    if (
+      payload?.ok !== true ||
+      payload.success !== true ||
+      !result ||
+      result.authenticated !== true ||
+      result.readOnly !== true ||
+      result.ledgerSource !== "clr" ||
+      !UUID.test(result.admin?.id || "") ||
+      typeof result.partial !== "boolean" ||
+      ![
+        "canManageMembers",
+        "canManageRewards",
+        "canViewAuditLogs"
+      ].every(
+        key => result.admin.permissions?.[key] === true
+      )
+    ) {
+      throw new Error(
+        "The member response could not be verified."
+      );
     }
 
-    if (els.cardStatus) {
-      els.cardStatus.textContent = `${paid} Paid`;
+    if (
+      !result.filters ||
+      Object.entries(expected).some(
+        ([key, value]) => result.filters[key] !== value
+      )
+    ) {
+      throw new Error(
+        "The response does not match the requested filters."
+      );
     }
 
-    document.querySelectorAll("[data-total-members]").forEach((node) => {
-      node.textContent = String(total);
-    });
+    const pagination = result.pagination;
 
-    document.querySelectorAll("[data-paid-members]").forEach((node) => {
-      node.textContent = String(paid);
-    });
+    if (
+      !pagination ||
+      ![
+        pagination.page,
+        pagination.limit,
+        pagination.total,
+        pagination.totalPages,
+        pagination.from,
+        pagination.to
+      ].every(
+        value =>
+          typeof value === "number" &&
+          Number.isSafeInteger(value) &&
+          value >= 0
+      ) ||
+      pagination.page !== expected.page ||
+      pagination.limit !== expected.limit ||
+      pagination.limit < 1 ||
+      pagination.limit > 250 ||
+      pagination.totalPages !==
+        Math.max(
+          1,
+          Math.ceil(pagination.total / pagination.limit)
+        ) ||
+      pagination.hasNextPage !==
+        (pagination.page < pagination.totalPages) ||
+      pagination.hasPreviousPage !==
+        (pagination.page > 1) ||
+      !Array.isArray(result.members) ||
+      result.members.length > expected.limit ||
+      result.count !== result.members.length ||
+      result.total !== pagination.total
+    ) {
+      throw new Error(
+        "Member pagination could not be verified."
+      );
+    }
 
-    document.querySelectorAll("[data-pending-members]").forEach((node) => {
-      node.textContent = String(pending);
-    });
+    const start =
+      (pagination.page - 1) * pagination.limit;
 
-    document.querySelectorAll("[data-denied-members]").forEach((node) => {
-      node.textContent = String(denied);
-    });
+    if (
+      pagination.from !==
+        (result.members.length ? start + 1 : 0) ||
+      pagination.to !==
+        (
+          result.members.length
+            ? start + result.members.length
+            : 0
+        ) ||
+      start + result.members.length >
+        Math.max(start, pagination.total)
+    ) {
+      throw new Error(
+        "The member page range could not be verified."
+      );
+    }
+
+    if (
+      !result.summary ||
+      ![
+        "totalMembers",
+        "activePaidMembers",
+        "pendingPayments",
+        "accessPerksReady",
+        "cardsIssued",
+        "suspended",
+        "activeLifetimeFounders"
+      ].every(key => integer(result.summary[key])) ||
+      result.summary.totalMembers === null ||
+      result.summary.totalMembers < pagination.total
+    ) {
+      throw new Error(
+        "Global member counts could not be verified."
+      );
+    }
+
+    const seen = new Set();
+
+    for (const member of result.members) {
+      if (
+        !UUID.test(member.id || "") ||
+        seen.has(member.id) ||
+        ![
+          "regular",
+          "founder",
+          "unknown"
+        ].includes(member.membershipType) ||
+        typeof member.membershipVerified !== "boolean" ||
+        ![true, false, null].includes(member.active) ||
+        ![true, false, null].includes(
+          member.isLifetimeFounder
+        ) ||
+        !member.access ||
+        !member.card ||
+        !member.growthPool ||
+        !member.referrals ||
+        !member.rewards ||
+        !member.allowance ||
+        typeof member.requiresReview !== "boolean"
+      ) {
+        throw new Error(
+          "A member record could not be verified."
+        );
+      }
+
+      seen.add(member.id);
+
+      if (
+        ![
+          member.monthlyFeeAmount,
+          member.activationFeeAmount
+        ].every(
+          value =>
+            value === null ||
+            (
+              typeof value === "number" &&
+              Number.isFinite(value) &&
+              value >= 0
+            )
+        ) ||
+        ![
+          member.rewards.totalEarnedCents,
+          member.allowance.availableCents,
+          member.allowance.pendingCents,
+          member.growthPool.contributionCents,
+          member.directReferrals,
+          member.teamReferrals,
+          member.totalReferrals
+        ].every(integer)
+      ) {
+        throw new Error(
+          "A member amount or count could not be verified."
+        );
+      }
+
+      if (
+        member.isLifetimeFounder === true &&
+        (
+          member.membershipType !== "founder" ||
+          !STATES.includes(member.founderState) ||
+          !Number.isInteger(member.founderSeatNumber) ||
+          member.founderSeatNumber < 1 ||
+          member.founderSeatNumber > 100 ||
+          member.monthlyFeeAmount !== 0 ||
+          member.activationFeeAmount !== 0 ||
+          member.billingDay !== null ||
+          member.paymentRequired !== false
+        )
+      ) {
+        throw new Error(
+          "Founder membership terms could not be verified."
+        );
+      }
+
+      if (
+        expected.membershipType !== "all" &&
+        member.membershipType !== expected.membershipType
+      ) {
+        throw new Error(
+          "The membership filter could not be verified."
+        );
+      }
+
+      if (
+        expected.state !== "ALL" &&
+        member.state !== expected.state
+      ) {
+        throw new Error(
+          "The state filter could not be verified."
+        );
+      }
+    }
+
+    return result;
   }
 
-  function getFilteredMembers() {
-    const search = normalizeText(els.searchInput?.value).toLowerCase();
-    const status = normalizeText(els.statusFilter?.value).toLowerCase();
-    const tier = normalizeText(els.tierFilter?.value).toLowerCase();
-
-    return members.filter((member) => {
-      const matchesSearch =
-        !search ||
-        member.name.toLowerCase().includes(search) ||
-        member.email.toLowerCase().includes(search) ||
-        member.phone.toLowerCase().includes(search) ||
-        member.referralName.toLowerCase().includes(search) ||
-        member.referralCode.toLowerCase().includes(search);
-
-      const matchesStatus =
-        !status ||
-        member.status === status ||
-        member.payment === status ||
-        member.approval === status ||
-        (status === "paid" && isPaidMember(member)) ||
-        (status === "active" && isPaidMember(member)) ||
-        (status === "payment_pending" && isPendingMember(member)) ||
-        (status === "pending" && isPendingMember(member)) ||
-        (status === "denied" && isDeniedMember(member)) ||
-        (status === "cancelled" && isDeniedMember(member));
-
-      const matchesTier =
-        !tier || member.tier.toLowerCase().includes(tier);
-
-      return matchesSearch && matchesStatus && matchesTier;
-    });
+  function tag(value, color = "gold") {
+    return node("span", value, `tag ${color}`);
   }
 
-  function renderTable() {
-    if (!els.membersTableBody) return;
-
-    const rows = getFilteredMembers();
-
-    if (!rows.length) {
-      els.membersTableBody.innerHTML = `
-        <tr>
-          <td colspan="9">
-            <div class="empty-box">No members found.</div>
-          </td>
-        </tr>
-      `;
+  function openMember(member, button) {
+    if (!data || loadedToken !== token()) {
       return;
     }
 
-    els.membersTableBody.innerHTML = rows
-      .map((member) => {
-        const paid = isPaidMember(member);
+    returnFocus = button;
 
-        return `
-          <tr>
-            <td>
-              <div class="member-cell">
-                <span class="avatar">${escapeHtml(member.name.charAt(0))}</span>
-                <span>
-                  <strong>${escapeHtml(member.name)}</strong>
-                  <div class="muted">Ref: ${escapeHtml(member.referralName)}</div>
-                </span>
-              </div>
-            </td>
+    el.memberModalTitle.textContent =
+      text(member.fullName) || "Card Leo Member";
 
-            <td class="muted">${escapeHtml(member.email)}</td>
-            <td class="muted">${escapeHtml(member.phone)}</td>
+    el.memberModalSubtitle.textContent =
+      text(member.email) || member.id;
 
-            <td>
-              <span class="status-tag ${escapeHtml(member.status)}">
-                ${escapeHtml(titleCase(member.status))}
-              </span>
-            </td>
+    const values = {
+      "Member ID": member.id,
 
-            <td>
-              <span class="status-tag ${escapeHtml(member.payment)}">
-                ${escapeHtml(titleCase(member.payment))}
-              </span>
-            </td>
+      "Membership type": label(member.membershipType),
 
-            <td>${escapeHtml(member.tier)}</td>
+      "Benefits":
+        member.active === true
+          ? "Active"
+          : member.active === false
+            ? "Inactive"
+            : "Not verified",
 
-            <td>
-              ${escapeHtml(member.approvedReferrals)} approved / ${escapeHtml(member.totalReferrals)} total
-            </td>
+      "Lifetime founder":
+        member.isLifetimeFounder === true
+          ? "Verified"
+          : member.membershipType === "founder"
+            ? "Review required"
+            : "Not a verified founder",
 
-            <td class="money">${escapeHtml(money(member.earned))}</td>
+      "Permanent founder state":
+        member.founderState ||
+        "Not applicable / not verified",
 
-            <td>
-              <div class="row-actions">
-                ${
-                  paid
-                    ? `<button class="mini-btn" type="button" disabled>Paid</button>`
-                    : `<button class="mini-btn approve" type="button" data-mark-paid="${escapeHtml(member.id)}">Mark Paid</button>`
-                }
+      "Founder seat":
+        member.founderSeatNumber ||
+        "Not applicable / not verified",
 
-                <button class="mini-btn" type="button" data-view="${escapeHtml(member.id)}">
-                  View
-                </button>
+      "Phone": member.phone || "Not provided",
 
-                <button class="mini-btn danger" type="button" data-suspend="${escapeHtml(member.id)}">
-                  Suspend
-                </button>
-              </div>
-            </td>
-          </tr>
-        `;
+      "Membership status":
+        label(member.membershipStatus),
+
+      "Payment status":
+        label(member.paymentStatus),
+
+      "Stored payment flag":
+        text(member.storedPaymentStatus) || "Not provided",
+
+      "Approval":
+        label(member.approvalStatus) || "Not recorded",
+
+      "Enrollment fee":
+        member.activationFeeAmount == null
+          ? "Not verified"
+          : money(
+              Math.round(member.activationFeeAmount * 100)
+            ),
+
+      "Monthly membership fee":
+        member.monthlyFeeAmount == null
+          ? "Not verified"
+          : money(
+              Math.round(member.monthlyFeeAmount * 100)
+            ),
+
+      "Billing day":
+        member.membershipType === "founder"
+          ? "None for founder membership"
+          : member.billingDay ?? "Not verified",
+
+      "Access sync status":
+        label(member.access.status),
+
+      "Access membership eligibility":
+        member.access.membershipEligible === true
+          ? "Eligible"
+          : member.access.membershipEligible === false
+            ? "Not eligible"
+            : "Not verified",
+
+      "Access identifier":
+        member.accessMemberIdentifier || "Not recorded",
+
+      "Access last sync":
+        date(member.accessSyncedAt),
+
+      "Card":
+        label(member.card.status),
+
+      "Card balance":
+        "Not verified by this directory",
+
+      "Personal referrals":
+        count(member.directReferrals),
+
+      "Second-level referrals":
+        count(member.teamReferrals),
+
+      "Recorded rewards including held":
+        money(member.rewards.totalEarnedCents),
+
+      "Held rewards":
+        money(member.allowance.pendingCents),
+
+      "Available ledger rewards":
+        money(member.allowance.availableCents),
+
+      "Reserved rewards":
+        money(member.allowance.reservedCents),
+
+      "Processing rewards":
+        money(member.allowance.processingCents),
+
+      "Recorded settled payouts":
+        money(member.allowance.paidCents),
+
+      "Recruitment bonuses":
+        money(member.rewards.bonusEarnedCents),
+
+      "Founder pool awards":
+        money(member.rewards.founderPoolEarnedCents),
+
+      "Paid monthly pool contributions":
+        money(member.growthPool.contributionCents),
+
+      "Pool contribution note":
+        "Company pool allocation; not a personal reward",
+
+      "Open support tickets":
+        count(member.openSupportTickets),
+
+      "Admin notes":
+        count(member.noteCount),
+
+      "Joined":
+        date(member.createdAt),
+
+      "Stripe customer record":
+        member.stripeCustomerId || "Not recorded",
+
+      "Stripe subscription record":
+        member.stripeSubscriptionId || "Not recorded",
+
+      "Review":
+        member.requiresReview
+          ? "Review required"
+          : "No additional record review flagged"
+    };
+
+    el.memberDetails.replaceChildren(
+      ...Object.entries(values).map(([name, value]) => {
+        const item = node("div", null, "detail");
+
+        item.append(
+          node("span", name, "detail-label"),
+          node("div", value, "detail-value")
+        );
+
+        return item;
       })
-      .join("");
+    );
+
+    el.modalMarkPaidButton.disabled = true;
+    el.modalSuspendButton.disabled = true;
+
+    el.memberModal.classList.add("open");
+    el.memberModal.setAttribute("aria-hidden", "false");
+
+    el.closeModalButton.focus();
   }
 
-  async function loadAdminSession() {
-    try {
-      const data = await fetchJson(API.me);
-      if (!data) return;
+  function render(result) {
+    const summary = result.summary;
 
-      admin = data.admin || data.user || data.member || null;
-    } catch (error) {
-      if (error?.status === 401) {
-        redirectToLogin();
-        return;
-      }
+    const summaryFields = {
+      totalMembers: "totalMembers",
+      activePaidMembers: "activePaidMembers",
+      pendingMembers: "pendingPayments",
+      accessReadyMembers: "accessPerksReady",
+      cardMembers: "cardsIssued",
+      suspendedMembers: "suspended",
+      activeFounders: "activeLifetimeFounders"
+    };
 
-      console.warn("[admin-members] admin session check skipped:", error);
-    }
-  }
-
-  async function loadMembers() {
-    setLoading(els.refreshButton, true, "Refreshing...");
-
-    if (els.membersStatusBadge) {
-      els.membersStatusBadge.textContent = "Loading";
-      els.membersStatusBadge.className = "status-pill pending";
+    for (const [id, key] of Object.entries(summaryFields)) {
+      el[id].textContent = count(summary[key]);
     }
 
-    try {
-      const params = new URLSearchParams();
+    el.previewSubtitle.textContent =
+      `${count(summary.totalMembers)} registered accounts · ` +
+      `${count(summary.activeLifetimeFounders)} active lifetime founders. ` +
+      "Global totals are independent of the current page.";
 
-      const status = normalizeText(els.statusFilter?.value);
-      const tier = normalizeText(els.tierFilter?.value);
-      const search = normalizeText(els.searchInput?.value);
+    el.previewStatus.textContent =
+      result.partial ? "Review required" : "Records verified";
 
-      if (status) params.set("status", status);
-      if (tier) params.set("tier", tier);
-      if (search) params.set("search", search);
+    el.membersBadge.textContent =
+      `${result.members.length} on page · ` +
+      `${count(result.total)} matching`;
 
-      const url = params.toString()
-        ? `${API.members}?${params.toString()}`
-        : API.members;
+    el.membersBadge.className =
+      "status-pill " +
+      (result.partial ? "loading" : "ready");
 
-      const data = await fetchJson(url);
-      if (!data) return;
+    const rows = result.members.map(member => {
+      const row = node("tr");
 
-      members = normalizePayload(data);
+      const identityCell = node("td");
 
-      renderStats();
-      renderTable();
+      identityCell.append(
+        node(
+          "strong",
+          text(member.fullName) || "Card Leo Member"
+        ),
+        node("div", member.id, "muted")
+      );
 
-      if (els.membersStatusBadge) {
-        els.membersStatusBadge.textContent = "Loaded";
-        els.membersStatusBadge.className = "status-pill";
-      }
+      const contactCell = node("td");
 
-      showBanner("Members loaded.", "success");
-    } catch (error) {
-      console.error("[admin-members] load error:", error);
+      contactCell.append(
+        node(
+          "div",
+          text(member.email) || "Email unavailable"
+        ),
+        node(
+          "div",
+          text(member.phone) || "Phone unavailable",
+          "muted"
+        )
+      );
 
-      members = [];
+      const membershipCell = node("td");
 
-      renderStats();
-      renderTable();
+      const membershipLabel =
+        member.membershipType === "founder"
+          ? member.isLifetimeFounder
+            ? "Lifetime founder"
+            : "Founder review"
+          : member.membershipType === "regular"
+            ? "Regular member"
+            : "Not verified";
 
-      if (els.membersStatusBadge) {
-        els.membersStatusBadge.textContent = "Error";
-        els.membersStatusBadge.className = "status-pill error";
-      }
+      const benefitsLabel =
+        member.active === true
+          ? "Benefits active"
+          : member.active === false
+            ? "Benefits inactive"
+            : "Benefits not verified";
 
-      showBanner(error?.message || "Unable to load members.", "error");
-    } finally {
-      setLoading(els.refreshButton, false, "Refresh Members");
+      membershipCell.append(
+        tag(membershipLabel),
+        node("div", benefitsLabel, "muted")
+      );
+
+      const paymentCell = node("td");
+
+      paymentCell.append(
+        tag(
+          label(member.paymentStatus),
+          member.paid === true ? "green" : "gold"
+        ),
+        node(
+          "div",
+          member.membershipType === "founder"
+            ? "No regular enrollment or monthly charges"
+            : "Stored billing status; see details",
+          "muted"
+        )
+      );
+
+      const accessCell = node("td");
+
+      accessCell.append(
+        tag(label(member.access.status)),
+        node("div", "Stored sync flags", "muted")
+      );
+
+      const cardCell = node("td");
+
+      cardCell.append(
+        node("div", label(member.card.status)),
+        node(
+          "div",
+          member.cardLastFour
+            ? `Ending ${member.cardLastFour}`
+            : "Balance not verified",
+          "muted"
+        )
+      );
+
+      const poolCell = node("td");
+
+      poolCell.append(
+        node(
+          "div",
+          money(member.growthPool.contributionCents)
+        ),
+        node(
+          "div",
+          "Recorded pool contribution",
+          "muted"
+        )
+      );
+
+      const referralCell = node("td");
+
+      referralCell.append(
+        node(
+          "div",
+          `${count(member.directReferrals)} personal`
+        ),
+        node(
+          "div",
+          `${count(member.teamReferrals)} second-level`,
+          "muted"
+        )
+      );
+
+      const rewardCell = node("td");
+
+      rewardCell.append(
+        node(
+          "strong",
+          money(member.rewards.totalEarnedCents)
+        ),
+        node(
+          "div",
+          `Available ${money(member.allowance.availableCents)} · ` +
+          `Held ${money(member.allowance.pendingCents)}`,
+          "muted"
+        )
+      );
+
+      const joinedCell = node(
+        "td",
+        date(member.createdAt)
+      );
+
+      const actionCell = node("td");
+
+      const button = node(
+        "button",
+        "View details",
+        "button button-secondary"
+      );
+
+      button.type = "button";
+
+      button.addEventListener(
+        "click",
+        () => openMember(member, button)
+      );
+
+      actionCell.append(button);
+
+      row.append(
+        identityCell,
+        contactCell,
+        membershipCell,
+        paymentCell,
+        accessCell,
+        cardCell,
+        poolCell,
+        referralCell,
+        rewardCell,
+        joinedCell,
+        actionCell
+      );
+
+      return row;
+    });
+
+    if (rows.length) {
+      el.membersTableBody.replaceChildren(...rows);
+    } else {
+      empty("No member records match these filters.");
     }
-  }
 
-  async function updateMemberStatus(memberId, payload) {
-    try {
-      await fetchJson(API.updateMember, {
-        method: "POST",
-        body: JSON.stringify({
-          id: memberId,
-          ...payload,
-        }),
-      });
+    el.pageLabel.textContent =
+      `Page ${result.pagination.page} of ` +
+      `${result.pagination.totalPages} · ` +
+      `${count(result.pagination.from)}–` +
+      `${count(result.pagination.to)} of ` +
+      `${count(result.total)} matching records`;
 
-      members = members.map((member) => {
-        if (member.id !== memberId) return member;
-
-        return {
-          ...member,
-          status: payload.membership_status || payload.status || member.status,
-          payment: payload.payment_status || member.payment,
-          approval: payload.approval_status || member.approval,
-          activationPaid: payload.payment_status === "paid" || member.activationPaid,
-          monthlyPaid: payload.payment_status === "paid" || member.monthlyPaid,
-        };
-      });
-
-      renderStats();
-      renderTable();
-
-      showBanner("Member updated.", "success");
-    } catch (error) {
-      console.error("[admin-members] update error:", error);
-
-      showBanner(error?.message || "Unable to update member.", "error");
-    }
-  }
-
-  function viewMember(memberId) {
-    const member = members.find((item) => item.id === memberId);
-
-    if (!member) {
-      showBanner("Member not found.", "error");
-      return;
-    }
-
-    window.alert(
-      [
-        `Member: ${member.name}`,
-        `Email: ${member.email}`,
-        `Phone: ${member.phone}`,
-        `Status: ${titleCase(member.status)}`,
-        `Payment: ${titleCase(member.payment)}`,
-        `Approval: ${titleCase(member.approval)}`,
-        `Tier: ${member.tier}`,
-        `Activation Fee: ${member.activationPaid ? "Paid" : "Not Paid"}`,
-        `Monthly Membership: ${member.monthlyPaid ? "Paid/Current" : "Not Paid"}`,
-        `Approved Referrals: ${member.approvedReferrals}`,
-        `Total Referrals: ${member.totalReferrals}`,
-        `Earned: ${money(member.earned)}`,
-        `Stripe Customer: ${member.stripeCustomerId || "—"}`,
-        `Stripe Subscription: ${member.stripeSubscriptionId || "—"}`,
-      ].join("\n")
+    banner(
+      result.partial
+        ? (
+            "Some records are unavailable or require review. " +
+            "Unknown amounts are shown as —. " +
+            "CSV exports contain only the currently loaded page."
+          )
+        : (
+            "Member directory loaded. Global totals cover all members; " +
+            "the table and CSV contain the selected page."
+          ),
+      result.partial ? "warning" : "success"
     );
   }
 
-  function exportCsv() {
-    const rows = getFilteredMembers();
+  async function loadMembers() {
+    if (signingOut) return;
 
-    const headers = [
-      "ID",
-      "Name",
-      "Email",
-      "Phone",
-      "Status",
-      "Payment",
-      "Approval",
-      "Tier",
-      "Referral Name",
-      "Referral Code",
-      "Approved Referrals",
-      "Total Referrals",
-      "Earned",
-      "Activation Paid",
-      "Monthly Paid",
-      "Stripe Customer",
-      "Stripe Subscription",
-    ];
+    clearTimeout(debounce);
 
-    const csvRows = [
-      headers,
-      ...rows.map((member) => [
-        member.id,
-        member.name,
-        member.email,
-        member.phone,
-        member.status,
-        member.payment,
-        member.approval,
-        member.tier,
-        member.referralName,
-        member.referralCode,
-        member.approvedReferrals,
-        member.totalReferrals,
-        member.earned,
-        member.activationPaid ? "Yes" : "No",
-        member.monthlyPaid ? "Yes" : "No",
-        member.stripeCustomerId,
-        member.stripeSubscriptionId,
-      ]),
-    ];
+    const requestNumber = ++request;
 
-    const csv = csvRows
-      .map((row) =>
-        row
-          .map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`)
-          .join(",")
-      )
-      .join("\n");
+    controller?.abort();
 
-    const blob = new Blob([csv], {
-      type: "text/csv;charset=utf-8",
-    });
+    const activeController = new AbortController();
+    controller = activeController;
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    busy = true;
 
-    link.href = url;
-    link.download = "card-leo-members.csv";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    clear();
+    controls();
 
-    showBanner("Members CSV exported.", "success");
-  }
+    banner(
+      "Verifying administrator access and loading the member directory…"
+    );
 
-  async function handleLogout() {
-    if (!els.logoutButton) return;
-
-    const originalText = els.logoutButton.textContent;
-
-    els.logoutButton.disabled = true;
-    els.logoutButton.textContent = "Logging out...";
+    let timer;
 
     try {
-      await fetch(API.logout, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          Accept: "application/json",
-        },
-      });
+      const accessToken = token();
 
-      window.location.href = "/login.html";
+      if (!accessToken) {
+        login(
+          "Sign in with your administrator account to view member records."
+        );
+
+        return;
+      }
+
+      const expected = filters();
+      const parameters = new URLSearchParams();
+
+      for (const [key, value] of Object.entries(expected)) {
+        parameters.set(key, String(value));
+      }
+
+      timer = setTimeout(
+        () => activeController.abort(),
+        30000
+      );
+
+      const response = await fetch(
+        `/api/admin/members?${parameters}`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: "application/json"
+          },
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          signal: activeController.signal
+        }
+      );
+
+      if (requestNumber !== request || signingOut) {
+        return;
+      }
+
+      if (response.status === 401) {
+        login(
+          "Your administrator session needs sign-in. " +
+          "No member records were loaded."
+        );
+
+        return;
+      }
+
+      if (response.status === 403) {
+        throw new Error(
+          "This directory requires member management, " +
+          "rewards management and audit permissions."
+        );
+      }
+
+      if (response.status === 429) {
+        throw new Error(
+          "Too many requests. Wait briefly before refreshing."
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          "Member records are unavailable. Refresh to try again."
+        );
+      }
+
+      const body = await response.json();
+
+      if (requestNumber !== request || signingOut) {
+        return;
+      }
+
+      if (token() !== accessToken) {
+        throw new Error(
+          "The administrator session changed. " +
+          "Refresh after signing in."
+        );
+      }
+
+      data = validate(body, expected);
+      loadedToken = accessToken;
+
+      render(data);
     } catch (error) {
-      console.error("[admin-members] logout error:", error);
+      if (requestNumber !== request || signingOut) {
+        return;
+      }
 
-      els.logoutButton.disabled = false;
-      els.logoutButton.textContent = originalText;
+      clear();
 
-      alert("We couldn't log you out right now. Please try again.");
+      el.membersBadge.textContent = "Unavailable";
+
+      banner(
+        error.name === "AbortError"
+          ? "The request timed out. Refresh to try again."
+          : error.message ||
+            "Member records could not be verified.",
+        "error"
+      );
+    } finally {
+      clearTimeout(timer);
+
+      if (requestNumber === request) {
+        busy = false;
+        controls();
+      }
     }
   }
 
-  function bindEvents() {
-    els.refreshButton?.addEventListener("click", loadMembers);
-    els.exportButton?.addEventListener("click", exportCsv);
+  function schedule() {
+    if (signingOut) return;
 
-    els.applyFiltersButton?.addEventListener("click", () => {
-      renderTable();
-      showBanner("Filters applied.", "success");
+    page = 1;
+    request += 1;
+
+    controller?.abort();
+    busy = false;
+
+    clear();
+    controls();
+
+    clearTimeout(debounce);
+
+    debounce = setTimeout(
+      loadMembers,
+      300
+    );
+  }
+
+  function csvCell(value) {
+    let cell =
+      value == null
+        ? "Not verified"
+        : String(value);
+
+    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(cell)) {
+      cell = "'" + cell;
+    }
+
+    return '"' + cell.replaceAll('"', '""') + '"';
+  }
+
+  function exportCsv() {
+    if (
+      busy ||
+      !data?.members.length ||
+      loadedToken !== token()
+    ) {
+      return;
+    }
+
+    const headers = [
+      "Member ID",
+      "Name",
+      "Email",
+      "Phone",
+      "Membership type",
+      "Membership status",
+      "Benefits active",
+      "Payment status",
+      "Stored payment flag",
+      "Lifetime founder verified",
+      "Founder state",
+      "Founder seat",
+      "Access sync status",
+      "Access identifier",
+      "Card status",
+      "Personal referrals",
+      "Second-level referrals",
+      "Recorded earned USD including held",
+      "Held USD",
+      "Available ledger USD",
+      "Founder pool contribution USD",
+      "Enrollment fee USD",
+      "Monthly fee USD",
+      "Billing day",
+      "Joined"
+    ];
+
+    const rows = data.members.map(member => [
+      member.id,
+      member.fullName,
+      member.email,
+      member.phone,
+      member.membershipType,
+      member.membershipStatus,
+      member.active,
+      member.paymentStatus,
+      member.storedPaymentStatus,
+      member.isLifetimeFounder,
+      member.founderState,
+      member.founderSeatNumber,
+      member.access.status,
+      member.accessMemberIdentifier,
+      member.card.status,
+      member.directReferrals,
+      member.teamReferrals,
+
+      member.rewards.totalEarnedCents == null
+        ? null
+        : member.rewards.totalEarnedCents / 100,
+
+      member.allowance.pendingCents == null
+        ? null
+        : member.allowance.pendingCents / 100,
+
+      member.allowance.availableCents == null
+        ? null
+        : member.allowance.availableCents / 100,
+
+      member.growthPool.contributionCents == null
+        ? null
+        : member.growthPool.contributionCents / 100,
+
+      member.activationFeeAmount,
+      member.monthlyFeeAmount,
+      member.billingDay,
+      member.createdAt
+    ]);
+
+    const blob = new Blob(
+      [
+        [headers, ...rows]
+          .map(row => row.map(csvCell).join(","))
+          .join("\r\n")
+      ],
+      {
+        type: "text/csv;charset=utf-8"
+      }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = node("a");
+
+    link.href = url;
+
+    link.download =
+      `cardleo-members-page-${data.pagination.page}.csv`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(
+      () => URL.revokeObjectURL(url),
+      1000
+    );
+
+    banner(
+      `${data.members.length} records from the current page exported. ` +
+      "This is not an export of every member.",
+      "success"
+    );
+  }
+
+  function logout() {
+    if (signingOut) return;
+
+    signingOut = true;
+    request += 1;
+
+    controller?.abort();
+    clearTimeout(debounce);
+
+    busy = false;
+
+    clear();
+    controls();
+
+    let failed = false;
+
+    for (const name of ["sessionStorage", "localStorage"]) {
+      try {
+        for (const key of KEYS) {
+          window[name].removeItem(key);
+        }
+
+        if (
+          KEYS.some(
+            key => window[name].getItem(key) !== null
+          )
+        ) {
+          failed = true;
+        }
+      } catch {
+        failed = true;
+      }
+    }
+
+    if (failed) {
+      signingOut = false;
+      controls();
+
+      banner(
+        "The browser could not clear all saved admin-session values. " +
+        "Clear this site's storage before leaving a shared device.",
+        "error"
+      );
+
+      return;
+    }
+
+    window.location.assign("/admin/index.html");
+  }
+
+  for (const state of STATES) {
+    el.stateFilter.add(
+      new Option(state, state)
+    );
+  }
+
+  el.searchInput.addEventListener(
+    "input",
+    schedule
+  );
+
+  for (const id of [
+    "statusFilter",
+    "paymentFilter",
+    "accessFilter",
+    "membershipTypeFilter",
+    "stateFilter",
+    "sortFilter",
+    "limitFilter"
+  ]) {
+    el[id].addEventListener("change", () => {
+      page = 1;
+      loadMembers();
     });
+  }
 
-    els.searchInput?.addEventListener("input", renderTable);
-    els.statusFilter?.addEventListener("change", renderTable);
-    els.tierFilter?.addEventListener("change", renderTable);
+  el.clearFiltersButton.addEventListener("click", () => {
+    el.searchInput.value = "";
 
-    els.logoutButton?.addEventListener("click", handleLogout);
+    for (const id of [
+      "statusFilter",
+      "paymentFilter",
+      "accessFilter",
+      "membershipTypeFilter",
+      "stateFilter"
+    ]) {
+      el[id].value = "";
+    }
 
-    els.membersTableBody?.addEventListener("click", (event) => {
-      const markPaidButton = event.target.closest("[data-mark-paid]");
-      const viewButton = event.target.closest("[data-view]");
-      const suspendButton = event.target.closest("[data-suspend]");
+    el.sortFilter.value = "newest";
+    el.limitFilter.value = "50";
 
-      if (markPaidButton) {
-        updateMemberStatus(markPaidButton.getAttribute("data-mark-paid"), {
-          membership_status: "active",
-          payment_status: "paid",
-          approval_status: "auto_approved",
-          activation_fee_amount: CONFIG.activationFee,
-          monthly_fee_amount: CONFIG.monthlyFee,
-          billing_day: CONFIG.billingDay,
-        });
-        return;
-      }
+    page = 1;
 
-      if (viewButton) {
-        viewMember(viewButton.getAttribute("data-view"));
-        return;
-      }
+    loadMembers();
+  });
 
-      if (suspendButton) {
-        const confirmed = window.confirm("Suspend this member?");
-        if (!confirmed) return;
+  el.previousPage.addEventListener("click", () => {
+    if (
+      busy ||
+      !data?.pagination.hasPreviousPage
+    ) {
+      return;
+    }
 
-        updateMemberStatus(suspendButton.getAttribute("data-suspend"), {
-          membership_status: "suspended",
-          payment_status: "suspended",
-          approval_status: "suspended",
-        });
-      }
-    });
+    page = data.pagination.page - 1;
 
-    document.querySelectorAll("[data-export-members]").forEach((button) => {
-      if (button.dataset.exportMembersBound === "true") return;
+    loadMembers();
+  });
 
-      button.dataset.exportMembersBound = "true";
+  el.nextPage.addEventListener("click", () => {
+    if (
+      busy ||
+      !data?.pagination.hasNextPage
+    ) {
+      return;
+    }
 
-      button.addEventListener("click", (event) => {
+    page = data.pagination.page + 1;
+
+    loadMembers();
+  });
+
+  el.refreshButton.addEventListener(
+    "click",
+    loadMembers
+  );
+
+  el.exportButton.addEventListener(
+    "click",
+    exportCsv
+  );
+
+  el.logoutButton.addEventListener(
+    "click",
+    logout
+  );
+
+  el.closeModalButton.addEventListener(
+    "click",
+    closeModal
+  );
+
+  el.modalCloseButton.addEventListener(
+    "click",
+    closeModal
+  );
+
+  el.memberModal.addEventListener("click", event => {
+    if (event.target === el.memberModal) {
+      closeModal();
+    }
+  });
+
+  document.addEventListener("keydown", event => {
+    if (!el.memberModal.classList.contains("open")) {
+      return;
+    }
+
+    if (event.key === "Escape") {
+      closeModal();
+      return;
+    }
+
+    if (event.key === "Tab") {
+      const buttons = [
+        el.closeModalButton,
+        el.modalCloseButton
+      ];
+
+      if (
+        event.shiftKey &&
+        document.activeElement === buttons[0]
+      ) {
         event.preventDefault();
-        exportCsv();
-      });
-    });
-  }
+        buttons[1].focus();
+      } else if (
+        !event.shiftKey &&
+        document.activeElement === buttons[1]
+      ) {
+        event.preventDefault();
+        buttons[0].focus();
+      }
+    }
+  });
 
-  async function init() {
-    setStaticText();
-    bindEvents();
-    await loadAdminSession();
-    await loadMembers();
-  }
+  window.addEventListener("pagehide", () => {
+    request += 1;
+    controller?.abort();
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init, {
-      once: true,
-    });
-  } else {
-    init();
-  }
+    clearTimeout(debounce);
+    clear();
+  });
 
-  window.CardLeoAdminMembers = {
-    init,
-    reload: loadMembers,
-    updateMemberStatus,
-    exportCsv,
-    getState() {
-      return {
-        admin,
-        members: [...members],
-      };
-    },
-    helpers: {
-      money,
-      titleCase,
-      isPaidMember,
-      isPendingMember,
-      isDeniedMember,
-    },
-  };
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      busy = false;
+      signingOut = false;
+
+      loadMembers();
+    }
+  });
+
+  window.CardLeoAdminMembers = Object.freeze({
+    version: 56,
+    mode: "external-56",
+    reload: loadMembers
+  });
+
+  loadMembers();
 })();

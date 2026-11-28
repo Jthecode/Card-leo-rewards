@@ -1,1563 +1,2838 @@
-<!-- admin/reports.html -->
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
-
-    <title>Admin Reports | Card Leo Rewards</title>
-
-    <meta
-      name="description"
-      content="Card Leo Rewards admin reports dashboard for daily signups, paid members, denied members, referral rewards, payouts, billing, and monthly reporting."
-    />
-    <meta
-      name="keywords"
-      content="Card Leo Rewards admin reports, daily reports, monthly reports, signups, paid members, denied members, referral rewards, payouts"
-    />
-    <meta name="theme-color" content="#030303" />
-    <meta name="robots" content="noindex, nofollow" />
-
-    <link
-      rel="canonical"
-      href="https://www.cardleorewards.com/admin/reports.html"
-    />
-    <link rel="stylesheet" href="/style.css" />
-    <link rel="stylesheet" href="/assets/css/admin.css" />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
-      rel="stylesheet"
-    />
-
-    <style>
-      :root {
-        --leo-black: #030303;
-        --leo-panel: rgba(9, 9, 9, 0.92);
-        --leo-gold: #e7b64f;
-        --leo-gold-2: #f7d98b;
-        --leo-white: #f8f3e7;
-        --leo-muted: rgba(248, 243, 231, 0.68);
-        --leo-muted-2: rgba(248, 243, 231, 0.5);
-        --leo-green: #48f06b;
-        --leo-red: #ff7676;
-        --leo-yellow: #ffd166;
-        --leo-line: rgba(231, 182, 79, 0.22);
-        --leo-shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
-        --sidebar-width: 290px;
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        margin: 0;
-        min-height: 100vh;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system,
-          BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: var(--leo-white);
-        background:
-          radial-gradient(circle at 84% 9%, rgba(231, 182, 79, 0.13), transparent 26%),
-          radial-gradient(circle at 55% 100%, rgba(231, 182, 79, 0.08), transparent 28%),
-          linear-gradient(180deg, #030303 0%, #080808 46%, #010101 100%);
-      }
-
-      a {
-        color: inherit;
-        text-decoration: none;
-      }
-
-      button,
-      input,
-      select {
-        font: inherit;
-      }
-
-      .admin-shell {
-        min-height: 100vh;
-        display: grid;
-        grid-template-columns: var(--sidebar-width) 1fr;
-        background:
-          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-          radial-gradient(circle at 72% 24%, rgba(231, 182, 79, 0.07), transparent 28%);
-        background-size: 96px 96px, auto;
-      }
-
-      .sidebar {
-        position: sticky;
-        top: 0;
-        height: 100vh;
-        overflow: auto;
-        padding: 30px 22px;
-        border-right: 1px solid rgba(231, 182, 79, 0.18);
-        background:
-          radial-gradient(circle at top, rgba(231, 182, 79, 0.12), transparent 30%),
-          rgba(0, 0, 0, 0.72);
-        backdrop-filter: blur(20px);
-      }
-
-      .brand-lockup {
-        text-align: center;
-        margin-bottom: 30px;
-      }
-
-      .lion-logo {
-        width: 128px;
-        height: 78px;
-        margin: 0 auto 8px;
-        display: grid;
-        place-items: center;
-        color: var(--leo-gold-2);
-        font-size: 2.8rem;
-        filter: drop-shadow(0 0 20px rgba(231, 182, 79, 0.3));
-      }
-
-      .brand-lockup h1 {
-        margin: 0;
-        font-family: "Playfair Display", serif;
-        font-size: 1.82rem;
-        line-height: 0.95;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-
-      .brand-lockup span {
-        display: block;
-        margin-top: 0.28rem;
-        color: var(--leo-gold);
-        font-size: 0.78rem;
-        font-weight: 800;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-      }
-
-      .side-nav {
-        display: grid;
-        gap: 8px;
-      }
-
-      .side-link,
-      .logout-btn {
-        display: flex;
-        align-items: center;
-        gap: 13px;
-        min-height: 52px;
-        width: 100%;
-        padding: 0 16px;
-        border-radius: 12px;
-        border: 1px solid transparent;
-        background: transparent;
-        color: rgba(248, 243, 231, 0.82);
-        font-size: 0.98rem;
-        font-weight: 700;
-        cursor: pointer;
-        transition: 0.22s ease;
-      }
-
-      .side-link:hover,
-      .logout-btn:hover,
-      .side-link.is-active {
-        color: #070707;
-        background: linear-gradient(135deg, #f7d98b, #b87912);
-        box-shadow: 0 16px 42px rgba(184, 121, 18, 0.24);
-      }
-
-      .side-icon {
-        width: 24px;
-        text-align: center;
-        font-size: 1.08rem;
-      }
-
-      .admin-card {
-        margin-top: 30px;
-        padding: 20px;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.24);
-        background:
-          radial-gradient(circle at top right, rgba(231, 182, 79, 0.16), transparent 36%),
-          rgba(255, 255, 255, 0.035);
-      }
-
-      .admin-card h2 {
-        margin: 0 0 10px;
-        color: var(--leo-gold-2);
-        font-size: 1.35rem;
-        line-height: 1.05;
-        text-transform: uppercase;
-      }
-
-      .admin-card p {
-        margin: 0;
-        color: var(--leo-muted);
-        line-height: 1.55;
-      }
-
-      .mobile-topbar {
-        display: none;
-      }
-
-      .main {
-        min-width: 0;
-        padding: 28px;
-      }
-
-      .panel {
-        position: relative;
-        overflow: hidden;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.24);
-        background:
-          radial-gradient(circle at 90% 10%, rgba(231, 182, 79, 0.14), transparent 34%),
-          linear-gradient(180deg, rgba(19, 19, 19, 0.92), rgba(4, 4, 4, 0.94));
-        box-shadow: var(--leo-shadow);
-      }
-
-      .panel-inner {
-        position: relative;
-        z-index: 1;
-        padding: 24px;
-      }
-
-      .top-grid {
-        display: grid;
-        grid-template-columns: 1fr minmax(280px, 420px);
-        gap: 20px;
-        margin-bottom: 20px;
-      }
-
-      .eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 16px;
-        color: var(--leo-gold);
-        text-transform: uppercase;
-        letter-spacing: 0.16em;
-        font-size: 0.72rem;
-        font-weight: 900;
-      }
-
-      .eyebrow::before {
-        content: "";
-        width: 30px;
-        height: 1px;
-        background: linear-gradient(90deg, var(--leo-gold), transparent);
-      }
-
-      .hero-title {
-        margin: 0;
-        font-size: clamp(2rem, 4vw, 3.2rem);
-        line-height: 1;
-        letter-spacing: -0.05em;
-      }
-
-      .hero-title span {
-        color: var(--leo-gold);
-      }
-
-      .hero-text {
-        max-width: 760px;
-        margin: 14px 0 0;
-        color: var(--leo-muted);
-        line-height: 1.75;
-      }
-
-      .hero-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-top: 26px;
-      }
-
-      .btn,
-      .status-pill,
-      .admin-badge {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        border-radius: 999px;
-        border: 1px solid transparent;
-        transition: 0.25s ease;
-        white-space: nowrap;
-      }
-
-      .btn {
-        min-height: 48px;
-        padding: 0 18px;
-        font-weight: 800;
-        cursor: pointer;
-      }
-
-      .btn-primary {
-        background: linear-gradient(135deg, #f7d98b 0%, #d89a22 52%, #8b5b0b 100%);
-        color: #080808;
-        box-shadow:
-          0 18px 42px rgba(216, 154, 34, 0.28),
-          inset 0 1px 0 rgba(255, 255, 255, 0.45);
-      }
-
-      .btn-secondary {
-        background: rgba(255, 255, 255, 0.045);
-        border-color: rgba(231, 182, 79, 0.22);
-        color: var(--leo-white);
-      }
-
-      .btn:disabled {
-        opacity: 0.7;
-        cursor: not-allowed;
-      }
-
-      .admin-badge,
-      .status-pill {
-        min-height: 34px;
-        padding: 0 12px;
-        font-size: 0.82rem;
-        font-weight: 800;
-      }
-
-      .admin-badge {
-        border-color: rgba(231, 182, 79, 0.36);
-        background: rgba(231, 182, 79, 0.12);
-        color: var(--leo-gold-2);
-      }
-
-      .status-pill {
-        background: rgba(72, 240, 107, 0.12);
-        border-color: rgba(72, 240, 107, 0.22);
-        color: #bfffe5;
-      }
-
-      .status-pill.pending {
-        background: rgba(255, 209, 102, 0.12);
-        border-color: rgba(255, 209, 102, 0.24);
-        color: #ffeaa6;
-      }
-
-      .status-pill.error {
-        background: rgba(255, 118, 118, 0.12);
-        border-color: rgba(255, 118, 118, 0.24);
-        color: #ffd2d8;
-      }
-
-      .black-card-preview {
-        min-height: 255px;
-        border-radius: 24px;
-        overflow: hidden;
-        padding: 22px;
-        background:
-          radial-gradient(circle at 82% 14%, rgba(247, 217, 139, 0.24), transparent 32%),
-          linear-gradient(145deg, #050505, #101010 46%, #000);
-        border: 1px solid rgba(231, 182, 79, 0.28);
-        box-shadow:
-          0 28px 70px rgba(0, 0, 0, 0.5),
-          inset 0 0 0 1px rgba(255, 255, 255, 0.045);
-      }
-
-      .black-card-top,
-      .black-card-bottom {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 1rem;
-      }
-
-      .black-card-logo {
-        display: grid;
-        place-items: center;
-        width: 64px;
-        height: 64px;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.35);
-        background: rgba(255, 255, 255, 0.05);
-        color: var(--leo-gold-2);
-        font-weight: 900;
-        letter-spacing: 0.08em;
-      }
-
-      .black-card-chip {
-        width: 54px;
-        height: 38px;
-        border-radius: 12px;
-        background:
-          linear-gradient(135deg, #f7d98b, #a66f10),
-          #d89a22;
-        box-shadow: 0 12px 28px rgba(216, 154, 34, 0.28);
-      }
-
-      .black-card-middle {
-        margin-top: 2.4rem;
-      }
-
-      .black-card-middle h2 {
-        margin: 0;
-        color: var(--leo-white);
-        font-size: clamp(1.5rem, 3vw, 2.1rem);
-        letter-spacing: -0.04em;
-      }
-
-      .black-card-middle p {
-        margin: 0.4rem 0 0;
-        color: var(--leo-muted);
-      }
-
-      .black-card-bottom {
-        margin-top: 2rem;
-        color: var(--leo-gold);
-        font-size: 0.78rem;
-        font-weight: 900;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-      }
-
-      .stat-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 16px;
-      }
-
-      .stat-card .panel-inner {
-        display: grid;
-        gap: 8px;
-        text-align: center;
-        min-height: 150px;
-        place-items: center;
-      }
-
-      .stat-label {
-        color: var(--leo-muted-2);
-        font-size: 0.78rem;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        font-weight: 900;
-      }
-
-      .stat-number {
-        color: var(--leo-gold);
-        font-size: clamp(1.6rem, 4vw, 2.35rem);
-        line-height: 1;
-        font-weight: 900;
-      }
-
-      .stat-note {
-        color: var(--leo-muted);
-        font-size: 0.9rem;
-        line-height: 1.45;
-      }
-
-      .content-grid {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 20px;
-        margin-top: 20px;
-      }
-
-      .section-title-row {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 18px;
-      }
-
-      .section-title-row h2,
-      .section-title-row h3 {
-        margin: 0;
-        color: var(--leo-white);
-        font-size: 1.45rem;
-        letter-spacing: -0.03em;
-      }
-
-      .section-title-row p {
-        margin: 8px 0 0;
-        color: var(--leo-muted);
-        line-height: 1.65;
-      }
-
-      .filters {
-        display: grid;
-        grid-template-columns: 1fr 180px 180px auto;
-        gap: 12px;
-        margin-bottom: 18px;
-      }
-
-      .filters input,
-      .filters select {
-        width: 100%;
-        min-height: 48px;
-        border-radius: 14px;
-        border: 1px solid rgba(231, 182, 79, 0.16);
-        background: rgba(255, 255, 255, 0.04);
-        color: var(--leo-white);
-        padding: 0 14px;
-        outline: none;
-      }
-
-      .filters input::placeholder {
-        color: rgba(248, 243, 231, 0.45);
-      }
-
-      .report-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 20px;
-      }
-
-      .summary-grid {
-        display: grid;
-        gap: 12px;
-      }
-
-      .summary-row {
-        display: flex;
-        justify-content: space-between;
-        gap: 1rem;
-        padding: 14px;
-        border-radius: 16px;
-        background: rgba(255, 255, 255, 0.035);
-        border: 1px solid rgba(231, 182, 79, 0.14);
-      }
-
-      .summary-row span {
-        color: var(--leo-muted);
-      }
-
-      .summary-row strong {
-        color: var(--leo-gold-2);
-        text-align: right;
-      }
-
-      .table-wrap {
-        overflow: auto;
-        border-radius: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-      }
-
-      table {
-        width: 100%;
-        min-width: 980px;
-        border-collapse: collapse;
-      }
-
-      th,
-      td {
-        padding: 14px 16px;
-        text-align: left;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        vertical-align: middle;
-      }
-
-      th {
-        color: rgba(248, 243, 231, 0.6);
-        font-size: 0.76rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        background: rgba(255, 255, 255, 0.04);
-      }
-
-      td {
-        color: var(--leo-white);
-        font-size: 0.92rem;
-      }
-
-      tr:last-child td {
-        border-bottom: 0;
-      }
-
-      .muted {
-        color: var(--leo-muted);
-      }
-
-      .money {
-        color: var(--leo-green);
-        font-weight: 900;
-      }
-
-      .status-tag {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 28px;
-        padding: 0 12px;
-        border-radius: 999px;
-        font-size: 0.8rem;
-        font-weight: 800;
-      }
-
-      .status-tag.paid,
-      .status-tag.active,
-      .status-tag.approved {
-        color: #d9ffe2;
-        background: rgba(72, 240, 107, 0.14);
-        border: 1px solid rgba(72, 240, 107, 0.25);
-      }
-
-      .status-tag.pending {
-        color: #ffeaa6;
-        background: rgba(255, 209, 102, 0.12);
-        border: 1px solid rgba(255, 209, 102, 0.24);
-      }
-
-      .status-tag.cancelled,
-      .status-tag.denied,
-      .status-tag.failed {
-        color: #ffd2d8;
-        background: rgba(255, 118, 118, 0.12);
-        border: 1px solid rgba(255, 118, 118, 0.24);
-      }
-
-      .status-banner {
-        display: none;
-        margin-bottom: 18px;
-        padding: 14px 16px;
-        border-radius: 16px;
-        border: 1px solid rgba(231, 182, 79, 0.18);
-        background: rgba(255, 255, 255, 0.04);
-        color: var(--leo-muted);
-      }
-
-      .status-banner.show {
-        display: block;
-      }
-
-      .status-banner.success {
-        color: #bfffe5;
-        border-color: rgba(72, 240, 107, 0.24);
-        background: rgba(72, 240, 107, 0.1);
-      }
-
-      .status-banner.error {
-        color: #ffd2d8;
-        border-color: rgba(255, 118, 118, 0.24);
-        background: rgba(255, 118, 118, 0.1);
-      }
-
-      .status-banner.warning {
-        color: #ffeaa6;
-        border-color: rgba(255, 209, 102, 0.24);
-        background: rgba(255, 209, 102, 0.1);
-      }
-
-      .empty-box {
-        padding: 18px;
-        border-radius: 16px;
-        border: 1px dashed rgba(255, 255, 255, 0.16);
-        color: var(--leo-muted);
-        text-align: center;
-      }
-
-      .footer-note {
-        margin-top: 22px;
-        text-align: center;
-        color: var(--leo-muted-2);
-        font-size: 0.86rem;
-      }
-
-      @media (max-width: 1180px) {
-        .admin-shell {
-          grid-template-columns: 1fr;
-        }
-
-        .sidebar {
-          display: none;
-        }
-
-        .mobile-topbar {
-          display: flex;
-          position: sticky;
-          top: 0;
-          z-index: 50;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          padding: 14px 18px;
-          border-bottom: 1px solid rgba(231, 182, 79, 0.18);
-          background: rgba(0, 0, 0, 0.82);
-          backdrop-filter: blur(18px);
-        }
-
-        .mobile-topbar strong {
-          color: var(--leo-gold-2);
-        }
-
-        .top-grid,
-        .report-grid {
-          grid-template-columns: 1fr;
-        }
-
-        .stat-grid {
-          grid-template-columns: repeat(2, 1fr);
-        }
-
-        .filters {
-          grid-template-columns: 1fr 1fr;
-        }
-      }
-
-      @media (max-width: 760px) {
-        .main {
-          padding: 18px;
-        }
-
-        .stat-grid,
-        .filters {
-          grid-template-columns: 1fr;
-        }
-
-        .section-title-row,
-        .summary-row,
-        .black-card-bottom {
-          flex-direction: column;
-        }
-
-        .summary-row strong {
-          text-align: left;
-        }
-
-        .hero-actions,
-        .btn {
-          width: 100%;
-        }
-      }
-    </style>
-  </head>
-
-  <body data-require-auth data-cardleo-admin-guard="auto">
-    <div class="mobile-topbar">
-      <strong>Card Leo Admin</strong>
-      <a href="/admin/reports.html" class="admin-badge">Reports</a>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Admin Reports | Card Leo Rewards</title>
+<meta name="description" content="Card Leo Rewards administrator reports for current membership, founder capacity, billing totals, recorded rewards, pool allocations and payout items." />
+<meta name="keywords" content="Card Leo Rewards admin reports, daily reports, monthly reports, signups, paid members, denied members, referral rewards, payouts" />
+<meta name="theme-color" content="#030303" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<link rel="canonical" href="https://www.cardleorewards.com/admin/reports.html" />
+<link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/assets/css/admin.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet" />
+
+<style>
+:root {
+  --leo-black: #030303;
+  --leo-panel: rgba(9, 9, 9, 0.92);
+  --leo-gold: #e7b64f;
+  --leo-gold-2: #f7d98b;
+  --leo-white: #f8f3e7;
+  --leo-muted: rgba(248, 243, 231, 0.68);
+  --leo-muted-2: rgba(248, 243, 231, 0.5);
+  --leo-green: #48f06b;
+  --leo-red: #ff7676;
+  --leo-yellow: #ffd166;
+  --leo-line: rgba(231, 182, 79, 0.22);
+  --leo-shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
+  --sidebar-width: 290px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--leo-white);
+  background:
+    radial-gradient(circle at 84% 9%, rgba(231, 182, 79, 0.13), transparent 26%),
+    radial-gradient(circle at 55% 100%, rgba(231, 182, 79, 0.08), transparent 28%),
+    linear-gradient(180deg, #030303 0%, #080808 46%, #010101 100%);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+.admin-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    radial-gradient(circle at 72% 24%, rgba(231, 182, 79, 0.07), transparent 28%);
+  background-size: 96px 96px, auto;
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
+  padding: 30px 22px;
+  border-right: 1px solid rgba(231, 182, 79, 0.18);
+  background:
+    radial-gradient(circle at top, rgba(231, 182, 79, 0.12), transparent 30%),
+    rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(20px);
+}
+
+.brand-lockup {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.lion-logo {
+  width: 128px;
+  height: 78px;
+  margin: 0 auto 8px;
+  display: grid;
+  place-items: center;
+  color: var(--leo-gold-2);
+  font-size: 2.8rem;
+  filter: drop-shadow(0 0 20px rgba(231, 182, 79, 0.3));
+}
+
+.brand-lockup h1 {
+  margin: 0;
+  font-family: "Playfair Display", serif;
+  font-size: 1.82rem;
+  line-height: 0.95;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.brand-lockup span {
+  display: block;
+  margin-top: 0.28rem;
+  color: var(--leo-gold);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.side-nav {
+  display: grid;
+  gap: 8px;
+}
+
+.side-link,
+.logout-btn {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 52px;
+  width: 100%;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(248, 243, 231, 0.82);
+  font-size: 0.98rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.22s ease;
+}
+
+.side-link:hover,
+.logout-btn:hover,
+.side-link.is-active {
+  color: #070707;
+  background: linear-gradient(135deg, #f7d98b, #b87912);
+  box-shadow: 0 16px 42px rgba(184, 121, 18, 0.24);
+}
+
+.side-icon {
+  width: 24px;
+  text-align: center;
+  font-size: 1.08rem;
+}
+
+.admin-card {
+  margin-top: 30px;
+  padding: 20px;
+  border-radius: 22px;
+  border: 1px solid rgba(231, 182, 79, 0.24);
+  background:
+    radial-gradient(circle at top right, rgba(231, 182, 79, 0.16), transparent 36%),
+    rgba(255, 255, 255, 0.035);
+}
+
+.admin-card h2 {
+  margin: 0 0 10px;
+  color: var(--leo-gold-2);
+  font-size: 1.35rem;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.admin-card p {
+  margin: 0;
+  color: var(--leo-muted);
+  line-height: 1.55;
+}
+
+.mobile-topbar {
+  display: none;
+}
+
+.main {
+  min-width: 0;
+  padding: 28px;
+}
+
+.panel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(231, 182, 79, 0.24);
+  background:
+    radial-gradient(circle at 90% 10%, rgba(231, 182, 79, 0.14), transparent 34%),
+    linear-gradient(180deg, rgba(19, 19, 19, 0.92), rgba(4, 4, 4, 0.94));
+  box-shadow: var(--leo-shadow);
+}
+
+.panel-inner {
+  position: relative;
+  z-index: 1;
+  padding: 24px;
+}
+
+.top-grid {
+  display: grid;
+  grid-template-columns: 1fr minmax(280px, 420px);
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  color: var(--leo-gold);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 30px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--leo-gold), transparent);
+}
+
+.hero-title {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.hero-title span {
+  color: var(--leo-gold);
+}
+
+.hero-text {
+  max-width: 760px;
+  margin: 14px 0 0;
+  color: var(--leo-muted);
+  line-height: 1.75;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 26px;
+}
+
+.btn,
+.status-pill,
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: 0.25s ease;
+  white-space: nowrap;
+}
+
+.btn {
+  min-height: 48px;
+  padding: 0 18px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #f7d98b 0%, #d89a22 52%, #8b5b0b 100%);
+  color: #080808;
+  box-shadow:
+    0 18px 42px rgba(216, 154, 34, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(231, 182, 79, 0.22);
+  color: var(--leo-white);
+}
+
+.btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.admin-badge,
+.status-pill {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.admin-badge {
+  border-color: rgba(231, 182, 79, 0.36);
+  background: rgba(231, 182, 79, 0.12);
+  color: var(--leo-gold-2);
+}
+
+.status-pill {
+  background: rgba(72, 240, 107, 0.12);
+  border-color: rgba(72, 240, 107, 0.22);
+  color: #bfffe5;
+}
+
+.status-pill.pending {
+  background: rgba(255, 209, 102, 0.12);
+  border-color: rgba(255, 209, 102, 0.24);
+  color: #ffeaa6;
+}
+
+.status-pill.error {
+  background: rgba(255, 118, 118, 0.12);
+  border-color: rgba(255, 118, 118, 0.24);
+  color: #ffd2d8;
+}
+
+.black-card-preview {
+  min-height: 255px;
+  border-radius: 24px;
+  overflow: hidden;
+  padding: 22px;
+  background:
+    radial-gradient(circle at 82% 14%, rgba(247, 217, 139, 0.24), transparent 32%),
+    linear-gradient(145deg, #050505, #101010 46%, #000);
+  border: 1px solid rgba(231, 182, 79, 0.28);
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.045);
+}
+
+.black-card-top,
+.black-card-bottom {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.black-card-logo {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 22px;
+  border: 1px solid rgba(231, 182, 79, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--leo-gold-2);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.black-card-chip {
+  width: 54px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f7d98b, #a66f10), #d89a22;
+  box-shadow: 0 12px 28px rgba(216, 154, 34, 0.28);
+}
+
+.black-card-middle {
+  margin-top: 2.4rem;
+}
+
+.black-card-middle h2 {
+  margin: 0;
+  color: var(--leo-white);
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  letter-spacing: -0.04em;
+}
+
+.black-card-middle p {
+  margin: 0.4rem 0 0;
+  color: var(--leo-muted);
+}
+
+.black-card-bottom {
+  margin-top: 2rem;
+  color: var(--leo-gold);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.stat-card .panel-inner {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  min-height: 150px;
+  place-items: center;
+}
+
+.stat-label {
+  color: var(--leo-muted-2);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 900;
+}
+
+.stat-number {
+  color: var(--leo-gold);
+  font-size: clamp(1.6rem, 4vw, 2.35rem);
+  line-height: 1;
+  font-weight: 900;
+}
+
+.stat-note {
+  color: var(--leo-muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.content-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.section-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.section-title-row h2,
+.section-title-row h3 {
+  margin: 0;
+  color: var(--leo-white);
+  font-size: 1.45rem;
+  letter-spacing: -0.03em;
+}
+
+.section-title-row p {
+  margin: 8px 0 0;
+  color: var(--leo-muted);
+  line-height: 1.65;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: 1fr 180px 180px auto;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.filters input,
+.filters select {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(231, 182, 79, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--leo-white);
+  padding: 0 14px;
+  outline: none;
+}
+
+.filters input::placeholder {
+  color: rgba(248, 243, 231, 0.45);
+}
+
+.report-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.summary-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(231, 182, 79, 0.14);
+}
+
+.summary-row span {
+  color: var(--leo-muted);
+}
+
+.summary-row strong {
+  color: var(--leo-gold-2);
+  text-align: right;
+}
+
+.table-wrap {
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+table {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 14px 16px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  vertical-align: middle;
+}
+
+th {
+  color: rgba(248, 243, 231, 0.6);
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+td {
+  color: var(--leo-white);
+  font-size: 0.92rem;
+}
+
+tr:last-child td {
+  border-bottom: 0;
+}
+
+.muted {
+  color: var(--leo-muted);
+}
+
+.money {
+  color: var(--leo-green);
+  font-weight: 900;
+}
+
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.status-tag.paid,
+.status-tag.active,
+.status-tag.approved {
+  color: #d9ffe2;
+  background: rgba(72, 240, 107, 0.14);
+  border: 1px solid rgba(72, 240, 107, 0.25);
+}
+
+.status-tag.pending {
+  color: #ffeaa6;
+  background: rgba(255, 209, 102, 0.12);
+  border: 1px solid rgba(255, 209, 102, 0.24);
+}
+
+.status-tag.cancelled,
+.status-tag.denied,
+.status-tag.failed {
+  color: #ffd2d8;
+  background: rgba(255, 118, 118, 0.12);
+  border: 1px solid rgba(255, 118, 118, 0.24);
+}
+
+.status-banner {
+  display: none;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(231, 182, 79, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--leo-muted);
+}
+
+.status-banner.show {
+  display: block;
+}
+
+.status-banner.success {
+  color: #bfffe5;
+  border-color: rgba(72, 240, 107, 0.24);
+  background: rgba(72, 240, 107, 0.1);
+}
+
+.status-banner.error {
+  color: #ffd2d8;
+  border-color: rgba(255, 118, 118, 0.24);
+  background: rgba(255, 118, 118, 0.1);
+}
+
+.status-banner.warning {
+  color: #ffeaa6;
+  border-color: rgba(255, 209, 102, 0.24);
+  background: rgba(255, 209, 102, 0.1);
+}
+
+.empty-box {
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  color: var(--leo-muted);
+  text-align: center;
+}
+
+.footer-note {
+  margin-top: 22px;
+  text-align: center;
+  color: var(--leo-muted-2);
+  font-size: 0.86rem;
+}
+
+@media (max-width: 1180px) {
+  .admin-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    display: none;
+  }
+
+  .mobile-topbar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(231, 182, 79, 0.18);
+    background: rgba(0, 0, 0, 0.82);
+    backdrop-filter: blur(18px);
+  }
+
+  .mobile-topbar strong {
+    color: var(--leo-gold-2);
+  }
+
+  .top-grid,
+  .report-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .main {
+    padding: 18px;
+  }
+
+  .stat-grid,
+  .filters {
+    grid-template-columns: 1fr;
+  }
+
+  .section-title-row,
+  .summary-row,
+  .black-card-bottom {
+    flex-direction: column;
+  }
+
+  .summary-row strong {
+    text-align: left;
+  }
+
+  .hero-actions,
+  .btn {
+    width: 100%;
+  }
+}
+</style>
+
+<style>
+.filters {
+  grid-template-columns: minmax(200px, 1fr) repeat(3, minmax(150px, 1fr)) auto;
+}
+
+.report-pagination {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.report-pagination > div {
+  display: flex;
+  gap: .5rem;
+}
+
+td,
+.summary-row strong {
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 3px solid var(--leo-gold-2);
+  outline-offset: 3px;
+}
+
+@media (max-width: 1180px) {
+  .filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
+
+  .report-pagination,
+  .report-pagination > div {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+</style>
+</head>
+
+<body data-admin-reports-version="55" data-admin-reports-controller="inline">
+<div class="mobile-topbar">
+  <strong>Card Leo Admin</strong>
+  <a href="/admin/reports.html" class="admin-badge">Reports</a>
+</div>
+
+<div class="admin-shell">
+  <aside class="sidebar">
+    <div class="brand-lockup">
+      <div class="lion-logo" aria-hidden="true">♛</div>
+      <h1>Card Leo</h1>
+      <span>Admin</span>
     </div>
 
-    <div class="admin-shell">
-      <aside class="sidebar">
-        <div class="brand-lockup">
-          <div class="lion-logo" aria-hidden="true">♛</div>
-          <h1>Card Leo</h1>
-          <span>Admin</span>
+    <nav class="side-nav" aria-label="Admin navigation">
+      <a class="side-link" href="/admin/dashboard.html">
+        <span class="side-icon">⌂</span>
+        <span>Dashboard</span>
+      </a>
+
+      <a class="side-link" href="/admin/founders.html">
+        <span class="side-icon">♔</span>
+        <span>Founders</span>
+      </a>
+
+      <a class="side-link" href="/admin/members.html">
+        <span class="side-icon">▣</span>
+        <span>Members</span>
+      </a>
+
+      <a class="side-link" href="/admin/rewards.html">
+        <span class="side-icon">🎁</span>
+        <span>Rewards</span>
+      </a>
+
+      <a class="side-link" href="/admin/payouts.html">
+        <span class="side-icon">▱</span>
+        <span>Payouts</span>
+      </a>
+
+      <a class="side-link is-active" href="/admin/reports.html">
+        <span class="side-icon">◷</span>
+        <span>Reports</span>
+      </a>
+
+      <a class="side-link" href="/portal/index.html">
+        <span class="side-icon">♚</span>
+        <span>Portal View</span>
+      </a>
+
+      <button class="logout-btn" type="button" id="logoutButton">
+        <span class="side-icon">↪</span>
+        <span>Logout</span>
+      </button>
+    </nav>
+
+    <div class="admin-card">
+      <h2>Reporting</h2>
+      <p>Current membership, founder, billing, pool and recorded payout reports.</p>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div
+      id="statusBanner"
+      class="status-banner"
+      role="status"
+      aria-live="polite"
+    ></div>
+
+    <section class="top-grid">
+      <article class="panel">
+        <div class="panel-inner">
+          <div class="eyebrow">Admin Reports</div>
+
+          <h1 class="hero-title">
+            Recorded data. <span>Clear reporting.</span>
+          </h1>
+
+          <p class="hero-text">
+            Review current global totals, founder capacity, billing, reward awards and payout items.
+            Each report states its time range and source.
+            CSV exports contain the displayed rows only.
+          </p>
+
+          <div class="hero-actions">
+            <button class="btn btn-primary" id="refreshButton" type="button">
+              Refresh Reports
+            </button>
+
+            <button class="btn btn-secondary" id="exportButton" type="button">
+              Export Displayed Rows
+            </button>
+
+            <a class="btn btn-secondary" href="/admin/payouts.html">
+              Payouts
+            </a>
+          </div>
+        </div>
+      </article>
+
+      <aside class="black-card-preview">
+        <div class="black-card-top">
+          <div class="black-card-logo">CL</div>
+          <div class="black-card-chip"></div>
         </div>
 
-        <nav class="side-nav" aria-label="Admin navigation">
-          <a class="side-link" href="/admin/members.html">
-            <span class="side-icon">▣</span>
-            <span>Members</span>
-          </a>
+        <div class="black-card-middle">
+          <h2>Reports</h2>
+          <p id="cardSubtitle">Loading verified report data…</p>
+        </div>
 
-          <a class="side-link" href="/admin/rewards.html">
-            <span class="side-icon">🎁</span>
-            <span>Rewards</span>
-          </a>
-
-          <a class="side-link" href="/admin/payouts.html">
-            <span class="side-icon">▱</span>
-            <span>Payouts</span>
-          </a>
-
-          <a class="side-link is-active" href="/admin/reports.html">
-            <span class="side-icon">◷</span>
-            <span>Reports</span>
-          </a>
-
-          <a class="side-link" href="/portal/index.html">
-            <span class="side-icon">♚</span>
-            <span>Portal View</span>
-          </a>
-
-          <button class="logout-btn" type="button" id="logoutButton">
-            <span class="side-icon">↪</span>
-            <span>Logout</span>
-          </button>
-        </nav>
-
-        <div class="admin-card">
-          <h2>Reporting</h2>
-          <p>Daily and monthly reports for signups, payments, rewards, and payouts.</p>
+        <div class="black-card-bottom">
+          <span id="cardRange">Current snapshot</span>
+          <span id="cardStatus">Not verified</span>
         </div>
       </aside>
+    </section>
 
-      <main class="main">
-        <div id="statusBanner" class="status-banner"></div>
+    <section class="panel">
+      <div class="panel-inner">
+        <div class="filters">
+          <input
+            id="searchInput"
+            type="search"
+            maxlength="200"
+            autocomplete="off"
+            aria-label="Search report rows"
+            placeholder="Member search: use Apply; other searches: displayed rows"
+          />
 
-        <section class="top-grid">
-          <article class="panel">
-            <div class="panel-inner">
-              <div class="eyebrow">Admin Reports</div>
+          <select id="reportType" aria-label="Report type">
+            <option value="monthly">Current summary</option>
+            <option value="daily">Today’s signup snapshot</option>
+            <option value="signups">Member directory</option>
+            <option value="billing">Billing summary</option>
+            <option value="rewards">Reward awards</option>
+            <option value="payouts">Payout items</option>
+            <option value="founders">Founder capacity</option>
+            <option value="pool">Founder pool summary</option>
+          </select>
 
-              <h1 class="hero-title">
-                Daily and monthly <span>reporting.</span>
-              </h1>
+          <select id="statusFilter" aria-label="Report status">
+            <option value="">All statuses</option>
+          </select>
 
-              <p class="hero-text">
-                Track daily signups, paid members, cancelled or denied members,
-                referral rewards, monthly payouts, billing status, and member growth.
-              </p>
+          <select id="limitFilter" aria-label="Rows per server page">
+            <option value="25">25 rows per page</option>
+            <option value="50">50 rows per page</option>
+          </select>
 
-              <div class="hero-actions">
-                <button class="btn btn-primary" id="refreshButton" type="button">
-                  Refresh Reports
-                </button>
+          <button class="btn btn-secondary" id="applyFiltersButton" type="button">
+            Apply
+          </button>
+        </div>
+      </div>
+    </section>
 
-                <button class="btn btn-secondary" id="exportButton" type="button">
-                  Export CSV
-                </button>
+    <section class="stat-grid" style="margin-top: 20px;">
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Daily Signups</div>
+          <div class="stat-number" id="dailySignups">—</div>
+          <div class="stat-note">New members today.</div>
+        </div>
+      </article>
 
-                <a class="btn btn-secondary" href="/admin/payouts.html">
-                  Payouts
-                </a>
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Benefits Active</div>
+          <div class="stat-number" id="paidMembers">—</div>
+          <div class="stat-note">
+            Verified entitlement; includes lifetime founders.
+          </div>
+        </div>
+      </article>
+
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Active Lifetime Founders</div>
+          <div class="stat-number" id="deniedMembers">—</div>
+          <div class="stat-note">Verified founder entitlement.</div>
+        </div>
+      </article>
+
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Recorded Settled Payouts</div>
+          <div class="stat-number" id="monthlyRewards">—</div>
+          <div class="stat-note">
+            All recorded history; not this month only.
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="content-grid">
+      <section class="report-grid">
+        <article class="panel">
+          <div class="panel-inner">
+            <div class="section-title-row">
+              <div>
+                <h2>Current Global Summary</h2>
+                <p>
+                  Global totals remain independent of table filters and pagination.
+                  Reads are independent; they are not a locked accounting snapshot.
+                </p>
+              </div>
+
+              <span class="status-pill pending" id="reportStatusBadge">
+                Loading
+              </span>
+            </div>
+
+            <div class="summary-grid">
+              <div class="summary-row">
+                <span>Total Signups</span>
+                <strong id="totalSignups">—</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Benefits Active</span>
+                <strong id="activePaidMembers">—</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Payment Pending</span>
+                <strong id="paymentPending">—</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Recorded Direct Links</span>
+                <strong id="approvedReferrals">—</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Held Referral Awards</span>
+                <strong id="pendingReferrals">—</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Recorded Referral Earnings</span>
+                <strong id="totalRewardEstimate">—</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Payout Window</span>
+                <strong>Founder pool: every 3 months</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Billing Model</span>
+                <strong>
+                  Regular: $25 once + $20 monthly; founder: $1,000 lifetime
+                </strong>
               </div>
             </div>
-          </article>
+          </div>
+        </article>
 
-          <aside class="black-card-preview">
-            <div class="black-card-top">
-              <div class="black-card-logo">CL</div>
-              <div class="black-card-chip"></div>
-            </div>
-
-            <div class="black-card-middle">
-              <h2>Reports</h2>
-              <p id="cardSubtitle">Daily and monthly view</p>
-            </div>
-
-            <div class="black-card-bottom">
-              <span id="cardRange">Current Month</span>
-              <span id="cardStatus">Ready</span>
-            </div>
-          </aside>
-        </section>
-
-        <section class="panel">
+        <article class="panel">
           <div class="panel-inner">
-            <div class="filters">
-              <input id="searchInput" type="search" placeholder="Search report rows..." />
+            <div class="section-title-row">
+              <div>
+                <h2>Report Rules</h2>
+                <p>Current business rules used inside reporting.</p>
+              </div>
+            </div>
 
-              <select id="reportType">
-                <option value="monthly">Monthly Report</option>
-                <option value="daily">Daily Report</option>
-                <option value="signups">Signup Report</option>
-                <option value="billing">Billing Report</option>
-                <option value="rewards">Rewards Report</option>
-                <option value="payouts">Payout Report</option>
-              </select>
+            <div class="summary-grid">
+              <div class="summary-row">
+                <span>Signup Approval</span>
+                <strong>Verified payment and entitlement required</strong>
+              </div>
 
-              <select id="statusFilter">
-                <option value="">All statuses</option>
-                <option value="active">Active</option>
-                <option value="paid">Paid</option>
-                <option value="pending">Pending</option>
-                <option value="denied">Denied</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
+              <div class="summary-row">
+                <span>Referral Reward</span>
+                <strong>
+                  $7 direct · $1 second-level · $100 qualifying bonus
+                </strong>
+              </div>
 
-              <button class="btn btn-secondary" id="applyFiltersButton" type="button">
-                Apply
+              <div class="summary-row">
+                <span>Recurring Billing</span>
+                <strong>10th of every month</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Pool Payout Cadence</span>
+                <strong>Founder pool: every 3 months</strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Member Tiers</span>
+                <strong>
+                  Founders: 100 per state; own $25 / $20 replaced
+                </strong>
+              </div>
+
+              <div class="summary-row">
+                <span>Missing Data</span>
+                <strong>
+                  Unknown amounts stay unknown; no count × $7 estimates
+                </strong>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <article class="panel">
+        <div class="panel-inner">
+          <div class="section-title-row">
+            <div>
+              <h2>Report Rows</h2>
+              <p>
+                <span id="reportScope">Loading report scope…</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table aria-label="Admin report rows">
+              <thead>
+                <tr>
+                  <th id="column0">Metric</th>
+                  <th id="column1">Value</th>
+                  <th id="column2">Unit</th>
+                  <th id="column3">Status</th>
+                  <th id="column4">Basis</th>
+                  <th id="column5">As of (ET)</th>
+                  <th id="column6">Source</th>
+                </tr>
+              </thead>
+
+              <tbody id="reportsTableBody">
+                <tr>
+                  <td colspan="7">
+                    <div class="empty-box">
+                      Loading report rows...
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="report-pagination">
+            <span id="pageLabel">No page loaded.</span>
+
+            <div>
+              <button
+                id="previousPage"
+                class="btn btn-secondary"
+                type="button"
+                disabled
+              >
+                Previous
+              </button>
+
+              <button
+                id="nextPage"
+                class="btn btn-secondary"
+                type="button"
+                disabled
+              >
+                Next
               </button>
             </div>
           </div>
-        </section>
-
-        <section class="stat-grid" style="margin-top: 20px;">
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Daily Signups</div>
-              <div class="stat-number" id="dailySignups">0</div>
-              <div class="stat-note">New members today.</div>
-            </div>
-          </article>
-
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Paid Members</div>
-              <div class="stat-number" id="paidMembers">0</div>
-              <div class="stat-note">Payment confirmed members.</div>
-            </div>
-          </article>
-
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Denied / Cancelled</div>
-              <div class="stat-number" id="deniedMembers">0</div>
-              <div class="stat-note">Denied, cancelled, or failed members.</div>
-            </div>
-          </article>
-
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Monthly Rewards</div>
-              <div class="stat-number" id="monthlyRewards">$0</div>
-              <div class="stat-note">Estimated reward payouts.</div>
-            </div>
-          </article>
-        </section>
-
-        <section class="content-grid">
-          <section class="report-grid">
-            <article class="panel">
-              <div class="panel-inner">
-                <div class="section-title-row">
-                  <div>
-                    <h2>Monthly Summary</h2>
-                    <p>
-                      High-level numbers for memberships, billing, referral rewards,
-                      and payout preparation.
-                    </p>
-                  </div>
-                  <span class="status-pill pending" id="reportStatusBadge">Loading</span>
-                </div>
-
-                <div class="summary-grid">
-                  <div class="summary-row">
-                    <span>Total Signups</span>
-                    <strong id="totalSignups">0</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Active Paid Members</span>
-                    <strong id="activePaidMembers">0</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Payment Pending</span>
-                    <strong id="paymentPending">0</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Approved Referrals</span>
-                    <strong id="approvedReferrals">0</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Pending Referrals</span>
-                    <strong id="pendingReferrals">0</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Total Reward Estimate</span>
-                    <strong id="totalRewardEstimate">$0</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Payout Window</span>
-                    <strong>1st–3rd monthly</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Billing Model</span>
-                    <strong>$25 activation + $20 monthly</strong>
-                  </div>
-                </div>
-              </div>
-            </article>
-
-            <article class="panel">
-              <div class="panel-inner">
-                <div class="section-title-row">
-                  <div>
-                    <h2>Report Rules</h2>
-                    <p>
-                      Current business rules used inside reporting.
-                    </p>
-                  </div>
-                </div>
-
-                <div class="summary-grid">
-                  <div class="summary-row">
-                    <span>Signup Approval</span>
-                    <strong>Automatic after payment</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Referral Reward</span>
-                    <strong>$7 approved referral</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Recurring Billing</span>
-                    <strong>10th of every month</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Monthly Payout Preparation</span>
-                    <strong>1st–3rd monthly</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Member Tiers</span>
-                    <strong>Keep existing tiers</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Color Report Logic</span>
-                    <strong>Paid = green, denied/cancelled = red</strong>
-                  </div>
-                </div>
-              </div>
-            </article>
-          </section>
-
-          <article class="panel">
-            <div class="panel-inner">
-              <div class="section-title-row">
-                <div>
-                  <h2>Report Rows</h2>
-                  <p>
-                    Daily and monthly report data for members, rewards, billing,
-                    and payout activity.
-                  </p>
-                </div>
-              </div>
-
-              <div class="table-wrap">
-                <table aria-label="Admin report rows">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Member</th>
-                      <th>Email</th>
-                      <th>Status</th>
-                      <th>Payment</th>
-                      <th>Approved Referrals</th>
-                      <th>Reward Estimate</th>
-                    </tr>
-                  </thead>
-
-                  <tbody id="reportsTableBody">
-                    <tr>
-                      <td colspan="7">
-                        <div class="empty-box">Loading report rows...</div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </article>
-        </section>
-
-        <div class="footer-note">
-          Card Leo Rewards Admin · Reports Dashboard
         </div>
-      </main>
+      </article>
+    </section>
+
+    <div class="footer-note">
+      Card Leo Rewards Admin · Reports Dashboard
     </div>
+  </main>
+</div>
 
-    <script src="/assets/js/auth-guard.js"></script>
-    <script>
-      (() => {
-        const API = {
-          reports: "/api/admin/reports",
-          logout: "/api/auth/logout",
-        };
+<script>
+(function bootAdminReports() {
+  "use strict";
 
-        const els = {
-          statusBanner: document.getElementById("statusBanner"),
-          logoutButton: document.getElementById("logoutButton"),
-          refreshButton: document.getElementById("refreshButton"),
-          exportButton: document.getElementById("exportButton"),
-          applyFiltersButton: document.getElementById("applyFiltersButton"),
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      bootAdminReports,
+      { once: true }
+    );
+    return;
+  }
 
-          searchInput: document.getElementById("searchInput"),
-          reportType: document.getElementById("reportType"),
-          statusFilter: document.getElementById("statusFilter"),
+  if (window.CardLeoAdminReports) return;
 
-          reportStatusBadge: document.getElementById("reportStatusBadge"),
+  const ids = [
+    "statusBanner",
+    "logoutButton",
+    "refreshButton",
+    "exportButton",
+    "applyFiltersButton",
+    "searchInput",
+    "reportType",
+    "statusFilter",
+    "limitFilter",
+    "reportStatusBadge",
+    "dailySignups",
+    "paidMembers",
+    "deniedMembers",
+    "monthlyRewards",
+    "totalSignups",
+    "activePaidMembers",
+    "paymentPending",
+    "approvedReferrals",
+    "pendingReferrals",
+    "totalRewardEstimate",
+    "reportsTableBody",
+    "cardSubtitle",
+    "cardStatus",
+    "cardRange",
+    "reportScope",
+    "pageLabel",
+    "previousPage",
+    "nextPage",
+    ...Array.from({ length: 7 }, (_, i) => `column${i}`)
+  ];
 
-          dailySignups: document.getElementById("dailySignups"),
-          paidMembers: document.getElementById("paidMembers"),
-          deniedMembers: document.getElementById("deniedMembers"),
-          monthlyRewards: document.getElementById("monthlyRewards"),
+  const el = Object.fromEntries(
+    ids.map(id => [id, document.getElementById(id)])
+  );
 
-          totalSignups: document.getElementById("totalSignups"),
-          activePaidMembers: document.getElementById("activePaidMembers"),
-          paymentPending: document.getElementById("paymentPending"),
-          approvedReferrals: document.getElementById("approvedReferrals"),
-          pendingReferrals: document.getElementById("pendingReferrals"),
-          totalRewardEstimate: document.getElementById("totalRewardEstimate"),
+  if (Object.values(el).some(value => !value)) return;
 
-          reportsTableBody: document.getElementById("reportsTableBody"),
-          cardSubtitle: document.getElementById("cardSubtitle"),
-          cardStatus: document.getElementById("cardStatus"),
-          cardRange: document.getElementById("cardRange"),
-        };
+  const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-        let rows = [];
-        let summary = {};
+  const KEYS = [
+    "cardleo_admin_access_token",
+    "cardleo_admin_refresh_token",
+    "cardleo_admin_expires_at",
+    "cardleo_admin_profile"
+  ];
 
-        const money = (value) => {
-          const number = Number(value || 0);
+  const STATES = (
+    "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD " +
+    "MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC " +
+    "SD TN TX UT VT VA WA WV WI WY"
+  ).split(" ");
 
-          return new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: "USD",
-          }).format(Number.isFinite(number) ? number : 0);
-        };
+  const options = {
+    monthly: ["known", "unavailable", "review"],
+    daily: ["known", "unavailable", "review"],
+    billing: ["known", "unavailable", "review"],
+    founders: ["known", "unavailable", "review"],
+    pool: ["known", "unavailable", "review"],
+    signups: [
+      "active",
+      "pending",
+      "suspended",
+      "paused",
+      "cancelled",
+      "review_required"
+    ],
+    rewards: [
+      "held",
+      "available",
+      "reserved",
+      "processing",
+      "paid",
+      "reversed"
+    ],
+    payouts: [
+      "queued",
+      "processing",
+      "settled",
+      "failed",
+      "unknown"
+    ]
+  };
 
-        const escapeHtml = (value) =>
-          String(value ?? "")
-            .replaceAll("&", "&amp;")
-            .replaceAll("<", "&lt;")
-            .replaceAll(">", "&gt;")
-            .replaceAll('"', "&quot;")
-            .replaceAll("'", "&#39;");
+  let snapshot = null;
+  let pageData = null;
+  let table = [];
+  let headers = [];
+  let scope = "";
+  let loadedToken = null;
+  let loadedType = null;
+  let busy = false;
+  let leaving = false;
+  let serial = 0;
+  let controller = null;
+  let page = 1;
+  let cursors = [null];
 
-        const normalizeText = (value, fallback = "") => {
-          const text = String(value ?? "").trim();
-          return text || fallback;
-        };
+  const text = value =>
+    typeof value === "string" ? value : "";
 
-        const titleCase = (value) =>
-          String(value || "")
-            .replace(/[_-]+/g, " ")
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-            .join(" ");
+  const integer = (value, signed = false) =>
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    (signed || value >= 0);
 
-        const isObject = (value) =>
-          Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const nullable = (value, signed = false) =>
+    value === null || integer(value, signed);
 
-        const unwrap = (payload) => {
-          if (!isObject(payload)) return {};
-          return isObject(payload.data) ? payload.data : payload;
-        };
+  const label = value =>
+    text(value)
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, character => character.toUpperCase());
 
-        const currentMonth = () => {
-          const date = new Date();
-          return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-        };
+  const count = value =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat("en-US").format(value);
 
-        const formatDate = (value) => {
-          if (!value) return "—";
+  const money = value =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: "USD"
+        }).format(value / 100);
 
-          const date = new Date(value);
-          if (Number.isNaN(date.getTime())) return String(value);
+  const isDate = value =>
+    typeof value === "string" &&
+    Number.isFinite(Date.parse(value));
 
-          return new Intl.DateTimeFormat("en-US", {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          }).format(date);
-        };
+  const date = value =>
+    isDate(value)
+      ? new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          dateStyle: "medium",
+          timeStyle: "short"
+        }).format(new Date(value)) + " ET"
+      : "Not recorded";
 
-        async function fetchJson(url, options = {}) {
-          const response = await fetch(url, {
-            method: options.method || "GET",
-            credentials: "include",
-            headers: {
-              Accept: "application/json",
-              ...(options.body ? { "Content-Type": "application/json" } : {}),
-              ...(options.headers || {}),
-            },
-            ...options,
-          });
+  const node = (tag, value, className) => {
+    const element = document.createElement(tag);
 
-          const payload = await response.json().catch(() => ({}));
+    if (value != null) {
+      element.textContent = String(value);
+    }
 
-          if (response.status === 401) {
-            window.location.href =
-              "/login.html?next=" +
-              encodeURIComponent(window.location.pathname + window.location.search);
-            return null;
-          }
+    if (className) {
+      element.className = className;
+    }
 
-          if (!response.ok || payload?.success === false || payload?.ok === false) {
-            const error = new Error(
-              payload?.message || payload?.error || "Request failed."
-            );
-            error.status = response.status;
-            error.payload = payload;
-            throw error;
-          }
+    return element;
+  };
 
-          return unwrap(payload);
+  function token() {
+    for (const name of ["sessionStorage", "localStorage"]) {
+      try {
+        const value = window[name].getItem(KEYS[0]);
+
+        if (
+          typeof value === "string" &&
+          value.trim() &&
+          value.length <= 10000
+        ) {
+          return value.trim();
         }
+      } catch {}
+    }
 
-        function showBanner(message, type = "") {
-          if (!message) {
-            els.statusBanner.className = "status-banner";
-            els.statusBanner.textContent = "";
-            return;
-          }
+    return "";
+  }
 
-          els.statusBanner.textContent = message;
-          els.statusBanner.className = `status-banner show ${type}`.trim();
-        }
+  function notice(message, type = "") {
+    el.statusBanner.textContent = message;
+    el.statusBanner.className =
+      "status-banner" +
+      (message ? " show" : "") +
+      (type ? ` ${type}` : "");
+  }
 
-        function setLoading(button, loading, loadingText) {
-          if (!button) return;
+  function controls() {
+    for (const id of [
+      "refreshButton",
+      "applyFiltersButton",
+      "reportType",
+      "statusFilter",
+      "limitFilter"
+    ]) {
+      el[id].disabled = busy || leaving;
+    }
 
-          if (!button.dataset.originalText) {
-            button.dataset.originalText = button.textContent;
-          }
+    el.logoutButton.disabled = leaving;
 
-          button.disabled = loading;
-          button.textContent = loading ? loadingText : button.dataset.originalText;
-        }
+    el.exportButton.disabled =
+      busy ||
+      !snapshot ||
+      !table.length ||
+      leaving;
 
-        function defaultRows() {
-          return [
-            {
-              date: new Date().toISOString(),
-              member: "Sample Paid Member",
-              email: "paid@example.com",
-              status: "active",
-              payment: "paid",
-              approvedReferrals: 5,
-              rewardEstimate: 35,
-            },
-            {
-              date: new Date().toISOString(),
-              member: "Sample Pending Member",
-              email: "pending@example.com",
-              status: "pending",
-              payment: "pending",
-              approvedReferrals: 0,
-              rewardEstimate: 0,
-            },
-            {
-              date: new Date().toISOString(),
-              member: "Sample Cancelled Member",
-              email: "cancelled@example.com",
-              status: "cancelled",
-              payment: "cancelled",
-              approvedReferrals: 0,
-              rewardEstimate: 0,
-            },
-          ];
-        }
+    const paged =
+      loadedType === "signups" ||
+      loadedType === "rewards" ||
+      loadedType === "payouts";
 
-        function normalizeRow(row, index) {
-          const approved = Number(
-            row.approvedReferrals || row.approved_referrals || row.approved || 0
+    el.limitFilter.disabled =
+      busy ||
+      leaving ||
+      !["signups", "rewards", "payouts"].includes(
+        el.reportType.value
+      );
+
+    el.previousPage.disabled =
+      busy ||
+      !paged ||
+      (
+        loadedType === "signups"
+          ? page <= 1
+          : cursors.length < 2
+      );
+
+    el.nextPage.disabled =
+      busy ||
+      !paged ||
+      !(
+        loadedType === "signups"
+          ? pageData?.pagination.hasNextPage
+          : pageData?.pagination.hasMore
+      );
+
+    el.reportsTableBody.setAttribute(
+      "aria-busy",
+      String(busy)
+    );
+  }
+
+  function empty(message) {
+    const row = node("tr");
+    const cell = node("td");
+
+    cell.colSpan = 7;
+    cell.append(node("div", message, "empty-box"));
+    row.append(cell);
+
+    el.reportsTableBody.replaceChildren(row);
+  }
+
+  function clear() {
+    snapshot = null;
+    pageData = null;
+    table = [];
+    headers = [];
+    loadedToken = null;
+    loadedType = null;
+    scope = "";
+
+    for (const id of [
+      "dailySignups",
+      "paidMembers",
+      "deniedMembers",
+      "monthlyRewards",
+      "totalSignups",
+      "activePaidMembers",
+      "paymentPending",
+      "approvedReferrals",
+      "pendingReferrals",
+      "totalRewardEstimate"
+    ]) {
+      el[id].textContent = "—";
+    }
+
+    empty("No verified report data loaded.");
+
+    el.reportStatusBadge.textContent = "Not verified";
+    el.reportStatusBadge.className = "status-pill pending";
+    el.cardStatus.textContent = "Not verified";
+    el.cardSubtitle.textContent = "Current totals unavailable";
+    el.cardRange.textContent = "Current snapshot";
+    el.reportScope.textContent = "No verified report loaded.";
+    el.pageLabel.textContent = "No page loaded.";
+  }
+
+  function statusOptions() {
+    el.statusFilter.replaceChildren(
+      new Option("All statuses", ""),
+      ...options[el.reportType.value].map(
+        value => new Option(label(value), value)
+      )
+    );
+
+    el.statusFilter.value = "";
+  }
+
+  function overview(body) {
+    const data = body?.data;
+
+    if (
+      body?.ok !== true ||
+      body.success !== true ||
+      !data ||
+      data.authenticated !== true ||
+      data.ledgerSource !== "clr" ||
+      data.healthScope !==
+        "database_read_availability_not_production_readiness" ||
+      !UUID.test(data.admin?.id || "") ||
+      ![
+        "canManageMembers",
+        "canManageRewards",
+        "canViewAuditLogs"
+      ].every(key => data.admin[key] === true) ||
+      typeof data.partial !== "boolean" ||
+      !isDate(data.fetchedAt) ||
+      data.providerCashBalanceVerified !== false ||
+      data.independentReads !== true
+    ) {
+      throw Error(
+        "The global report response could not be verified."
+      );
+    }
+
+    const summary = data.summary;
+
+    if (
+      !summary ||
+      !integer(summary.totalMembers) ||
+      ![
+        summary.activePaidMembers,
+        summary.activeRegularMembers,
+        summary.activeLifetimeFounders,
+        summary.pendingPayments
+      ].every(value => nullable(value)) ||
+      !data.members ||
+      !data.signups ||
+      !integer(data.signups.today) ||
+      data.signups.today > summary.totalMembers ||
+      data.signups.total !== summary.totalMembers ||
+      data.signups.timeZone !== "America/New_York"
+    ) {
+      throw Error(
+        "Global member counts could not be verified."
+      );
+    }
+
+    if (
+      summary.activePaidMembers !== null &&
+      (
+        summary.activeRegularMembers === null ||
+        summary.activeLifetimeFounders === null ||
+        summary.activePaidMembers !==
+          summary.activeRegularMembers +
+          summary.activeLifetimeFounders ||
+        summary.activePaidMembers > summary.totalMembers
+      )
+    ) {
+      throw Error(
+        "Founder and regular-member totals do not reconcile."
+      );
+    }
+
+    for (const key of [
+      "allowance",
+      "payouts",
+      "payments",
+      "founders",
+      "growthPool",
+      "referrals"
+    ]) {
+      if (
+        !data[key] ||
+        typeof data[key].available !== "boolean"
+      ) {
+        throw Error(
+          "A report section could not be verified."
+        );
+      }
+    }
+
+    for (const value of [
+      data.allowance.availableCents,
+      data.allowance.pendingCents,
+      data.payouts.settledCents,
+      data.referrals.recordedRewardCents,
+      data.referrals.direct,
+      data.referrals.pending
+    ]) {
+      if (!nullable(value)) {
+        throw Error(
+          "A report amount or count could not be verified."
+        );
+      }
+    }
+
+    const configuration = data.financialConfiguration;
+
+    const configured =
+      configuration &&
+      typeof configuration.expectedStripeLivemode === "boolean";
+
+    if (
+      (
+        data.allowance.available ||
+        data.payouts.available ||
+        data.payments.available ||
+        data.growthPool.available
+      ) &&
+      !configured
+    ) {
+      throw Error(
+        "The financial reporting environment could not be verified."
+      );
+    }
+
+    if (
+      data.revenue?.estimatedMonthlyMembershipCents != null &&
+      (
+        !integer(
+          data.revenue.estimatedMonthlyMembershipCents
+        ) ||
+        summary.activeRegularMembers === null ||
+        data.revenue.estimatedMonthlyMembershipCents !==
+          summary.activeRegularMembers * 2000 ||
+        data.revenue.source !==
+          "active_regular_member_estimate_excluding_lifetime_founders"
+      )
+    ) {
+      throw Error(
+        "The recurring estimate does not exclude founder membership fees."
+      );
+    }
+
+    if (data.payments.available) {
+      const payments = data.payments;
+
+      if (
+        payments.ledgerSource !== "clr_payments" ||
+        payments.currency !== "USD" ||
+        ![
+          payments.collectedCents,
+          payments.refundedCents,
+          payments.recordedNetCents
+        ].every(value => integer(value)) ||
+        payments.collectedCents - payments.refundedCents !==
+          payments.recordedNetCents
+      ) {
+        throw Error(
+          "Recorded payment totals could not be verified."
+        );
+      }
+
+      for (const kind of [
+        "enrollment",
+        "monthly",
+        "arrears",
+        "founder"
+      ]) {
+        const category = payments.kinds?.[kind];
+
+        if (
+          !category ||
+          ![
+            category.count,
+            category.collectedCents,
+            category.refundedCents
+          ].every(value => integer(value))
+        ) {
+          throw Error(
+            "Payment categories could not be verified."
           );
-
-          return {
-            date:
-              row.date ||
-              row.created_at ||
-              row.createdAt ||
-              row.joined_at ||
-              new Date().toISOString(),
-            member:
-              normalizeText(row.member) ||
-              normalizeText(row.memberName) ||
-              normalizeText(row.member_name) ||
-              normalizeText(row.name) ||
-              normalizeText(row.full_name) ||
-              `Member #${index + 1}`,
-            email:
-              normalizeText(row.email) ||
-              normalizeText(row.member_email) ||
-              "No email",
-            status:
-              normalizeText(row.status || row.member_status, "pending").toLowerCase(),
-            payment:
-              normalizeText(row.payment || row.payment_status, "pending").toLowerCase(),
-            approvedReferrals: approved,
-            rewardEstimate: Number(
-              row.rewardEstimate ||
-                row.reward_estimate ||
-                row.estimated_rewards ||
-                row.estimatedRewards ||
-                approved * 7 ||
-                0
-            ),
-          };
         }
+      }
+    }
 
-        function normalizePayload(payload = {}) {
-          const root = unwrap(payload);
+    if (data.founders.available) {
+      const founders = data.founders;
 
-          const apiRows = Array.isArray(root.rows)
-            ? root.rows
-            : Array.isArray(root.reports)
-              ? root.reports
-              : Array.isArray(root.items)
-                ? root.items
-                : [];
+      if (
+        founders.maximumPerState !== 100 ||
+        founders.maximumSeats !== 5000 ||
+        ![
+          founders.paidSeats,
+          founders.reservedSeats,
+          founders.availableSpots
+        ].every(value => integer(value)) ||
+        founders.paidSeats +
+          founders.reservedSeats +
+          founders.availableSpots !== 5000 ||
+        !Array.isArray(founders.states) ||
+        founders.states.length !== 50
+      ) {
+        throw Error(
+          "Founder capacity could not be verified."
+        );
+      }
 
-          const normalizedRows = apiRows.length
-            ? apiRows.map(normalizeRow)
-            : defaultRows();
+      const seen = new Set();
 
-          const apiSummary = root.summary || {};
+      let paid = 0;
+      let reserved = 0;
+      let available = 0;
 
-          const paidMembers = normalizedRows.filter((row) =>
-            ["paid", "active", "current", "succeeded"].includes(row.payment)
-          ).length;
-
-          const deniedMembers = normalizedRows.filter((row) =>
-            ["denied", "cancelled", "canceled", "failed"].includes(row.status) ||
-            ["denied", "cancelled", "canceled", "failed"].includes(row.payment)
-          ).length;
-
-          const paymentPending = normalizedRows.filter((row) =>
-            ["pending", "payment_pending", "unpaid"].includes(row.payment)
-          ).length;
-
-          const approvedReferrals = normalizedRows.reduce(
-            (sum, row) => sum + Number(row.approvedReferrals || 0),
-            0
+      for (const state of founders.states) {
+        if (
+          !STATES.includes(state.stateCode) ||
+          seen.has(state.stateCode) ||
+          state.maximumFounders !== 100 ||
+          ![
+            state.paidSeats,
+            state.reservedSeats,
+            state.availableSpots
+          ].every(value => integer(value)) ||
+          state.paidSeats +
+            state.reservedSeats +
+            state.availableSpots !== 100
+        ) {
+          throw Error(
+            "State founder capacity could not be verified."
           );
-
-          const rewardEstimate = normalizedRows.reduce(
-            (sum, row) => sum + Number(row.rewardEstimate || 0),
-            0
-          );
-
-          return {
-            rows: normalizedRows,
-            summary: {
-              dailySignups:
-                Number(apiSummary.dailySignups || apiSummary.daily_signups) ||
-                normalizedRows.length,
-              paidMembers:
-                Number(apiSummary.paidMembers || apiSummary.paid_members) ||
-                paidMembers,
-              deniedMembers:
-                Number(apiSummary.deniedMembers || apiSummary.denied_members) ||
-                deniedMembers,
-              monthlyRewards:
-                Number(apiSummary.monthlyRewards || apiSummary.monthly_rewards) ||
-                rewardEstimate,
-              totalSignups:
-                Number(apiSummary.totalSignups || apiSummary.total_signups) ||
-                normalizedRows.length,
-              activePaidMembers:
-                Number(apiSummary.activePaidMembers || apiSummary.active_paid_members) ||
-                paidMembers,
-              paymentPending:
-                Number(apiSummary.paymentPending || apiSummary.payment_pending) ||
-                paymentPending,
-              approvedReferrals:
-                Number(apiSummary.approvedReferrals || apiSummary.approved_referrals) ||
-                approvedReferrals,
-              pendingReferrals:
-                Number(apiSummary.pendingReferrals || apiSummary.pending_referrals) ||
-                0,
-              totalRewardEstimate:
-                Number(apiSummary.totalRewardEstimate || apiSummary.total_reward_estimate) ||
-                rewardEstimate,
-            },
-          };
         }
 
-        function renderSummary() {
-          els.dailySignups.textContent = String(summary.dailySignups || 0);
-          els.paidMembers.textContent = String(summary.paidMembers || 0);
-          els.deniedMembers.textContent = String(summary.deniedMembers || 0);
-          els.monthlyRewards.textContent = money(summary.monthlyRewards || 0);
+        seen.add(state.stateCode);
 
-          els.totalSignups.textContent = String(summary.totalSignups || 0);
-          els.activePaidMembers.textContent = String(summary.activePaidMembers || 0);
-          els.paymentPending.textContent = String(summary.paymentPending || 0);
-          els.approvedReferrals.textContent = String(summary.approvedReferrals || 0);
-          els.pendingReferrals.textContent = String(summary.pendingReferrals || 0);
-          els.totalRewardEstimate.textContent = money(summary.totalRewardEstimate || 0);
+        paid += state.paidSeats;
+        reserved += state.reservedSeats;
+        available += state.availableSpots;
+      }
 
-          els.cardSubtitle.textContent = `${summary.totalSignups || 0} signups`;
-          els.cardStatus.textContent = `${summary.paidMembers || 0} Paid`;
-          els.cardRange.textContent = currentMonth();
-        }
+      if (
+        paid !== founders.paidSeats ||
+        reserved !== founders.reservedSeats ||
+        available !== founders.availableSpots
+      ) {
+        throw Error(
+          "Founder state totals do not reconcile."
+        );
+      }
+    }
 
-        function getFilteredRows() {
-          const search = normalizeText(els.searchInput.value).toLowerCase();
-          const status = normalizeText(els.statusFilter.value).toLowerCase();
+    if (data.growthPool.available) {
+      const pool = data.growthPool;
 
-          return rows.filter((row) => {
-            const matchesSearch =
-              !search ||
-              row.member.toLowerCase().includes(search) ||
-              row.email.toLowerCase().includes(search) ||
-              row.status.toLowerCase().includes(search) ||
-              row.payment.toLowerCase().includes(search);
+      if (
+        pool.ledgerSource !== "clr" ||
+        pool.sharedPoolCount !== 1 ||
+        pool.payoutIntervalMonths !== 3 ||
+        ![
+          pool.balanceCents,
+          pool.uncommittedCents
+        ].every(value => integer(value, true)) ||
+        ![
+          pool.ledger?.totalCents,
+          pool.allocatedFounderSharesCents,
+          pool.settledFounderPayoutsCents,
+          pool.contributionCount,
+          pool.totalMembersContributed
+        ].every(value => integer(value))
+      ) {
+        throw Error(
+          "The shared pool totals could not be verified."
+        );
+      }
+    }
 
-            const matchesStatus =
-              !status || row.status === status || row.payment === status;
+    return data;
+  }
 
-            return matchesSearch && matchesStatus;
-          });
-        }
+  function memberPage(body, expected) {
+    const data = body?.data;
+    const pagination = data?.pagination;
 
-        function renderTable() {
-          const filteredRows = getFilteredRows();
+    if (
+      body?.ok !== true ||
+      body.success !== true ||
+      data?.authenticated !== true ||
+      data.readOnly !== true ||
+      data.ledgerSource !== "clr" ||
+      !UUID.test(data.admin?.id || "") ||
+      ![
+        "canManageMembers",
+        "canManageRewards",
+        "canViewAuditLogs"
+      ].every(
+        key => data.admin.permissions?.[key] === true
+      ) ||
+      !pagination ||
+      Object.entries(expected).some(
+        ([key, value]) => data.filters?.[key] !== value
+      ) ||
+      ![
+        pagination.page,
+        pagination.limit,
+        pagination.total,
+        pagination.totalPages
+      ].every(value => integer(value)) ||
+      pagination.page !== expected.page ||
+      pagination.limit !== expected.limit ||
+      pagination.totalPages !==
+        Math.max(
+          1,
+          Math.ceil(pagination.total / pagination.limit)
+        ) ||
+      pagination.hasNextPage !==
+        (pagination.page < pagination.totalPages) ||
+      pagination.hasPreviousPage !==
+        (pagination.page > 1) ||
+      !Array.isArray(data.members) ||
+      data.members.length > pagination.limit ||
+      data.total !== pagination.total ||
+      data.count !== data.members.length
+    ) {
+      throw Error(
+        "The member report page could not be verified."
+      );
+    }
 
-          if (!filteredRows.length) {
-            els.reportsTableBody.innerHTML = `
-              <tr>
-                <td colspan="7">
-                  <div class="empty-box">No report rows found.</div>
-                </td>
-              </tr>
-            `;
-            return;
-          }
+    const seen = new Set();
 
-          els.reportsTableBody.innerHTML = filteredRows
-            .map(
-              (row) => `
-                <tr>
-                  <td>${escapeHtml(formatDate(row.date))}</td>
-                  <td>${escapeHtml(row.member)}</td>
-                  <td class="muted">${escapeHtml(row.email)}</td>
-                  <td>
-                    <span class="status-tag ${escapeHtml(row.status)}">
-                      ${escapeHtml(titleCase(row.status))}
-                    </span>
-                  </td>
-                  <td>
-                    <span class="status-tag ${escapeHtml(row.payment)}">
-                      ${escapeHtml(titleCase(row.payment))}
-                    </span>
-                  </td>
-                  <td>${escapeHtml(row.approvedReferrals)}</td>
-                  <td class="money">${escapeHtml(money(row.rewardEstimate))}</td>
-                </tr>
-              `
+    for (const member of data.members) {
+      if (
+        !UUID.test(member.id || "") ||
+        seen.has(member.id) ||
+        ![
+          "regular",
+          "founder",
+          "unknown"
+        ].includes(member.membershipType) ||
+        ![true, false, null].includes(member.active) ||
+        ![true, false, null].includes(
+          member.isLifetimeFounder
+        ) ||
+        typeof member.membershipVerified !== "boolean" ||
+        !nullable(member.rewards?.totalEarnedCents)
+      ) {
+        throw Error(
+          "A member report record could not be verified."
+        );
+      }
+
+      seen.add(member.id);
+
+      if (
+        member.isLifetimeFounder === true &&
+        (
+          member.membershipType !== "founder" ||
+          member.monthlyFeeAmount !== 0 ||
+          member.activationFeeAmount !== 0 ||
+          member.billingDay !== null ||
+          member.paymentRequired !== false ||
+          !STATES.includes(member.founderState) ||
+          !integer(member.founderSeatNumber) ||
+          member.founderSeatNumber < 1 ||
+          member.founderSeatNumber > 100
+        )
+      ) {
+        throw Error(
+          "Founder terms could not be verified."
+        );
+      }
+    }
+
+    return data;
+  }
+
+  function ledgerPage(data, expected) {
+    if (
+      data?.ok !== true ||
+      data.success !== true ||
+      data.readOnly !== true ||
+      data.ledgerSource !== "clr" ||
+      data.providerSettlementVerifiedByThisRead !== false ||
+      Object.entries(expected).some(
+        ([key, value]) => data.filters?.[key] !== value
+      ) ||
+      !Array.isArray(data.rows) ||
+      data.rows.length > expected.limit ||
+      data.pagination?.limit !== expected.limit ||
+      typeof data.pagination.hasMore !== "boolean" ||
+      (
+        data.pagination.hasMore
+          ? (
+              data.rows.length !== expected.limit ||
+              data.pagination.nextCursor !==
+                data.rows.at(-1)?.id
             )
-            .join("");
+          : data.pagination.nextCursor !== null
+      )
+    ) {
+      throw Error(
+        "The ledger report page could not be verified."
+      );
+    }
+
+    let previous = expected.after;
+
+    for (const row of data.rows) {
+      const statusOptions =
+        options[
+          expected.view === "awards"
+            ? "rewards"
+            : "payouts"
+        ];
+
+      if (
+        !UUID.test(row.id || "") ||
+        !UUID.test(row.memberId || "") ||
+        (previous && row.id <= previous) ||
+        !statusOptions.includes(row.status) ||
+        row.currency !== "USD" ||
+        !integer(row.amountCents) ||
+        row.amountCents < 1 ||
+        (
+          expected.status &&
+          row.status !== expected.status
+        ) ||
+        row.providerSettlementVerifiedByThisRead !== false ||
+        !isDate(row.createdAt)
+      ) {
+        throw Error(
+          "A ledger report record could not be verified."
+        );
+      }
+
+      previous = row.id;
+
+      if (expected.view === "items") {
+        if (
+          !UUID.test(row.batchId || "") ||
+          !UUID.test(row.awardId || "") ||
+          row.settlementRecorded !==
+            (row.status === "settled") ||
+          (
+            row.status === "settled" &&
+            !isDate(row.settledAt)
+          )
+        ) {
+          throw Error(
+            "Payout settlement records could not be verified."
+          );
         }
+      } else {
+        const amounts = {
+          direct: 700,
+          second_level: 100,
+          bonus: 10000
+        };
 
-        async function loadReports() {
-          setLoading(els.refreshButton, true, "Refreshing...");
-          els.reportStatusBadge.textContent = "Loading";
-          els.reportStatusBadge.className = "status-pill pending";
-
-          try {
-            const params = new URLSearchParams();
-            params.set("type", els.reportType.value || "monthly");
-
-            const status = normalizeText(els.statusFilter.value);
-            if (status) params.set("status", status);
-
-            const data = await fetchJson(`${API.reports}?${params.toString()}`);
-            if (!data) return;
-
-            const model = normalizePayload(data);
-
-            rows = model.rows;
-            summary = model.summary;
-
-            renderSummary();
-            renderTable();
-
-            els.reportStatusBadge.textContent = "Loaded";
-            els.reportStatusBadge.className = "status-pill";
-            showBanner("Reports loaded.", "success");
-          } catch (error) {
-            console.error("[admin/reports] load error:", error);
-
-            const model = normalizePayload({});
-            rows = model.rows;
-            summary = model.summary;
-
-            renderSummary();
-            renderTable();
-
-            els.reportStatusBadge.textContent = "Fallback";
-            els.reportStatusBadge.className = "status-pill pending";
-
-            showBanner(
-              error?.message || "Unable to load reports. Showing fallback report data.",
-              "warning"
-            );
-          } finally {
-            setLoading(els.refreshButton, false, "Refresh Reports");
-          }
+        if (
+          ![
+            "direct",
+            "second_level",
+            "bonus",
+            "founder_pool"
+          ].includes(row.awardKind) ||
+          (
+            amounts[row.awardKind] &&
+            row.amountCents !== amounts[row.awardKind]
+          ) ||
+          (
+            row.awardKind === "founder_pool" &&
+            !UUID.test(row.poolPeriodId || "")
+          ) ||
+          row.payoutEligibilityVerified !== false
+        ) {
+          throw Error(
+            "Recorded reward amounts could not be verified."
+          );
         }
+      }
+    }
 
-        function exportCsv() {
-          const filteredRows = getFilteredRows();
+    return data;
+  }
 
-          const headers = [
-            "Date",
-            "Member",
-            "Email",
-            "Status",
-            "Payment",
-            "Approved Referrals",
-            "Reward Estimate",
-          ];
+  function fillSummary() {
+    const data = snapshot;
+    const summary = data.summary;
 
-          const csvRows = [
-            headers,
-            ...filteredRows.map((row) => [
-              formatDate(row.date),
-              row.member,
-              row.email,
-              row.status,
-              row.payment,
-              row.approvedReferrals,
-              row.rewardEstimate,
-            ]),
-          ];
+    for (const [id, value] of Object.entries({
+      dailySignups: data.signups.today,
+      paidMembers: summary.activePaidMembers,
+      deniedMembers: summary.activeLifetimeFounders,
+      totalSignups: summary.totalMembers,
+      activePaidMembers: summary.activePaidMembers,
+      paymentPending: summary.pendingPayments,
+      approvedReferrals: data.referrals.available
+        ? data.referrals.direct
+        : null,
+      pendingReferrals: data.referrals.pending
+    })) {
+      el[id].textContent = count(value);
+    }
 
-          const csv = csvRows
-            .map((row) =>
-              row
-                .map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`)
-                .join(",")
+    el.monthlyRewards.textContent = money(
+      data.payouts.available
+        ? data.payouts.settledCents
+        : null
+    );
+
+    el.totalRewardEstimate.textContent = money(
+      data.referrals.recordedRewardCents
+    );
+
+    el.cardSubtitle.textContent =
+      `${count(summary.totalMembers)} registered accounts · ` +
+      `${count(summary.activeLifetimeFounders)} active lifetime founders`;
+
+    el.cardRange.textContent = date(data.fetchedAt);
+
+    const mode =
+      data.financialConfiguration?.expectedStripeLivemode === true
+        ? "LIVE"
+        : data.financialConfiguration?.expectedStripeLivemode === false
+          ? "TEST"
+          : "UNCONFIGURED";
+
+    el.cardStatus.textContent =
+      mode +
+      " · " +
+      (data.partial ? "Review required" : "Snapshot loaded");
+
+    el.reportStatusBadge.textContent =
+      data.partial ? "Partial snapshot" : "Snapshot loaded";
+
+    el.reportStatusBadge.className =
+      "status-pill" + (data.partial ? " pending" : "");
+  }
+
+  function metricRows(type) {
+    const data = snapshot;
+    const summary = data.summary;
+    const output = [];
+
+    const add = (
+      name,
+      value,
+      unit,
+      basis,
+      review = false
+    ) => {
+      output.push({
+        status:
+          value == null
+            ? "unavailable"
+            : review
+              ? "review"
+              : "known",
+        cells: [
+          name,
+          value == null
+            ? "Not verified"
+            : unit === "USD"
+              ? money(value)
+              : count(value),
+          unit,
+          value == null
+            ? "Unavailable"
+            : review
+              ? "Review required"
+              : "Recorded / stated basis",
+          basis,
+          date(data.fetchedAt),
+          "/api/admin/overview"
+        ]
+      });
+    };
+
+    if (type === "daily") {
+      add(
+        "New signup records today",
+        data.signups.today,
+        "records",
+        "America/New_York calendar day at snapshot time; not paid conversions"
+      );
+
+      add(
+        "Total signup records",
+        summary.totalMembers,
+        "records",
+        "All recorded accounts as of snapshot; not today only"
+      );
+    }
+
+    if (type === "monthly") {
+      add(
+        "Registered accounts",
+        summary.totalMembers,
+        "accounts",
+        "All signup records"
+      );
+
+      add(
+        "Benefits-active regular members",
+        summary.activeRegularMembers,
+        "members",
+        "Central entitlement; excludes founders"
+      );
+
+      add(
+        "Active lifetime founders",
+        summary.activeLifetimeFounders,
+        "members",
+        "Verified lifetime entitlement"
+      );
+
+      add(
+        "Regular monthly fee estimate",
+        data.revenue?.estimatedMonthlyMembershipCents ?? null,
+        "USD",
+        "Active regular members × $20; estimate, not collections"
+      );
+
+      add(
+        "Recorded settled payouts",
+        data.payouts.available
+          ? data.payouts.settledCents
+          : null,
+        "USD",
+        "All recorded payout history; not a monthly total",
+        data.payouts.requiresReview
+      );
+
+      add(
+        "Held rewards",
+        data.allowance.available
+          ? data.allowance.pendingCents
+          : null,
+        "USD",
+        "Ledger held awards; not available card funds",
+        data.allowance.requiresReview
+      );
+
+      add(
+        "Available rewards",
+        data.allowance.available
+          ? data.allowance.availableCents
+          : null,
+        "USD",
+        "Ledger available awards; server payout gates still apply",
+        data.allowance.requiresReview
+      );
+
+      add(
+        "Recorded referral earnings",
+        data.referrals.recordedRewardCents,
+        "USD",
+        "Nonreversed direct / second-level awards, including held"
+      );
+    }
+
+    if (type === "billing") {
+      const payments = data.payments;
+
+      for (const [name, key] of [
+        ["Collected", "collectedCents"],
+        ["Refunded", "refundedCents"],
+        ["Net after recorded refunds", "recordedNetCents"]
+      ]) {
+        add(
+          name,
+          payments.available ? payments[key] : null,
+          "USD",
+          "All CLR payment history; not bank settlement",
+          payments.requiresReview
+        );
+      }
+
+      for (const kind of [
+        "enrollment",
+        "monthly",
+        "arrears",
+        "founder"
+      ]) {
+        const category = payments.available
+          ? payments.kinds[kind]
+          : null;
+
+        add(
+          `${label(kind)} payment records`,
+          category?.count ?? null,
+          "records",
+          "Includes all stored payment statuses; not a paid-member count"
+        );
+
+        add(
+          `${label(kind)} recorded collections`,
+          category?.collectedCents ?? null,
+          "USD",
+          "All history; gross recorded collections before refunds",
+          payments.requiresReview
+        );
+      }
+    }
+
+    if (type === "founders") {
+      const founders = data.founders;
+
+      add(
+        "Active lifetime founders",
+        summary.activeLifetimeFounders,
+        "members",
+        "Verified entitlement; distinct from occupied paid seats"
+      );
+
+      add(
+        "Paid founder seats",
+        founders.available ? founders.paidSeats : null,
+        "seats",
+        "Occupied paid reservations; not calculated revenue"
+      );
+
+      add(
+        "Reserved founder seats",
+        founders.available ? founders.reservedSeats : null,
+        "seats",
+        "Occupied reservations; no automatic expiry release"
+      );
+
+      add(
+        "Available founder seats",
+        founders.available ? founders.availableSpots : null,
+        "seats",
+        "50 states × 100 capacity minus occupied reservations"
+      );
+
+      if (founders.available) {
+        for (const state of founders.states) {
+          add(
+            `${state.stateCode} paid founder seats`,
+            state.paidSeats,
+            "seats",
+            `${state.reservedSeats} reserved · ` +
+            `${state.availableSpots} available · 100 maximum`
+          );
+        }
+      }
+    }
+
+    if (type === "pool") {
+      const pool = data.growthPool;
+
+      for (const [name, key] of [
+        ["Recorded pool balance", "balanceCents"],
+        ["Uncommitted pool funds", "uncommittedCents"],
+        ["Allocated founder shares", "allocatedFounderSharesCents"],
+        ["Recorded settled founder payouts", "settledFounderPayoutsCents"]
+      ]) {
+        add(
+          name,
+          pool.available ? pool[key] : null,
+          "USD",
+          "One shared pool; 3-month payout interval; not verified provider cash",
+          pool.reconciliation?.requiresReview
+        );
+      }
+
+      add(
+        "Recorded monthly contributions",
+        pool.available ? pool.ledger.totalCents : null,
+        "USD",
+        "$2 per verified $20 monthly payment period; enrollment/founder fees excluded"
+      );
+
+      add(
+        "Contribution records",
+        pool.available ? pool.contributionCount : null,
+        "periods",
+        "Paid monthly allocation periods"
+      );
+
+      add(
+        "Distinct contributing members",
+        pool.available ? pool.totalMembersContributed : null,
+        "members",
+        "Unique monthly-paying members, not founder recipients"
+      );
+    }
+
+    return output;
+  }
+
+  function buildTable() {
+    const type = loadedType;
+
+    if (type === "signups") {
+      headers = [
+        "Joined (ET)",
+        "Member",
+        "Email",
+        "Membership / benefits",
+        "Payment status",
+        "Recorded earnings USD incl. held",
+        "Member ID"
+      ];
+
+      scope =
+        "Current member-directory server page. " +
+        "Search and membership-status filters run across the directory. " +
+        "Global summary uses a separate overview read.";
+
+      return pageData.members.map(member => ({
+        status: member.membershipStatus,
+        cells: [
+          date(member.createdAt),
+          text(member.fullName) || "Card Leo Member",
+          text(member.email) || "Not provided",
+          `${
+            member.isLifetimeFounder
+              ? `Lifetime founder · ${member.founderState} seat ${member.founderSeatNumber}`
+              : label(member.membershipType)
+          } · ${
+            member.active === true
+              ? "Benefits active"
+              : member.active === false
+                ? "Benefits inactive"
+                : "Benefits not verified"
+          }`,
+          label(member.paymentStatus) || "Not verified",
+          money(member.rewards.totalEarnedCents),
+          member.id
+        ]
+      }));
+    }
+
+    if (type === "rewards" || type === "payouts") {
+      headers = [
+        "Created (ET)",
+        "Member ID",
+        type === "rewards" ? "Award kind" : "Batch ID",
+        "Ledger status",
+        "Recorded amount USD",
+        "Hold release (ET)",
+        "Record ID"
+      ];
+
+      scope =
+        `Current ${type === "rewards" ? "reward-award" : "payout-item"} server page, ` +
+        "all recorded dates. Search filters this page only. " +
+        "Status filters run on the server. " +
+        "This list does not verify payout eligibility or provider settlement.";
+
+      return pageData.rows.map(row => ({
+        status: row.status,
+        cells: [
+          date(row.createdAt),
+          row.memberId,
+          type === "rewards"
+            ? label(row.awardKind)
+            : row.batchId,
+          label(row.status),
+          money(row.amountCents),
+          date(row.holdReleaseAt),
+          row.id
+        ]
+      }));
+    }
+
+    headers = [
+      "Metric",
+      "Value",
+      "Unit",
+      "Status",
+      "Basis",
+      "As of (ET)",
+      "Source"
+    ];
+
+    scope =
+      type === "daily"
+        ? (
+            "Today’s signup snapshot uses the America/New_York calendar day. " +
+            "Other metrics explicitly state their scope. " +
+            "No historical date-range report is claimed."
+          )
+        : (
+            "Current global snapshot and all-history recorded totals. " +
+            "Search/status filters affect these metric rows only. " +
+            "This is not a historical monthly statement or provider reconciliation."
+          );
+
+    return metricRows(type);
+  }
+
+  function renderTable() {
+    if (!snapshot || loadedToken !== token()) return;
+
+    let rows = buildTable();
+
+    if (loadedType !== "signups") {
+      const term =
+        el.searchInput.value.trim().toLowerCase();
+
+      const status = el.statusFilter.value;
+
+      rows = rows.filter(row =>
+        (
+          !term ||
+          row.cells.some(cell =>
+            String(cell).toLowerCase().includes(term)
+          )
+        ) &&
+        (!status || row.status === status)
+      );
+    }
+
+    table = rows;
+
+    for (let index = 0; index < 7; index += 1) {
+      el[`column${index}`].textContent = headers[index];
+    }
+
+    if (rows.length) {
+      el.reportsTableBody.replaceChildren(
+        ...rows.map(row => {
+          const tr = node("tr");
+          tr.append(...row.cells.map(cell => node("td", cell)));
+          return tr;
+        })
+      );
+    } else {
+      empty("No displayed rows match these filters.");
+    }
+
+    el.reportScope.textContent = scope;
+
+    el.pageLabel.textContent =
+      loadedType === "signups"
+        ? (
+            `Server page ${pageData.pagination.page} of ` +
+            `${pageData.pagination.totalPages} · ` +
+            `${count(pageData.total)} matching members · ` +
+            "CSV: this displayed page only"
+          )
+        : ["rewards", "payouts"].includes(loadedType)
+          ? (
+              `Server page ${cursors.length} · ` +
+              `${rows.length} displayed rows · ` +
+              `More server pages: ${pageData.pagination.hasMore ? "yes" : "no"} · ` +
+              "No global row total supplied"
             )
-            .join("\n");
+          : (
+              `${rows.length} displayed metric rows · ` +
+              "CSV includes only these rows"
+            );
 
-          const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement("a");
+    controls();
+  }
 
-          link.href = url;
-          link.download = `card-leo-reports-${currentMonth()}.csv`;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          URL.revokeObjectURL(url);
+  async function load(reset = false) {
+    if (leaving) return;
 
-          showBanner("CSV export created.", "success");
-        }
+    if (reset) {
+      page = 1;
+      cursors = [null];
+    }
 
-        async function handleLogout() {
-          if (!els.logoutButton) return;
+    const turn = ++serial;
 
-          const originalText = els.logoutButton.textContent;
-          els.logoutButton.disabled = true;
-          els.logoutButton.textContent = "Logging out...";
+    controller?.abort();
+    controller = new AbortController();
 
-          try {
-            await fetch(API.logout, {
-              method: "POST",
-              credentials: "include",
-              headers: {
-                Accept: "application/json",
-              },
-            });
+    const activeController = controller;
+    busy = true;
 
-            window.location.href = "/login.html";
-          } catch (error) {
-            console.error("[admin/reports] logout error:", error);
-            els.logoutButton.disabled = false;
-            els.logoutButton.textContent = originalText;
-            alert("We couldn't log you out right now. Please try again.");
-          }
-        }
+    clear();
+    controls();
 
-        els.refreshButton?.addEventListener("click", loadReports);
-        els.exportButton?.addEventListener("click", exportCsv);
-        els.applyFiltersButton?.addEventListener("click", () => {
-          renderTable();
-          showBanner("Filters applied.", "success");
+    notice(
+      "Verifying administrator access and loading recorded report data…"
+    );
+
+    let timer;
+
+    try {
+      const accessToken = token();
+
+      if (!accessToken) {
+        notice(
+          "Sign in with an administrator account to view reports.",
+          "error"
+        );
+
+        const link = node("a", " Open admin sign-in");
+        link.href = "/admin/index.html";
+        el.statusBanner.append(link);
+        return;
+      }
+
+      const type = el.reportType.value;
+      const status = el.statusFilter.value;
+      const search =
+        el.searchInput.value.trim().toLowerCase();
+      const limit = Number(el.limitFilter.value);
+
+      if (
+        !options[type] ||
+        (status && !options[type].includes(status)) ||
+        ![25, 50].includes(limit) ||
+        search.length > 200
+      ) {
+        throw Error("Use supported report filters.");
+      }
+
+      async function get(url) {
+        const response = await fetch(url, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: "application/json"
+          },
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          signal: activeController.signal
         });
 
-        els.searchInput?.addEventListener("input", renderTable);
-        els.statusFilter?.addEventListener("change", renderTable);
-        els.reportType?.addEventListener("change", loadReports);
-        els.logoutButton?.addEventListener("click", handleLogout);
+        if (response.status === 401) {
+          throw Error(
+            "Administrator sign-in is required. Use /admin/index.html."
+          );
+        }
 
-        loadReports();
-      })();
-    </script>
-  </body>
+        if (response.status === 403) {
+          throw Error(
+            "Member management, rewards management and audit permissions are required."
+          );
+        }
+
+        if (response.status === 429) {
+          throw Error(
+            "Too many requests. Wait before refreshing."
+          );
+        }
+
+        if (!response.ok) {
+          throw Error(
+            "Report records are unavailable. Refresh to try again."
+          );
+        }
+
+        return response.json();
+      }
+
+      timer = setTimeout(
+        () => activeController.abort(),
+        45000
+      );
+
+      const data = overview(
+        await get("/api/admin/overview")
+      );
+
+      if (turn !== serial || leaving) return;
+
+      let detail = null;
+
+      if (type === "signups") {
+        const expected = {
+          search,
+          status: status || "all",
+          page,
+          limit
+        };
+
+        const parameters = new URLSearchParams(
+          Object.entries(expected).map(
+            ([key, value]) => [key, String(value)]
+          )
+        );
+
+        detail = memberPage(
+          await get(`/api/admin/members?${parameters}`),
+          expected
+        );
+      }
+
+      if (type === "rewards" || type === "payouts") {
+        const expected = {
+          view: type === "rewards" ? "awards" : "items",
+          status: status || null,
+          limit,
+          after: cursors.at(-1)
+        };
+
+        const parameters = new URLSearchParams();
+
+        for (const [key, value] of Object.entries(expected)) {
+          if (value !== null) {
+            parameters.set(key, String(value));
+          }
+        }
+
+        detail = ledgerPage(
+          await get(`/api/admin/payouts?${parameters}`),
+          expected
+        );
+      }
+
+      if (turn !== serial || leaving) return;
+
+      if (accessToken !== token()) {
+        throw Error(
+          "The administrator session changed. Sign in and refresh."
+        );
+      }
+
+      snapshot = data;
+      pageData = detail;
+      loadedToken = accessToken;
+      loadedType = type;
+
+      fillSummary();
+      renderTable();
+
+      const review =
+        data.partial ||
+        detail?.partial ||
+        detail?.requiresReview;
+
+      notice(
+        review
+          ? (
+              "Report loaded with sections requiring review. " +
+              "Unknown amounts are —; exports contain displayed rows only."
+            )
+          : (
+              "Recorded report loaded. Global totals, estimates and " +
+              "page-specific records are labeled separately."
+            ),
+        review ? "warning" : "success"
+      );
+    } catch (error) {
+      if (turn !== serial || leaving) return;
+
+      clear();
+
+      notice(
+        error.name === "AbortError"
+          ? "The report request timed out. Refresh to try again."
+          : error.message || "Report data could not be verified.",
+        "error"
+      );
+    } finally {
+      clearTimeout(timer);
+
+      if (turn === serial) {
+        busy = false;
+        controls();
+      }
+    }
+  }
+
+  function csvCell(value) {
+    let cell = String(value ?? "Not verified");
+
+    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(cell)) {
+      cell = "'" + cell;
+    }
+
+    return '"' + cell.replaceAll('"', '""') + '"';
+  }
+
+  function exportCsv() {
+    if (
+      busy ||
+      !snapshot ||
+      !table.length ||
+      loadedToken !== token()
+    ) {
+      return;
+    }
+
+    const configuration = snapshot.financialConfiguration;
+
+    const mode =
+      configuration?.expectedStripeLivemode === true
+        ? "LIVE"
+        : configuration?.expectedStripeLivemode === false
+          ? "TEST"
+          : "UNCONFIGURED";
+
+    const lines = [
+      ["Card Leo report", loadedType],
+      ["Scope", scope],
+      ["Snapshot UTC", snapshot.fetchedAt],
+      ["Environment", mode],
+      [
+        "Read consistency",
+        "Independent reads; not a locked accounting snapshot"
+      ],
+      ["Provider cash verified", "false"],
+      ["Export scope", "Displayed rows only"],
+      [],
+      headers,
+      ...table.map(row => row.cells)
+    ];
+
+    const blob = new Blob(
+      [
+        lines
+          .map(row => row.map(csvCell).join(","))
+          .join("\r\n")
+      ],
+      {
+        type: "text/csv;charset=utf-8"
+      }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = node("a");
+
+    link.href = url;
+    link.download =
+      `cardleo-${loadedType}-displayed-rows.csv`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(
+      () => URL.revokeObjectURL(url),
+      1000
+    );
+
+    notice(
+      `${table.length} displayed rows exported. ` +
+      "This is not an export of all members, all ledger pages, " +
+      "or a historical monthly statement.",
+      "success"
+    );
+  }
+
+  function logout() {
+    if (leaving) return;
+
+    leaving = true;
+    serial += 1;
+    controller?.abort();
+
+    clear();
+    controls();
+
+    let failed = false;
+
+    for (const name of ["sessionStorage", "localStorage"]) {
+      try {
+        for (const key of KEYS) {
+          window[name].removeItem(key);
+        }
+
+        if (
+          KEYS.some(
+            key => window[name].getItem(key) !== null
+          )
+        ) {
+          failed = true;
+        }
+      } catch {
+        failed = true;
+      }
+    }
+
+    if (failed) {
+      leaving = false;
+      controls();
+
+      notice(
+        "The browser could not clear all saved admin-session values. " +
+        "Clear site storage before leaving a shared device.",
+        "error"
+      );
+
+      return;
+    }
+
+    window.location.assign("/admin/index.html");
+  }
+
+  el.refreshButton.addEventListener(
+    "click",
+    () => load()
+  );
+
+  el.applyFiltersButton.addEventListener(
+    "click",
+    () => load(true)
+  );
+
+  el.reportType.addEventListener("change", () => {
+    statusOptions();
+    load(true);
+  });
+
+  el.statusFilter.addEventListener(
+    "change",
+    () => load(true)
+  );
+
+  el.limitFilter.addEventListener(
+    "change",
+    () => load(true)
+  );
+
+  el.searchInput.addEventListener("input", () => {
+    if (!busy && loadedType !== "signups") {
+      renderTable();
+    }
+  });
+
+  el.searchInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      load(true);
+    }
+  });
+
+  el.exportButton.addEventListener(
+    "click",
+    exportCsv
+  );
+
+  el.logoutButton.addEventListener(
+    "click",
+    logout
+  );
+
+  el.previousPage.addEventListener("click", () => {
+    if (busy || !snapshot) return;
+
+    if (loadedType === "signups") {
+      if (page <= 1) return;
+      page -= 1;
+    } else {
+      if (cursors.length < 2) return;
+      cursors.pop();
+    }
+
+    load();
+  });
+
+  el.nextPage.addEventListener("click", () => {
+    if (busy || !snapshot) return;
+
+    if (loadedType === "signups") {
+      if (!pageData.pagination.hasNextPage) return;
+      page += 1;
+    } else {
+      if (!pageData?.pagination.hasMore) return;
+      cursors.push(pageData.pagination.nextCursor);
+    }
+
+    load();
+  });
+
+  window.addEventListener("pagehide", () => {
+    serial += 1;
+    controller?.abort();
+
+    clear();
+    controls();
+  });
+
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      busy = false;
+      leaving = false;
+      load();
+    }
+  });
+
+  window.CardLeoAdminReports = Object.freeze({
+    version: 55,
+    mode: "inline-55",
+    reload: () => load()
+  });
+
+  statusOptions();
+  load();
+})();
+</script>
+</body>
 </html>

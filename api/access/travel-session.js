@@ -7,7 +7,7 @@
  *
  * 1. Use the existing Card Leo /api/auth/me login flow.
  * 2. Resolve the authenticated member.
- * 3. Confirm membership eligibility.
+ * 3. Confirm regular or lifetime founder eligibility using verified File 25 entitlements.
  * 4. Reuse the permanent Access member identifier.
  * 5. Request a temporary Travel SDK session token.
  * 6. Return the temporary token without exposing the API key.
@@ -38,6 +38,11 @@
  * the authenticated server response, never from the request body.
  */
 
+// Dependencies are injectable for isolated tests; existing behavior is default.
+export function createTravelSessionHandler({
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  env = process.env,
+} = {}) {
 const DEFAULT_ACCESS_ENVIRONMENT = "stage";
 
 const DEFAULT_STAGE_TRAVEL_AUTH_URL =
@@ -117,7 +122,7 @@ function isObject(value) {
 
 function getEnv(name, fallback = "") {
   return normalizeString(
-    process.env[name] ?? fallback
+    env[name] ?? fallback
   );
 }
 
@@ -182,12 +187,14 @@ function setPrivateHeaders(res) {
     "private, no-store, no-cache, must-revalidate"
   );
 
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Vercel-CDN-Cache-Control", "no-store");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
 
   res.setHeader(
     "Vary",
-    "Cookie, Origin"
+    "Cookie, Authorization, Origin"
   );
 
   res.setHeader(
@@ -308,13 +315,18 @@ async function loadAuthenticatedMember(req) {
   let response;
 
   try {
-    response = await fetch(
+    response = await fetchImpl(
       `${origin}/api/auth/me`,
       {
         method: "GET",
 
         headers: {
           cookie: getHeader(req, "cookie"),
+          // File 25 validates bearer tokens and never falls back to cookies
+          // when an invalid bearer token was supplied.
+          ...(getHeader(req, "authorization")
+            ? { authorization: getHeader(req, "authorization") }
+            : {}),
           accept: "application/json",
         },
 
@@ -414,6 +426,14 @@ async function loadAuthenticatedMember(req) {
     };
   }
 
+  if (data.authenticated !== true && payload?.authenticated !== true) {
+    return {
+      error: "MEMBER_LOOKUP_INVALID_RESPONSE",
+      status: 502,
+      message: "Card Leo could not confirm your authenticated membership.",
+    };
+  }
+
   return {
     data,
   };
@@ -446,8 +466,50 @@ function resolveMember(data) {
 // Membership eligibility
 // -----------------------------------------------------------------------------
 
-function isEligibleMember(member) {
+function getVerifiedEntitlements(member, data = {}) {
+  const top = data.entitlements;
+  const nested = member?.entitlements;
+  const entitlements = isObject(top) ? top : nested;
+  const boolFields = [
+    "membershipActive", "isLifetimeFounder", "canAccessPortal",
+    "canUseBenefits", "requiresMonthlyPayment",
+  ];
+  if (!isObject(entitlements) ||
+      !["regular", "founder"].includes(entitlements.membershipType) ||
+      boolFields.some(field => typeof entitlements[field] !== "boolean")) {
+    throw createError(
+      "Card Leo could not verify your membership permissions. Please try again.",
+      "MEMBER_ENTITLEMENTS_UNAVAILABLE", 503
+    );
+  }
+  // Inconsistent aliases must not authorize a booking session.
+  if (isObject(top) && isObject(nested) &&
+      ["membershipType", ...boolFields].some(field => top[field] !== nested[field])) {
+    throw createError(
+      "Your membership information changed. Please try again.",
+      "MEMBER_ENTITLEMENTS_INCONSISTENT", 503
+    );
+  }
+  return entitlements;
+}
+
+function isEligibleMember(member, data = {}) {
   if (!isObject(member)) {
+    return false;
+  }
+
+  const entitlement = getVerifiedEntitlements(member, data);
+  if (!entitlement.canAccessPortal || !entitlement.membershipActive ||
+      !entitlement.canUseBenefits) {
+    return false;
+  }
+  if (entitlement.membershipType === "founder") {
+    // Only server-verified founder entitlements can replace monthly payment.
+    // Ignore stale regular payment/subscription/approval fields for this case.
+    return entitlement.isLifetimeFounder &&
+      entitlement.requiresMonthlyPayment === false;
+  }
+  if (entitlement.isLifetimeFounder || !entitlement.requiresMonthlyPayment) {
     return false;
   }
 
@@ -722,7 +784,7 @@ async function requestTravelSession({
   let response;
 
   try {
-    response = await fetch(
+    response = await fetchImpl(
       configuration.authUrl,
       {
         method: "POST",
@@ -791,8 +853,10 @@ async function requestTravelSession({
   }
 
   if (
+    data?.success === false || data?.ok === false ||
     typeof data?.session_token !== "string" ||
-    !data.session_token.trim()
+    !data.session_token.trim() ||
+    data.session_token.trim() === configuration.apiKey
   ) {
     throw createError(
       "Access Travel did not return a session token.",
@@ -810,7 +874,7 @@ async function requestTravelSession({
 // Handler
 // -----------------------------------------------------------------------------
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   setPrivateHeaders(res);
 
   if (req.method !== "POST") {
@@ -862,7 +926,7 @@ export default async function handler(req, res) {
 
     // Previous AMT sync failures do not block SDK member creation.
     // Continue to enforce Card Leo membership eligibility server-side.
-    if (!isEligibleMember(member)) {
+    if (!isEligibleMember(member, auth.data)) {
       return sendFailure(
         res,
         403,
@@ -932,3 +996,8 @@ export default async function handler(req, res) {
     );
   }
 }
+
+return handler;
+}
+
+export default createTravelSessionHandler();

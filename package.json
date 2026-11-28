@@ -6,7 +6,17 @@
   "scripts": {
     "local": "vercel dev",
     "dev": "vercel dev",
-    "start": "vercel dev"
+    "start": "vercel dev",
+    "test": "node --test tests/*.test.mjs",
+    "test:finance": "node --test tests/program-rules.test.mjs tests/payment-ledger.test.mjs tests/founders.integration.test.mjs tests/financial-sandbox.test.mjs tests/financial-tester.test.mjs",
+    "test:rules": "node --test tests/program-rules.test.mjs",
+    "test:ledger": "node --test tests/payment-ledger.test.mjs",
+    "test:founders": "node --test tests/founders.integration.test.mjs",
+    "test:sandbox": "node --test tests/financial-sandbox.test.mjs",
+    "test:tester": "node --test tests/financial-tester.test.mjs",
+    "audit:finance": "node scripts/audit-financial-readiness.mjs",
+    "audit:finance:update": "node scripts/audit-financial-readiness.mjs --write",
+    "audit:finance:check": "node scripts/audit-financial-readiness.mjs --check"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

@@ -1,1608 +1,1935 @@
-<!-- admin/payouts.html -->
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
-
-    <title>Admin Payouts | Card Leo Rewards</title>
-
-    <meta
-      name="description"
-      content="Card Leo Rewards admin payout dashboard for monthly referral rewards, payout batches, approved referrals, pending payouts, and paid member commissions."
-    />
-    <meta
-      name="keywords"
-      content="Card Leo Rewards admin, payouts, referral payouts, commissions, monthly rewards, payout batches"
-    />
-    <meta name="theme-color" content="#030303" />
-    <meta name="robots" content="noindex, nofollow" />
-
-    <link
-      rel="canonical"
-      href="https://www.cardleorewards.com/admin/payouts.html"
-    />
-    <link rel="stylesheet" href="/style.css" />
-    <link rel="stylesheet" href="/assets/css/admin.css" />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
-      rel="stylesheet"
-    />
-
-    <style>
-      :root {
-        --leo-black: #030303;
-        --leo-panel: rgba(9, 9, 9, 0.92);
-        --leo-gold: #e7b64f;
-        --leo-gold-2: #f7d98b;
-        --leo-white: #f8f3e7;
-        --leo-muted: rgba(248, 243, 231, 0.68);
-        --leo-muted-2: rgba(248, 243, 231, 0.5);
-        --leo-green: #48f06b;
-        --leo-red: #ff7676;
-        --leo-yellow: #ffd166;
-        --leo-line: rgba(231, 182, 79, 0.22);
-        --leo-shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
-        --sidebar-width: 290px;
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        margin: 0;
-        min-height: 100vh;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system,
-          BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: var(--leo-white);
-        background:
-          radial-gradient(circle at 84% 9%, rgba(231, 182, 79, 0.13), transparent 26%),
-          radial-gradient(circle at 55% 100%, rgba(231, 182, 79, 0.08), transparent 28%),
-          linear-gradient(180deg, #030303 0%, #080808 46%, #010101 100%);
-      }
-
-      a {
-        color: inherit;
-        text-decoration: none;
-      }
-
-      button,
-      input,
-      select {
-        font: inherit;
-      }
-
-      .admin-shell {
-        min-height: 100vh;
-        display: grid;
-        grid-template-columns: var(--sidebar-width) 1fr;
-        background:
-          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-          radial-gradient(circle at 72% 24%, rgba(231, 182, 79, 0.07), transparent 28%);
-        background-size: 96px 96px, auto;
-      }
-
-      .sidebar {
-        position: sticky;
-        top: 0;
-        height: 100vh;
-        overflow: auto;
-        padding: 30px 22px;
-        border-right: 1px solid rgba(231, 182, 79, 0.18);
-        background:
-          radial-gradient(circle at top, rgba(231, 182, 79, 0.12), transparent 30%),
-          rgba(0, 0, 0, 0.72);
-        backdrop-filter: blur(20px);
-      }
-
-      .brand-lockup {
-        text-align: center;
-        margin-bottom: 30px;
-      }
-
-      .lion-logo {
-        width: 128px;
-        height: 78px;
-        margin: 0 auto 8px;
-        display: grid;
-        place-items: center;
-        color: var(--leo-gold-2);
-        font-size: 2.8rem;
-        filter: drop-shadow(0 0 20px rgba(231, 182, 79, 0.3));
-      }
-
-      .brand-lockup h1 {
-        margin: 0;
-        font-family: "Playfair Display", serif;
-        font-size: 1.82rem;
-        line-height: 0.95;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-
-      .brand-lockup span {
-        display: block;
-        margin-top: 0.28rem;
-        color: var(--leo-gold);
-        font-size: 0.78rem;
-        font-weight: 800;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-      }
-
-      .side-nav {
-        display: grid;
-        gap: 8px;
-      }
-
-      .side-link,
-      .logout-btn {
-        display: flex;
-        align-items: center;
-        gap: 13px;
-        min-height: 52px;
-        width: 100%;
-        padding: 0 16px;
-        border-radius: 12px;
-        border: 1px solid transparent;
-        background: transparent;
-        color: rgba(248, 243, 231, 0.82);
-        font-size: 0.98rem;
-        font-weight: 700;
-        cursor: pointer;
-        transition: 0.22s ease;
-      }
-
-      .side-link:hover,
-      .logout-btn:hover,
-      .side-link.is-active {
-        color: #070707;
-        background: linear-gradient(135deg, #f7d98b, #b87912);
-        box-shadow: 0 16px 42px rgba(184, 121, 18, 0.24);
-      }
-
-      .side-icon {
-        width: 24px;
-        text-align: center;
-        font-size: 1.08rem;
-      }
-
-      .admin-card {
-        margin-top: 30px;
-        padding: 20px;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.24);
-        background:
-          radial-gradient(circle at top right, rgba(231, 182, 79, 0.16), transparent 36%),
-          rgba(255, 255, 255, 0.035);
-      }
-
-      .admin-card h2 {
-        margin: 0 0 10px;
-        color: var(--leo-gold-2);
-        font-size: 1.35rem;
-        line-height: 1.05;
-        text-transform: uppercase;
-      }
-
-      .admin-card p {
-        margin: 0;
-        color: var(--leo-muted);
-        line-height: 1.55;
-      }
-
-      .mobile-topbar {
-        display: none;
-      }
-
-      .main {
-        min-width: 0;
-        padding: 28px;
-      }
-
-      .panel {
-        position: relative;
-        overflow: hidden;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.24);
-        background:
-          radial-gradient(circle at 90% 10%, rgba(231, 182, 79, 0.14), transparent 34%),
-          linear-gradient(180deg, rgba(19, 19, 19, 0.92), rgba(4, 4, 4, 0.94));
-        box-shadow: var(--leo-shadow);
-      }
-
-      .panel-inner {
-        position: relative;
-        z-index: 1;
-        padding: 24px;
-      }
-
-      .top-grid {
-        display: grid;
-        grid-template-columns: 1fr minmax(280px, 420px);
-        gap: 20px;
-        margin-bottom: 20px;
-      }
-
-      .eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 16px;
-        color: var(--leo-gold);
-        text-transform: uppercase;
-        letter-spacing: 0.16em;
-        font-size: 0.72rem;
-        font-weight: 900;
-      }
-
-      .eyebrow::before {
-        content: "";
-        width: 30px;
-        height: 1px;
-        background: linear-gradient(90deg, var(--leo-gold), transparent);
-      }
-
-      .hero-title {
-        margin: 0;
-        font-size: clamp(2rem, 4vw, 3.2rem);
-        line-height: 1;
-        letter-spacing: -0.05em;
-      }
-
-      .hero-title span {
-        color: var(--leo-gold);
-      }
-
-      .hero-text {
-        max-width: 760px;
-        margin: 14px 0 0;
-        color: var(--leo-muted);
-        line-height: 1.75;
-      }
-
-      .hero-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-top: 26px;
-      }
-
-      .btn,
-      .status-pill,
-      .admin-badge {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        border-radius: 999px;
-        border: 1px solid transparent;
-        transition: 0.25s ease;
-        white-space: nowrap;
-      }
-
-      .btn {
-        min-height: 48px;
-        padding: 0 18px;
-        font-weight: 800;
-        cursor: pointer;
-      }
-
-      .btn-primary {
-        background: linear-gradient(135deg, #f7d98b 0%, #d89a22 52%, #8b5b0b 100%);
-        color: #080808;
-        box-shadow:
-          0 18px 42px rgba(216, 154, 34, 0.28),
-          inset 0 1px 0 rgba(255, 255, 255, 0.45);
-      }
-
-      .btn-primary:hover {
-        transform: translateY(-1px);
-        box-shadow:
-          0 22px 48px rgba(216, 154, 34, 0.34),
-          inset 0 1px 0 rgba(255, 255, 255, 0.45);
-      }
-
-      .btn-secondary {
-        background: rgba(255, 255, 255, 0.045);
-        border-color: rgba(231, 182, 79, 0.22);
-        color: var(--leo-white);
-      }
-
-      .btn-secondary:hover {
-        background: rgba(255, 255, 255, 0.08);
-      }
-
-      .btn-danger {
-        background: rgba(255, 118, 118, 0.12);
-        border-color: rgba(255, 118, 118, 0.24);
-        color: #ffd2d8;
-      }
-
-      .btn:disabled {
-        opacity: 0.7;
-        cursor: not-allowed;
-      }
-
-      .admin-badge,
-      .status-pill {
-        min-height: 34px;
-        padding: 0 12px;
-        font-size: 0.82rem;
-        font-weight: 800;
-      }
-
-      .admin-badge {
-        border-color: rgba(231, 182, 79, 0.36);
-        background: rgba(231, 182, 79, 0.12);
-        color: var(--leo-gold-2);
-      }
-
-      .status-pill {
-        background: rgba(72, 240, 107, 0.12);
-        border-color: rgba(72, 240, 107, 0.22);
-        color: #bfffe5;
-      }
-
-      .status-pill.pending {
-        background: rgba(255, 209, 102, 0.12);
-        border-color: rgba(255, 209, 102, 0.24);
-        color: #ffeaa6;
-      }
-
-      .status-pill.error {
-        background: rgba(255, 118, 118, 0.12);
-        border-color: rgba(255, 118, 118, 0.24);
-        color: #ffd2d8;
-      }
-
-      .black-card-preview {
-        min-height: 255px;
-        border-radius: 24px;
-        overflow: hidden;
-        padding: 22px;
-        background:
-          radial-gradient(circle at 82% 14%, rgba(247, 217, 139, 0.24), transparent 32%),
-          linear-gradient(145deg, #050505, #101010 46%, #000);
-        border: 1px solid rgba(231, 182, 79, 0.28);
-        box-shadow:
-          0 28px 70px rgba(0, 0, 0, 0.5),
-          inset 0 0 0 1px rgba(255, 255, 255, 0.045);
-      }
-
-      .black-card-top,
-      .black-card-bottom {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 1rem;
-      }
-
-      .black-card-logo {
-        display: grid;
-        place-items: center;
-        width: 64px;
-        height: 64px;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.35);
-        background: rgba(255, 255, 255, 0.05);
-        color: var(--leo-gold-2);
-        font-weight: 900;
-        letter-spacing: 0.08em;
-      }
-
-      .black-card-chip {
-        width: 54px;
-        height: 38px;
-        border-radius: 12px;
-        background:
-          linear-gradient(135deg, #f7d98b, #a66f10),
-          #d89a22;
-        box-shadow: 0 12px 28px rgba(216, 154, 34, 0.28);
-      }
-
-      .black-card-middle {
-        margin-top: 2.4rem;
-      }
-
-      .black-card-middle h2 {
-        margin: 0;
-        color: var(--leo-white);
-        font-size: clamp(1.5rem, 3vw, 2.1rem);
-        letter-spacing: -0.04em;
-      }
-
-      .black-card-middle p {
-        margin: 0.4rem 0 0;
-        color: var(--leo-muted);
-      }
-
-      .black-card-bottom {
-        margin-top: 2rem;
-        color: var(--leo-gold);
-        font-size: 0.78rem;
-        font-weight: 900;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-      }
-
-      .stat-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 16px;
-      }
-
-      .stat-card .panel-inner {
-        display: grid;
-        gap: 8px;
-        text-align: center;
-        min-height: 150px;
-        place-items: center;
-      }
-
-      .stat-label {
-        color: var(--leo-muted-2);
-        font-size: 0.78rem;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        font-weight: 900;
-      }
-
-      .stat-number {
-        color: var(--leo-gold);
-        font-size: clamp(1.6rem, 4vw, 2.35rem);
-        line-height: 1;
-        font-weight: 900;
-      }
-
-      .stat-note {
-        color: var(--leo-muted);
-        font-size: 0.9rem;
-        line-height: 1.45;
-      }
-
-      .content-grid {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 20px;
-        margin-top: 20px;
-      }
-
-      .section-title-row {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 18px;
-      }
-
-      .section-title-row h2,
-      .section-title-row h3 {
-        margin: 0;
-        color: var(--leo-white);
-        font-size: 1.45rem;
-        letter-spacing: -0.03em;
-      }
-
-      .section-title-row p {
-        margin: 8px 0 0;
-        color: var(--leo-muted);
-        line-height: 1.65;
-      }
-
-      .filters {
-        display: grid;
-        grid-template-columns: 1fr 180px 180px auto;
-        gap: 12px;
-        margin-bottom: 18px;
-      }
-
-      .filters input,
-      .filters select {
-        width: 100%;
-        min-height: 48px;
-        border-radius: 14px;
-        border: 1px solid rgba(231, 182, 79, 0.16);
-        background: rgba(255, 255, 255, 0.04);
-        color: var(--leo-white);
-        padding: 0 14px;
-        outline: none;
-      }
-
-      .filters input::placeholder {
-        color: rgba(248, 243, 231, 0.45);
-      }
-
-      .filters input:focus,
-      .filters select:focus {
-        border-color: rgba(231, 182, 79, 0.46);
-        box-shadow: 0 0 0 4px rgba(231, 182, 79, 0.08);
-      }
-
-      .table-wrap {
-        overflow: auto;
-        border-radius: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-      }
-
-      table {
-        width: 100%;
-        min-width: 980px;
-        border-collapse: collapse;
-      }
-
-      th,
-      td {
-        padding: 14px 16px;
-        text-align: left;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        vertical-align: middle;
-      }
-
-      th {
-        color: rgba(248, 243, 231, 0.6);
-        font-size: 0.76rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        background: rgba(255, 255, 255, 0.04);
-      }
-
-      td {
-        color: var(--leo-white);
-        font-size: 0.92rem;
-      }
-
-      tr:last-child td {
-        border-bottom: 0;
-      }
-
-      .member-cell {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-
-      .avatar {
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        flex: 0 0 auto;
-        background: rgba(231, 182, 79, 0.16);
-        border: 1px solid rgba(231, 182, 79, 0.22);
-        color: var(--leo-gold-2);
-        font-weight: 900;
-      }
-
-      .muted {
-        color: var(--leo-muted);
-      }
-
-      .money {
-        color: var(--leo-green);
-        font-weight: 900;
-      }
-
-      .status-tag {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 28px;
-        padding: 0 12px;
-        border-radius: 999px;
-        font-size: 0.8rem;
-        font-weight: 800;
-      }
-
-      .status-tag.pending {
-        color: #ffeaa6;
-        background: rgba(255, 209, 102, 0.12);
-        border: 1px solid rgba(255, 209, 102, 0.24);
-      }
-
-      .status-tag.approved {
-        color: #d9ffe2;
-        background: rgba(72, 240, 107, 0.14);
-        border: 1px solid rgba(72, 240, 107, 0.25);
-      }
-
-      .status-tag.paid {
-        color: #d9ffe2;
-        background: rgba(72, 240, 107, 0.14);
-        border: 1px solid rgba(72, 240, 107, 0.25);
-      }
-
-      .status-tag.failed,
-      .status-tag.cancelled {
-        color: #ffd2d8;
-        background: rgba(255, 118, 118, 0.12);
-        border: 1px solid rgba(255, 118, 118, 0.24);
-      }
-
-      .row-actions {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-
-      .mini-btn {
-        min-height: 34px;
-        padding: 0 10px;
-        border-radius: 999px;
-        border: 1px solid rgba(231, 182, 79, 0.18);
-        background: rgba(255, 255, 255, 0.04);
-        color: var(--leo-white);
-        cursor: pointer;
-        font-size: 0.78rem;
-        font-weight: 800;
-      }
-
-      .mini-btn.pay {
-        color: #06120a;
-        border-color: transparent;
-        background: linear-gradient(135deg, #a6ffd0, #48f06b);
-      }
-
-      .mini-btn.danger {
-        color: #ffd2d8;
-        border-color: rgba(255, 118, 118, 0.24);
-        background: rgba(255, 118, 118, 0.1);
-      }
-
-      .batch-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 20px;
-      }
-
-      .summary-grid {
-        display: grid;
-        gap: 12px;
-      }
-
-      .summary-row {
-        display: flex;
-        justify-content: space-between;
-        gap: 1rem;
-        padding: 14px;
-        border-radius: 16px;
-        background: rgba(255, 255, 255, 0.035);
-        border: 1px solid rgba(231, 182, 79, 0.14);
-      }
-
-      .summary-row span {
-        color: var(--leo-muted);
-      }
-
-      .summary-row strong {
-        color: var(--leo-gold-2);
-        text-align: right;
-      }
-
-      .status-banner {
-        display: none;
-        margin-bottom: 18px;
-        padding: 14px 16px;
-        border-radius: 16px;
-        border: 1px solid rgba(231, 182, 79, 0.18);
-        background: rgba(255, 255, 255, 0.04);
-        color: var(--leo-muted);
-      }
-
-      .status-banner.show {
-        display: block;
-      }
-
-      .status-banner.success {
-        color: #bfffe5;
-        border-color: rgba(72, 240, 107, 0.24);
-        background: rgba(72, 240, 107, 0.1);
-      }
-
-      .status-banner.error {
-        color: #ffd2d8;
-        border-color: rgba(255, 118, 118, 0.24);
-        background: rgba(255, 118, 118, 0.1);
-      }
-
-      .status-banner.warning {
-        color: #ffeaa6;
-        border-color: rgba(255, 209, 102, 0.24);
-        background: rgba(255, 209, 102, 0.1);
-      }
-
-      .empty-box {
-        padding: 18px;
-        border-radius: 16px;
-        border: 1px dashed rgba(255, 255, 255, 0.16);
-        color: var(--leo-muted);
-        text-align: center;
-      }
-
-      .footer-note {
-        margin-top: 22px;
-        text-align: center;
-        color: var(--leo-muted-2);
-        font-size: 0.86rem;
-      }
-
-      @media (max-width: 1180px) {
-        .admin-shell {
-          grid-template-columns: 1fr;
-        }
-
-        .sidebar {
-          display: none;
-        }
-
-        .mobile-topbar {
-          display: flex;
-          position: sticky;
-          top: 0;
-          z-index: 50;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          padding: 14px 18px;
-          border-bottom: 1px solid rgba(231, 182, 79, 0.18);
-          background: rgba(0, 0, 0, 0.82);
-          backdrop-filter: blur(18px);
-        }
-
-        .mobile-topbar strong {
-          color: var(--leo-gold-2);
-        }
-
-        .top-grid,
-        .batch-grid {
-          grid-template-columns: 1fr;
-        }
-
-        .stat-grid {
-          grid-template-columns: repeat(2, 1fr);
-        }
-
-        .filters {
-          grid-template-columns: 1fr 1fr;
-        }
-      }
-
-      @media (max-width: 760px) {
-        .main {
-          padding: 18px;
-        }
-
-        .stat-grid,
-        .filters {
-          grid-template-columns: 1fr;
-        }
-
-        .section-title-row,
-        .summary-row,
-        .black-card-bottom {
-          flex-direction: column;
-        }
-
-        .summary-row strong {
-          text-align: left;
-        }
-
-        .hero-actions,
-        .btn {
-          width: 100%;
-        }
-      }
-    </style>
-  </head>
-
-  <body data-require-auth data-cardleo-admin-guard="auto">
-    <div class="mobile-topbar">
-      <strong>Card Leo Admin</strong>
-      <a href="/admin/payouts.html" class="admin-badge">Payouts</a>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Admin Payouts | Card Leo Rewards</title>
+<meta name="description" content="Card Leo Rewards administrator dashboard for recorded reward awards, approved payout batches, payout items, and saved-attempt reconciliation." />
+<meta name="keywords" content="Card Leo Rewards admin, payouts, referral payouts, commissions, monthly rewards, payout batches" />
+<meta name="theme-color" content="#030303" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<link rel="canonical" href="https://www.cardleorewards.com/admin/payouts.html" />
+<link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/assets/css/admin.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet" />
+
+<style>
+:root {
+  --leo-black: #030303;
+  --leo-panel: rgba(9, 9, 9, 0.92);
+  --leo-gold: #e7b64f;
+  --leo-gold-2: #f7d98b;
+  --leo-white: #f8f3e7;
+  --leo-muted: rgba(248, 243, 231, 0.68);
+  --leo-muted-2: rgba(248, 243, 231, 0.5);
+  --leo-green: #48f06b;
+  --leo-red: #ff7676;
+  --leo-yellow: #ffd166;
+  --leo-line: rgba(231, 182, 79, 0.22);
+  --leo-shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
+  --sidebar-width: 290px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--leo-white);
+  background:
+    radial-gradient(circle at 84% 9%, rgba(231, 182, 79, 0.13), transparent 26%),
+    radial-gradient(circle at 55% 100%, rgba(231, 182, 79, 0.08), transparent 28%),
+    linear-gradient(180deg, #030303 0%, #080808 46%, #010101 100%);
+}
+a { color: inherit; text-decoration: none; }
+button, input, select { font: inherit; }
+.admin-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    radial-gradient(circle at 72% 24%, rgba(231, 182, 79, 0.07), transparent 28%);
+  background-size: 96px 96px, auto;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
+  padding: 30px 22px;
+  border-right: 1px solid rgba(231, 182, 79, 0.18);
+  background:
+    radial-gradient(circle at top, rgba(231, 182, 79, 0.12), transparent 30%),
+    rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(20px);
+}
+.brand-lockup { text-align: center; margin-bottom: 30px; }
+.lion-logo {
+  width: 128px;
+  height: 78px;
+  margin: 0 auto 8px;
+  display: grid;
+  place-items: center;
+  color: var(--leo-gold-2);
+  font-size: 2.8rem;
+  filter: drop-shadow(0 0 20px rgba(231, 182, 79, 0.3));
+}
+.brand-lockup h1 {
+  margin: 0;
+  font-family: "Playfair Display", serif;
+  font-size: 1.82rem;
+  line-height: 0.95;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.brand-lockup span {
+  display: block;
+  margin-top: 0.28rem;
+  color: var(--leo-gold);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.side-nav { display: grid; gap: 8px; }
+.side-link, .logout-btn {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 52px;
+  width: 100%;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(248, 243, 231, 0.82);
+  font-size: 0.98rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.22s ease;
+}
+.side-link:hover, .logout-btn:hover, .side-link.is-active {
+  color: #070707;
+  background: linear-gradient(135deg, #f7d98b, #b87912);
+  box-shadow: 0 16px 42px rgba(184, 121, 18, 0.24);
+}
+.side-icon { width: 24px; text-align: center; font-size: 1.08rem; }
+.admin-card {
+  margin-top: 30px;
+  padding: 20px;
+  border-radius: 22px;
+  border: 1px solid rgba(231, 182, 79, 0.24);
+  background:
+    radial-gradient(circle at top right, rgba(231, 182, 79, 0.16), transparent 36%),
+    rgba(255, 255, 255, 0.035);
+}
+.admin-card h2 {
+  margin: 0 0 10px;
+  color: var(--leo-gold-2);
+  font-size: 1.35rem;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+.admin-card p { margin: 0; color: var(--leo-muted); line-height: 1.55; }
+.mobile-topbar { display: none; }
+.main { min-width: 0; padding: 28px; }
+.panel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(231, 182, 79, 0.24);
+  background:
+    radial-gradient(circle at 90% 10%, rgba(231, 182, 79, 0.14), transparent 34%),
+    linear-gradient(180deg, rgba(19, 19, 19, 0.92), rgba(4, 4, 4, 0.94));
+  box-shadow: var(--leo-shadow);
+}
+.panel-inner { position: relative; z-index: 1; padding: 24px; }
+.top-grid {
+  display: grid;
+  grid-template-columns: 1fr minmax(280px, 420px);
+  gap: 20px;
+  margin-bottom: 20px;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  color: var(--leo-gold);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+.eyebrow::before {
+  content: "";
+  width: 30px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--leo-gold), transparent);
+}
+.hero-title {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+.hero-title span { color: var(--leo-gold); }
+.hero-text {
+  max-width: 760px;
+  margin: 14px 0 0;
+  color: var(--leo-muted);
+  line-height: 1.75;
+}
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+.btn, .status-pill, .admin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: 0.25s ease;
+  white-space: nowrap;
+}
+.btn { min-height: 48px; padding: 0 18px; font-weight: 800; cursor: pointer; }
+.btn-primary {
+  background: linear-gradient(135deg, #f7d98b 0%, #d89a22 52%, #8b5b0b 100%);
+  color: #080808;
+  box-shadow: 0 18px 42px rgba(216, 154, 34, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 22px 48px rgba(216, 154, 34, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(231, 182, 79, 0.22);
+  color: var(--leo-white);
+}
+.btn-secondary:hover { background: rgba(255, 255, 255, 0.08); }
+.btn-danger {
+  background: rgba(255, 118, 118, 0.12);
+  border-color: rgba(255, 118, 118, 0.24);
+  color: #ffd2d8;
+}
+.btn:disabled { opacity: 0.7; cursor: not-allowed; }
+.admin-badge, .status-pill {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+.admin-badge {
+  border-color: rgba(231, 182, 79, 0.36);
+  background: rgba(231, 182, 79, 0.12);
+  color: var(--leo-gold-2);
+}
+.status-pill {
+  background: rgba(72, 240, 107, 0.12);
+  border-color: rgba(72, 240, 107, 0.22);
+  color: #bfffe5;
+}
+.status-pill.pending {
+  background: rgba(255, 209, 102, 0.12);
+  border-color: rgba(255, 209, 102, 0.24);
+  color: #ffeaa6;
+}
+.status-pill.error {
+  background: rgba(255, 118, 118, 0.12);
+  border-color: rgba(255, 118, 118, 0.24);
+  color: #ffd2d8;
+}
+.black-card-preview {
+  min-height: 255px;
+  border-radius: 24px;
+  overflow: hidden;
+  padding: 22px;
+  background:
+    radial-gradient(circle at 82% 14%, rgba(247, 217, 139, 0.24), transparent 32%),
+    linear-gradient(145deg, #050505, #101010 46%, #000);
+  border: 1px solid rgba(231, 182, 79, 0.28);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.045);
+}
+.black-card-top, .black-card-bottom {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.black-card-logo {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 22px;
+  border: 1px solid rgba(231, 182, 79, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--leo-gold-2);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.black-card-chip {
+  width: 54px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f7d98b, #a66f10), #d89a22;
+  box-shadow: 0 12px 28px rgba(216, 154, 34, 0.28);
+}
+.black-card-middle { margin-top: 2.4rem; }
+.black-card-middle h2 {
+  margin: 0;
+  color: var(--leo-white);
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  letter-spacing: -0.04em;
+}
+.black-card-middle p { margin: 0.4rem 0 0; color: var(--leo-muted); }
+.black-card-bottom {
+  margin-top: 2rem;
+  color: var(--leo-gold);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.stat-card .panel-inner {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  min-height: 150px;
+  place-items: center;
+}
+.stat-label {
+  color: var(--leo-muted-2);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 900;
+}
+.stat-number {
+  color: var(--leo-gold);
+  font-size: clamp(1.6rem, 4vw, 2.35rem);
+  line-height: 1;
+  font-weight: 900;
+}
+.stat-note { color: var(--leo-muted); font-size: 0.9rem; line-height: 1.45; }
+.content-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  margin-top: 20px;
+}
+.section-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.section-title-row h2, .section-title-row h3 {
+  margin: 0;
+  color: var(--leo-white);
+  font-size: 1.45rem;
+  letter-spacing: -0.03em;
+}
+.section-title-row p { margin: 8px 0 0; color: var(--leo-muted); line-height: 1.65; }
+.filters {
+  display: grid;
+  grid-template-columns: 1fr 180px 180px auto;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.filters input, .filters select {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(231, 182, 79, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--leo-white);
+  padding: 0 14px;
+  outline: none;
+}
+.filters input::placeholder { color: rgba(248, 243, 231, 0.45); }
+.filters input:focus, .filters select:focus {
+  border-color: rgba(231, 182, 79, 0.46);
+  box-shadow: 0 0 0 4px rgba(231, 182, 79, 0.08);
+}
+.table-wrap {
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+table { width: 100%; min-width: 980px; border-collapse: collapse; }
+th, td {
+  padding: 14px 16px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  vertical-align: middle;
+}
+th {
+  color: rgba(248, 243, 231, 0.6);
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.04);
+}
+td { color: var(--leo-white); font-size: 0.92rem; }
+tr:last-child td { border-bottom: 0; }
+.member-cell { display: flex; align-items: center; gap: 10px; }
+.avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  background: rgba(231, 182, 79, 0.16);
+  border: 1px solid rgba(231, 182, 79, 0.22);
+  color: var(--leo-gold-2);
+  font-weight: 900;
+}
+.muted { color: var(--leo-muted); }
+.money { color: var(--leo-green); font-weight: 900; }
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+.status-tag.pending {
+  color: #ffeaa6;
+  background: rgba(255, 209, 102, 0.12);
+  border: 1px solid rgba(255, 209, 102, 0.24);
+}
+.status-tag.approved, .status-tag.paid {
+  color: #d9ffe2;
+  background: rgba(72, 240, 107, 0.14);
+  border: 1px solid rgba(72, 240, 107, 0.25);
+}
+.status-tag.failed, .status-tag.cancelled {
+  color: #ffd2d8;
+  background: rgba(255, 118, 118, 0.12);
+  border: 1px solid rgba(255, 118, 118, 0.24);
+}
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mini-btn {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(231, 182, 79, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--leo-white);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.mini-btn.pay {
+  color: #06120a;
+  border-color: transparent;
+  background: linear-gradient(135deg, #a6ffd0, #48f06b);
+}
+.mini-btn.danger {
+  color: #ffd2d8;
+  border-color: rgba(255, 118, 118, 0.24);
+  background: rgba(255, 118, 118, 0.1);
+}
+.batch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.summary-grid { display: grid; gap: 12px; }
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(231, 182, 79, 0.14);
+}
+.summary-row span { color: var(--leo-muted); }
+.summary-row strong { color: var(--leo-gold-2); text-align: right; }
+.status-banner {
+  display: none;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(231, 182, 79, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--leo-muted);
+}
+.status-banner.show { display: block; }
+.status-banner.success {
+  color: #bfffe5;
+  border-color: rgba(72, 240, 107, 0.24);
+  background: rgba(72, 240, 107, 0.1);
+}
+.status-banner.error {
+  color: #ffd2d8;
+  border-color: rgba(255, 118, 118, 0.24);
+  background: rgba(255, 118, 118, 0.1);
+}
+.status-banner.warning {
+  color: #ffeaa6;
+  border-color: rgba(255, 209, 102, 0.24);
+  background: rgba(255, 209, 102, 0.1);
+}
+.empty-box {
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  color: var(--leo-muted);
+  text-align: center;
+}
+.footer-note {
+  margin-top: 22px;
+  text-align: center;
+  color: var(--leo-muted-2);
+  font-size: 0.86rem;
+}
+@media (max-width: 1180px) {
+  .admin-shell { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .mobile-topbar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(231, 182, 79, 0.18);
+    background: rgba(0, 0, 0, 0.82);
+    backdrop-filter: blur(18px);
+  }
+  .mobile-topbar strong { color: var(--leo-gold-2); }
+  .top-grid, .batch-grid { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .filters { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .main { padding: 18px; }
+  .stat-grid, .filters { grid-template-columns: 1fr; }
+  .section-title-row, .summary-row, .black-card-bottom { flex-direction: column; }
+  .summary-row strong { text-align: left; }
+  .hero-actions, .btn { width: 100%; }
+}
+</style>
+
+<style>
+.workflow-panel { margin-bottom: 20px; }
+.workflow-panel p { color: var(--leo-muted); line-height: 1.65; }
+.filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.filters input, .filters select { min-width: 0; }
+.pagination {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+.pagination > div { display: flex; gap: .5rem; }
+.summary-row strong, td { overflow-wrap: anywhere; }
+.mini-btn:disabled { opacity: .5; cursor: not-allowed; }
+.status-tag.unknown, .status-tag.processing, .status-tag.held { color: #ffeaa6; }
+.status-tag.settled, .status-tag.available { color: #bfffe5; }
+:focus-visible { outline: 3px solid var(--leo-gold-2); outline-offset: 3px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  .filters { grid-template-columns: 1fr; }
+  .pagination { align-items: stretch; flex-direction: column; }
+  .pagination > div { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+</style>
+</head>
+
+<body data-admin-payouts-version="54" data-admin-payouts-controller="inline">
+<div class="mobile-topbar">
+  <strong>Card Leo Admin</strong>
+  <a href="/admin/payouts.html" class="admin-badge">Payouts</a>
+</div>
+
+<div class="admin-shell">
+  <aside class="sidebar">
+    <div class="brand-lockup">
+      <div class="lion-logo" aria-hidden="true">♛</div>
+      <h1>Card Leo</h1>
+      <span>Admin</span>
     </div>
 
-    <div class="admin-shell">
-      <aside class="sidebar">
-        <div class="brand-lockup">
-          <div class="lion-logo" aria-hidden="true">♛</div>
-          <h1>Card Leo</h1>
-          <span>Admin</span>
+    <nav class="side-nav" aria-label="Admin navigation">
+      <a class="side-link" href="/admin/dashboard.html">
+        <span class="side-icon">⌂</span><span>Dashboard</span>
+      </a>
+      <a class="side-link" href="/admin/founders.html">
+        <span class="side-icon">♔</span><span>Founders</span>
+      </a>
+      <a class="side-link" href="/admin/members.html">
+        <span class="side-icon">▣</span><span>Members</span>
+      </a>
+      <a class="side-link" href="/admin/rewards.html">
+        <span class="side-icon">🎁</span><span>Rewards</span>
+      </a>
+      <a class="side-link is-active" href="/admin/payouts.html">
+        <span class="side-icon">▱</span><span>Payouts</span>
+      </a>
+      <a class="side-link" href="/admin/reports.html">
+        <span class="side-icon">◷</span><span>Reports</span>
+      </a>
+      <a class="side-link" href="/portal/index.html">
+        <span class="side-icon">♚</span><span>Portal View</span>
+      </a>
+      <button class="logout-btn" type="button" id="logoutButton">
+        <span class="side-icon">↪</span><span>Logout</span>
+      </button>
+    </nav>
+
+    <div class="admin-card">
+      <h2>Payout Control</h2>
+      <p>Review ledger awards, prepare approved batches, and process or reconcile saved payout items.</p>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div id="statusBanner" class="status-banner" role="status" aria-live="polite"></div>
+    <div id="actionResult" class="status-banner" role="status" aria-live="polite"></div>
+
+    <section class="top-grid">
+      <article class="panel">
+        <div class="panel-inner">
+          <div class="eyebrow">Admin Payouts</div>
+          <h1 class="hero-title">Verified <span>reward payouts.</span></h1>
+          <p class="hero-text">
+            Review recorded awards and payout items. Create mirrors before preparing a batch.
+            Preparing a batch approves it; processing an item can initiate a transfer.
+          </p>
+          <div class="hero-actions">
+            <button class="btn btn-primary" id="generateBatchButton" type="button">
+              Prepare / Approve Batch
+            </button>
+            <button class="btn btn-secondary" id="refreshButton" type="button">
+              Refresh Payouts
+            </button>
+            <a class="btn btn-secondary" href="/admin/reports.html">View Reports</a>
+          </div>
         </div>
+      </article>
 
-        <nav class="side-nav" aria-label="Admin navigation">
-          <a class="side-link" href="/admin/members.html">
-            <span class="side-icon">▣</span>
-            <span>Members</span>
-          </a>
-
-          <a class="side-link" href="/admin/rewards.html">
-            <span class="side-icon">🎁</span>
-            <span>Rewards</span>
-          </a>
-
-          <a class="side-link is-active" href="/admin/payouts.html">
-            <span class="side-icon">▱</span>
-            <span>Payouts</span>
-          </a>
-
-          <a class="side-link" href="/admin/reports.html">
-            <span class="side-icon">◷</span>
-            <span>Reports</span>
-          </a>
-
-          <a class="side-link" href="/portal/index.html">
-            <span class="side-icon">♚</span>
-            <span>Portal View</span>
-          </a>
-
-          <button class="logout-btn" type="button" id="logoutButton">
-            <span class="side-icon">↪</span>
-            <span>Logout</span>
-          </button>
-        </nav>
-
-        <div class="admin-card">
-          <h2>Payout Control</h2>
-          <p>Generate monthly batches, review pending rewards, and mark payouts as paid.</p>
+      <aside class="black-card-preview">
+        <div class="black-card-top">
+          <div class="black-card-logo">CL</div>
+          <div class="black-card-chip"></div>
+        </div>
+        <div class="black-card-middle">
+          <h2>Admin Payouts</h2>
+          <p id="cardSubtitle">Loading verified payout records…</p>
+        </div>
+        <div class="black-card-bottom">
+          <span id="cardWindow">Pool: every 3 months</span>
+          <span id="cardStatus">Not verified</span>
         </div>
       </aside>
+    </section>
 
-      <main class="main">
-        <div id="statusBanner" class="status-banner"></div>
-
-        <section class="top-grid">
-          <article class="panel">
-            <div class="panel-inner">
-              <div class="eyebrow">Admin Payouts</div>
-
-              <h1 class="hero-title">
-                Monthly <span>reward payouts.</span>
-              </h1>
-
-              <p class="hero-text">
-                Review approved referral rewards, generate monthly payout batches,
-                mark payouts as paid, and track the 1st–3rd payout preparation window.
-              </p>
-
-              <div class="hero-actions">
-                <button class="btn btn-primary" id="generateBatchButton" type="button">
-                  Generate Monthly Batch
-                </button>
-
-                <button class="btn btn-secondary" id="refreshButton" type="button">
-                  Refresh Payouts
-                </button>
-
-                <a class="btn btn-secondary" href="/admin/reports.html">
-                  View Reports
-                </a>
-              </div>
-            </div>
-          </article>
-
-          <aside class="black-card-preview">
-            <div class="black-card-top">
-              <div class="black-card-logo">CL</div>
-              <div class="black-card-chip"></div>
-            </div>
-
-            <div class="black-card-middle">
-              <h2>Admin Payouts</h2>
-              <p id="cardSubtitle">Monthly reward control</p>
-            </div>
-
-            <div class="black-card-bottom">
-              <span id="cardWindow">1st–3rd Window</span>
-              <span id="cardStatus">Ready</span>
-            </div>
-          </aside>
-        </section>
-
-        <section class="stat-grid">
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Pending Payouts</div>
-              <div class="stat-number" id="pendingPayouts">0</div>
-              <div class="stat-note">Rewards waiting to be paid.</div>
-            </div>
-          </article>
-
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Pending Amount</div>
-              <div class="stat-number" id="pendingAmount">$0</div>
-              <div class="stat-note">Estimated unpaid rewards.</div>
-            </div>
-          </article>
-
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Paid This Month</div>
-              <div class="stat-number" id="paidThisMonth">$0</div>
-              <div class="stat-note">Completed monthly payouts.</div>
-            </div>
-          </article>
-
-          <article class="panel stat-card">
-            <div class="panel-inner">
-              <div class="stat-label">Approved Referrals</div>
-              <div class="stat-number" id="approvedReferrals">0</div>
-              <div class="stat-note">Approved rewards this cycle.</div>
-            </div>
-          </article>
-        </section>
-
-        <section class="content-grid">
-          <article class="panel">
-            <div class="panel-inner">
-              <div class="section-title-row">
-                <div>
-                  <h2>Payout Queue</h2>
-                  <p>
-                    Review pending, approved, and paid reward payouts. Approved
-                    referral rewards are based on $7 per approved referral.
-                  </p>
-                </div>
-
-                <span class="status-pill pending" id="queueStatusBadge">
-                  Loading
-                </span>
-              </div>
-
-              <div class="filters">
-                <input
-                  id="searchInput"
-                  type="search"
-                  placeholder="Search member, email, payout ID..."
-                />
-
-                <select id="statusFilter">
-                  <option value="">All statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="approved">Approved</option>
-                  <option value="paid">Paid</option>
-                  <option value="failed">Failed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-
-                <select id="monthFilter">
-                  <option value="">Current month</option>
-                  <option value="all">All months</option>
-                </select>
-
-                <button class="btn btn-secondary" id="applyFiltersButton" type="button">
-                  Apply
-                </button>
-              </div>
-
-              <div class="table-wrap">
-                <table aria-label="Payout queue">
-                  <thead>
-                    <tr>
-                      <th>Member</th>
-                      <th>Email</th>
-                      <th>Approved</th>
-                      <th>Amount</th>
-                      <th>Status</th>
-                      <th>Month</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-
-                  <tbody id="payoutsTableBody">
-                    <tr>
-                      <td colspan="7">
-                        <div class="empty-box">Loading payouts...</div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </article>
-
-          <section class="batch-grid">
-            <article class="panel">
-              <div class="panel-inner">
-                <div class="section-title-row">
-                  <div>
-                    <h3>Latest Payout Batch</h3>
-                    <p>
-                      Summary for the most recent monthly payout batch.
-                    </p>
-                  </div>
-                </div>
-
-                <div class="summary-grid">
-                  <div class="summary-row">
-                    <span>Batch ID</span>
-                    <strong id="batchId">—</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Batch Month</span>
-                    <strong id="batchMonth">—</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Batch Status</span>
-                    <strong id="batchStatus">—</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Total Members</span>
-                    <strong id="batchMembers">0</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Total Amount</span>
-                    <strong id="batchAmount">$0</strong>
-                  </div>
-                </div>
-              </div>
-            </article>
-
-            <article class="panel">
-              <div class="panel-inner">
-                <div class="section-title-row">
-                  <div>
-                    <h3>Payout Rules</h3>
-                    <p>
-                      Current Card Leo Rewards payout logic.
-                    </p>
-                  </div>
-                </div>
-
-                <div class="summary-grid">
-                  <div class="summary-row">
-                    <span>Referral Reward</span>
-                    <strong>$7 approved referral</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Payout Window</span>
-                    <strong>1st–3rd monthly</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Membership Requirement</span>
-                    <strong>Active paid member</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Activation</span>
-                    <strong>$25 + $20 monthly</strong>
-                  </div>
-
-                  <div class="summary-row">
-                    <span>Approval Method</span>
-                    <strong>Automatic after payment</strong>
-                  </div>
-                </div>
-              </div>
-            </article>
-          </section>
-        </section>
-
-        <div class="footer-note">
-          Card Leo Rewards Admin · Payout Management
+    <section class="stat-grid">
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Rows on This Page</div>
+          <div class="stat-number" id="pendingPayouts">—</div>
+          <div class="stat-note">Current server page only.</div>
         </div>
-      </main>
-    </div>
+      </article>
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Recorded Page Amount</div>
+          <div class="stat-number" id="pendingAmount">—</div>
+          <div class="stat-note">Sum of displayed records; not a card balance.</div>
+        </div>
+      </article>
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Recorded Settled Amount</div>
+          <div class="stat-number" id="paidThisMonth">—</div>
+          <div class="stat-note">Displayed settled items / paid awards only.</div>
+        </div>
+      </article>
+      <article class="panel stat-card">
+        <div class="panel-inner">
+          <div class="stat-label">Review Records</div>
+          <div class="stat-number" id="approvedReferrals">—</div>
+          <div class="stat-note">Failed or unknown records on this page.</div>
+        </div>
+      </article>
+    </section>
 
-    <script src="/assets/js/auth-guard.js"></script>
-    <script>
-      (() => {
-        const API = {
-          payouts: "/api/payouts/list",
-          generateMonthly: "/api/payouts/generate-monthly",
-          markPaid: "/api/payouts/mark-paid",
-          logout: "/api/auth/logout",
-        };
+    <section class="panel workflow-panel" aria-labelledby="workflowTitle">
+      <div class="panel-inner">
+        <h2 id="workflowTitle">Batch Preparation</h2>
+        <p>
+          1. Create mirrors for held or available awards.
+          2. Prepare and approve the batch.
+          3. Ready each queued item.
+          4. Process it.
+          Processing or unknown items reconcile their saved attempt; failed items require review.
+        </p>
+        <p id="configurationLabel">Financial configuration not verified.</p>
 
-        const els = {
-          statusBanner: document.getElementById("statusBanner"),
-          logoutButton: document.getElementById("logoutButton"),
+        <div class="filters">
+          <select id="batchKind" aria-label="New batch kind">
+            <option value="rewards">Referral / bonus rewards</option>
+            <option value="pool">Founder pool</option>
+          </select>
+          <input
+            id="poolPeriodId"
+            maxlength="36"
+            autocomplete="off"
+            aria-label="Approved pool period UUID"
+            placeholder="Approved pool period UUID"
+            disabled
+          />
+          <input
+            id="requestKey"
+            maxlength="120"
+            autocomplete="off"
+            aria-label="Saved batch request key"
+            placeholder="Generated when preparing a batch"
+            readonly
+          />
+          <button id="newRequestKey" type="button" class="btn btn-secondary">
+            New Batch Request
+          </button>
+        </div>
 
-          generateBatchButton: document.getElementById("generateBatchButton"),
-          refreshButton: document.getElementById("refreshButton"),
-          applyFiltersButton: document.getElementById("applyFiltersButton"),
+        <p>
+          A batch request key is saved in this browser before submission.
+          After a timeout, keep that key and inspect the records; do not create another
+          batch to guess the outcome. Pool periods must already be approved.
+        </p>
+      </div>
+    </section>
 
-          searchInput: document.getElementById("searchInput"),
-          statusFilter: document.getElementById("statusFilter"),
-          monthFilter: document.getElementById("monthFilter"),
+    <section id="recordDetails" class="panel workflow-panel" hidden aria-labelledby="detailsTitle">
+      <div class="panel-inner">
+        <h2 id="detailsTitle">Record Details</h2>
+        <div id="detailGrid" class="summary-grid"></div>
+        <button id="closeDetails" class="btn btn-secondary" type="button">
+          Close Details
+        </button>
+      </div>
+    </section>
 
-          queueStatusBadge: document.getElementById("queueStatusBadge"),
+    <section class="content-grid">
+      <article class="panel">
+        <div class="panel-inner">
+          <div class="section-title-row">
+            <div>
+              <h2>Payout Queue</h2>
+              <p>
+                Browse awards, batches, or items. Filters run on the server.
+                A successful list request does not verify provider settlement or payout eligibility.
+              </p>
+            </div>
+            <span class="status-pill pending" id="queueStatusBadge">Loading</span>
+          </div>
 
-          pendingPayouts: document.getElementById("pendingPayouts"),
-          pendingAmount: document.getElementById("pendingAmount"),
-          paidThisMonth: document.getElementById("paidThisMonth"),
-          approvedReferrals: document.getElementById("approvedReferrals"),
+          <div class="filters">
+            <select id="viewFilter" aria-label="Record type">
+              <option value="awards">Reward awards</option>
+              <option value="batches">Payout batches</option>
+              <option value="items">Payout items</option>
+            </select>
 
-          payoutsTableBody: document.getElementById("payoutsTableBody"),
+            <input
+              id="searchInput"
+              type="search"
+              maxlength="36"
+              autocomplete="off"
+              aria-label="Member UUID"
+              placeholder="Exact member UUID (awards/items)"
+            />
+            <input
+              id="batchFilter"
+              type="search"
+              maxlength="36"
+              autocomplete="off"
+              aria-label="Batch UUID"
+              placeholder="Exact batch UUID (items only)"
+            />
 
-          batchId: document.getElementById("batchId"),
-          batchMonth: document.getElementById("batchMonth"),
-          batchStatus: document.getElementById("batchStatus"),
-          batchMembers: document.getElementById("batchMembers"),
-          batchAmount: document.getElementById("batchAmount"),
+            <select id="statusFilter" aria-label="Record status">
+              <option value="">All statuses</option>
+            </select>
 
-          cardSubtitle: document.getElementById("cardSubtitle"),
-          cardStatus: document.getElementById("cardStatus"),
-        };
+            <select id="monthFilter" aria-label="Date filter unavailable" disabled>
+              <option value="all">All dates (server date filter unavailable)</option>
+            </select>
 
-        let payouts = [];
-        let currentSummary = null;
+            <select id="limitFilter" aria-label="Rows per page">
+              <option value="25">25 rows</option>
+              <option value="10">10 rows</option>
+              <option value="50">50 rows</option>
+            </select>
 
-        const money = (value) => {
-          const number = Number(value || 0);
+            <button class="btn btn-secondary" id="applyFiltersButton" type="button">
+              Apply Filters
+            </button>
+          </div>
 
-          return new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: "USD",
-          }).format(Number.isFinite(number) ? number : 0);
-        };
-
-        const escapeHtml = (value) =>
-          String(value ?? "")
-            .replaceAll("&", "&amp;")
-            .replaceAll("<", "&lt;")
-            .replaceAll(">", "&gt;")
-            .replaceAll('"', "&quot;")
-            .replaceAll("'", "&#39;");
-
-        const isObject = (value) =>
-          Boolean(value) && typeof value === "object" && !Array.isArray(value);
-
-        const unwrap = (payload) => {
-          if (!isObject(payload)) return {};
-          return isObject(payload.data) ? payload.data : payload;
-        };
-
-        const normalizeText = (value, fallback = "") => {
-          const text = String(value ?? "").trim();
-          return text || fallback;
-        };
-
-        const titleCase = (value) =>
-          String(value || "")
-            .replace(/[_-]+/g, " ")
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-            .join(" ");
-
-        const currentMonth = () => {
-          const date = new Date();
-          return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-        };
-
-        async function fetchJson(url, options = {}) {
-          const response = await fetch(url, {
-            method: options.method || "GET",
-            credentials: "include",
-            headers: {
-              Accept: "application/json",
-              ...(options.body ? { "Content-Type": "application/json" } : {}),
-              ...(options.headers || {}),
-            },
-            ...options,
-          });
-
-          const payload = await response.json().catch(() => ({}));
-
-          if (response.status === 401) {
-            window.location.href =
-              "/login.html?next=" +
-              encodeURIComponent(window.location.pathname + window.location.search);
-            return null;
-          }
-
-          if (!response.ok || payload?.success === false || payload?.ok === false) {
-            const error = new Error(
-              payload?.message || payload?.error || "Request failed."
-            );
-            error.status = response.status;
-            error.payload = payload;
-            throw error;
-          }
-
-          return unwrap(payload);
-        }
-
-        function showBanner(message, type = "") {
-          if (!message) {
-            els.statusBanner.className = "status-banner";
-            els.statusBanner.textContent = "";
-            return;
-          }
-
-          els.statusBanner.textContent = message;
-          els.statusBanner.className = `status-banner show ${type}`.trim();
-        }
-
-        function setLoading(button, loading, loadingText) {
-          if (!button) return;
-
-          if (!button.dataset.originalText) {
-            button.dataset.originalText = button.textContent;
-          }
-
-          button.disabled = loading;
-          button.textContent = loading ? loadingText : button.dataset.originalText;
-        }
-
-        function normalizePayout(row, index) {
-          const approved = Number(
-            row.approvedReferrals || row.approved_referrals || row.approved || 0
-          );
-
-          const amount = Number(
-            row.amount ||
-              row.payout_amount ||
-              row.reward_amount ||
-              row.total_amount ||
-              approved * 7 ||
-              0
-          );
-
-          const name =
-            normalizeText(row.memberName) ||
-            normalizeText(row.member_name) ||
-            normalizeText(row.name) ||
-            normalizeText(row.full_name) ||
-            `Member #${index + 1}`;
-
-          const email =
-            normalizeText(row.email) ||
-            normalizeText(row.member_email) ||
-            "No email";
-
-          const status = normalizeText(row.status, "pending").toLowerCase();
-
-          return {
-            id:
-              normalizeText(row.id) ||
-              normalizeText(row.payout_id) ||
-              normalizeText(row.payoutId) ||
-              `payout-${index + 1}`,
-            name,
-            email,
-            approved,
-            amount,
-            status,
-            month:
-              normalizeText(row.month) ||
-              normalizeText(row.payout_month) ||
-              currentMonth(),
-            raw: row,
-          };
-        }
-
-        function normalizePayload(payload = {}) {
-          const root = unwrap(payload);
-
-          const rows = Array.isArray(root.payouts)
-            ? root.payouts
-            : Array.isArray(root.rows)
-              ? root.rows
-              : Array.isArray(root.items)
-                ? root.items
-                : [];
-
-          const normalized = rows.map(normalizePayout);
-
-          const summary = root.summary || {};
-
-          const pendingRows = normalized.filter((row) =>
-            ["pending", "approved"].includes(row.status)
-          );
-
-          const paidRows = normalized.filter((row) => row.status === "paid");
-
-          const pendingAmount = pendingRows.reduce(
-            (sum, row) => sum + Number(row.amount || 0),
-            0
-          );
-
-          const paidThisMonth = paidRows
-            .filter((row) => row.month === currentMonth())
-            .reduce((sum, row) => sum + Number(row.amount || 0), 0);
-
-          const approvedReferrals = normalized.reduce(
-            (sum, row) => sum + Number(row.approved || 0),
-            0
-          );
-
-          return {
-            payouts: normalized,
-            summary: {
-              pendingPayouts:
-                Number(summary.pendingPayouts || summary.pending_payouts) ||
-                pendingRows.length,
-              pendingAmount:
-                Number(summary.pendingAmount || summary.pending_amount) ||
-                pendingAmount,
-              paidThisMonth:
-                Number(summary.paidThisMonth || summary.paid_this_month) ||
-                paidThisMonth,
-              approvedReferrals:
-                Number(summary.approvedReferrals || summary.approved_referrals) ||
-                approvedReferrals,
-            },
-            batch: root.batch || root.latestBatch || root.latest_batch || null,
-          };
-        }
-
-        function renderSummary(summary) {
-          currentSummary = summary;
-
-          els.pendingPayouts.textContent = String(summary.pendingPayouts || 0);
-          els.pendingAmount.textContent = money(summary.pendingAmount || 0);
-          els.paidThisMonth.textContent = money(summary.paidThisMonth || 0);
-          els.approvedReferrals.textContent = String(summary.approvedReferrals || 0);
-
-          els.cardSubtitle.textContent = `${money(summary.pendingAmount || 0)} pending`;
-          els.cardStatus.textContent = `${summary.pendingPayouts || 0} Pending`;
-        }
-
-        function renderBatch(batch) {
-          if (!batch) {
-            els.batchId.textContent = "—";
-            els.batchMonth.textContent = currentMonth();
-            els.batchStatus.textContent = "Not generated";
-            els.batchMembers.textContent = "0";
-            els.batchAmount.textContent = "$0";
-            return;
-          }
-
-          els.batchId.textContent = normalizeText(batch.id || batch.batch_id, "—");
-          els.batchMonth.textContent = normalizeText(
-            batch.month || batch.payout_month,
-            currentMonth()
-          );
-          els.batchStatus.textContent = titleCase(batch.status || "generated");
-          els.batchMembers.textContent = String(
-            batch.totalMembers || batch.total_members || batch.members || 0
-          );
-          els.batchAmount.textContent = money(
-            batch.totalAmount || batch.total_amount || batch.amount || 0
-          );
-        }
-
-        function getFilteredPayouts() {
-          const search = normalizeText(els.searchInput.value).toLowerCase();
-          const status = normalizeText(els.statusFilter.value).toLowerCase();
-          const monthFilter = normalizeText(els.monthFilter.value).toLowerCase();
-
-          return payouts.filter((row) => {
-            const matchesSearch =
-              !search ||
-              row.name.toLowerCase().includes(search) ||
-              row.email.toLowerCase().includes(search) ||
-              row.id.toLowerCase().includes(search);
-
-            const matchesStatus = !status || row.status === status;
-
-            const matchesMonth =
-              !monthFilter ||
-              monthFilter === "all" ||
-              row.month === currentMonth();
-
-            return matchesSearch && matchesStatus && matchesMonth;
-          });
-        }
-
-        function renderTable() {
-          const rows = getFilteredPayouts();
-
-          if (!rows.length) {
-            els.payoutsTableBody.innerHTML = `
-              <tr>
-                <td colspan="7">
-                  <div class="empty-box">No payouts found.</div>
-                </td>
-              </tr>
-            `;
-            return;
-          }
-
-          els.payoutsTableBody.innerHTML = rows
-            .map((row) => {
-              const canMarkPaid = ["pending", "approved"].includes(row.status);
-
-              return `
+          <div class="table-wrap">
+            <table aria-label="Payout queue">
+              <thead>
                 <tr>
-                  <td>
-                    <div class="member-cell">
-                      <span class="avatar">${escapeHtml(row.name.charAt(0))}</span>
-                      <span>${escapeHtml(row.name)}</span>
-                    </div>
-                  </td>
-                  <td class="muted">${escapeHtml(row.email)}</td>
-                  <td>${escapeHtml(row.approved)}</td>
-                  <td class="money">${escapeHtml(money(row.amount))}</td>
-                  <td>
-                    <span class="status-tag ${escapeHtml(row.status)}">
-                      ${escapeHtml(titleCase(row.status))}
-                    </span>
-                  </td>
-                  <td>${escapeHtml(row.month)}</td>
-                  <td>
-                    <div class="row-actions">
-                      ${
-                        canMarkPaid
-                          ? `<button class="mini-btn pay" type="button" data-mark-paid="${escapeHtml(row.id)}">Mark Paid</button>`
-                          : `<button class="mini-btn" type="button" disabled>Paid</button>`
-                      }
-                    </div>
+                  <th>Record ID</th>
+                  <th>Member ID</th>
+                  <th>Kind / Batch</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Created (ET)</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="payoutsTableBody">
+                <tr>
+                  <td colspan="7">
+                    <div class="empty-box">Loading payouts...</div>
                   </td>
                 </tr>
-              `;
-            })
-            .join("");
-        }
+              </tbody>
+            </table>
+          </div>
 
-        async function loadPayouts() {
-          setLoading(els.refreshButton, true, "Refreshing...");
-          els.queueStatusBadge.textContent = "Loading";
-          els.queueStatusBadge.className = "status-pill pending";
+          <div class="pagination">
+            <span id="pageLabel">No page loaded.</span>
+            <div>
+              <button id="previousPage" class="btn btn-secondary" type="button" disabled>
+                Previous
+              </button>
+              <button id="nextPage" class="btn btn-secondary" type="button" disabled>
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
 
-          try {
-            const params = new URLSearchParams();
+      <section class="batch-grid">
+        <article class="panel">
+          <div class="panel-inner">
+            <div class="section-title-row">
+              <div>
+                <h3>Selected Payout Batch</h3>
+                <p>Select a batch using View Details. Planned amounts are not proof of payment.</p>
+              </div>
+            </div>
 
-            const status = normalizeText(els.statusFilter.value);
-            const month = normalizeText(els.monthFilter.value);
+            <div class="summary-grid">
+              <div class="summary-row">
+                <span>Batch ID</span>
+                <strong id="batchId">—</strong>
+              </div>
+              <div class="summary-row">
+                <span>Created (ET)</span>
+                <strong id="batchMonth">—</strong>
+              </div>
+              <div class="summary-row">
+                <span>Batch Status</span>
+                <strong id="batchStatus">—</strong>
+              </div>
+              <div class="summary-row">
+                <span>Member Count</span>
+                <strong id="batchMembers">—</strong>
+              </div>
+              <div class="summary-row">
+                <span>Planned Amount</span>
+                <strong id="batchAmount">—</strong>
+              </div>
+            </div>
+          </div>
+        </article>
 
-            if (status) params.set("status", status);
-            if (month && month !== "all") params.set("month", currentMonth());
+        <article class="panel">
+          <div class="panel-inner">
+            <div class="section-title-row">
+              <div>
+                <h3>Payout Rules</h3>
+                <p>Current Card Leo Rewards payout logic.</p>
+              </div>
+            </div>
+            <div class="summary-grid">
+              <div class="summary-row">
+                <span>Rewards</span>
+                <strong>$7 direct · $1 second-level · $100 per qualifying 10 recruits</strong>
+              </div>
+              <div class="summary-row">
+                <span>Founder Pool</span>
+                <strong>$2 per verified $20 monthly payment; one pool, paid every 3 months</strong>
+              </div>
+              <div class="summary-row">
+                <span>Founder Membership</span>
+                <strong>$1,000 once; replaces the founder’s own $25 and $20 fees; 100 per state</strong>
+              </div>
+              <div class="summary-row">
+                <span>Payout Gates</span>
+                <strong>Server policy, 30-day hold, 4 qualifying personal recruits and verified entitlement</strong>
+              </div>
+              <div class="summary-row">
+                <span>Processing</span>
+                <strong>Recorded settlement is separate from a fresh provider check</strong>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+    </section>
 
-            const url = params.toString()
-              ? `${API.payouts}?${params.toString()}`
-              : API.payouts;
+    <div class="footer-note">Card Leo Rewards Admin · Payout Management</div>
+  </main>
+</div>
 
-            const data = await fetchJson(url);
-            if (!data) return;
+<script>
+(function bootAdminPayouts(){
+ "use strict";
 
-            const model = normalizePayload(data);
+ if(document.readyState==="loading"){
+  document.addEventListener("DOMContentLoaded",bootAdminPayouts,{once:true});
+  return;
+ }
 
-            payouts = model.payouts;
+ if(window.CardLeoAdminPayouts)return;
 
-            renderSummary(model.summary);
-            renderBatch(model.batch);
-            renderTable();
+ const ids=[
+  "statusBanner","actionResult","logoutButton","generateBatchButton",
+  "refreshButton","applyFiltersButton","searchInput","statusFilter",
+  "monthFilter","viewFilter","batchFilter","limitFilter","queueStatusBadge",
+  "pendingPayouts","pendingAmount","paidThisMonth","approvedReferrals",
+  "payoutsTableBody","batchId","batchMonth","batchStatus","batchMembers",
+  "batchAmount","cardSubtitle","cardStatus","cardWindow","configurationLabel",
+  "batchKind","poolPeriodId","requestKey","newRequestKey","previousPage",
+  "nextPage","pageLabel","recordDetails","detailGrid","closeDetails"
+ ];
 
-            els.queueStatusBadge.textContent = "Loaded";
-            els.queueStatusBadge.className = "status-pill";
-            showBanner("Payout queue loaded.", "success");
-          } catch (error) {
-            console.error("[admin/payouts] load error:", error);
+ const el=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
+ if(Object.values(el).some(value=>!value))return;
 
-            payouts = [];
-            renderSummary({
-              pendingPayouts: 0,
-              pendingAmount: 0,
-              paidThisMonth: 0,
-              approvedReferrals: 0,
-            });
-            renderBatch(null);
-            renderTable();
+ const API="/api/admin/payouts";
+ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-            els.queueStatusBadge.textContent = "Error";
-            els.queueStatusBadge.className = "status-pill error";
+ const KEYS=[
+  "cardleo_admin_access_token",
+  "cardleo_admin_refresh_token",
+  "cardleo_admin_expires_at",
+  "cardleo_admin_profile"
+ ];
 
-            showBanner(error?.message || "Unable to load payouts.", "error");
-          } finally {
-            setLoading(els.refreshButton, false, "Refresh Payouts");
-          }
-        }
+ const JOURNAL="cardleo_admin_payout_batch_v54";
 
-        async function generateMonthlyBatch() {
-          setLoading(els.generateBatchButton, true, "Generating...");
+ const statuses={
+  awards:["held","available","reserved","processing","paid","reversed"],
+  batches:["draft","approved","processing","completed","failed"],
+  items:["queued","processing","settled","failed","unknown"]
+ };
 
-          try {
-            const data = await fetchJson(API.generateMonthly, {
-              method: "POST",
-              body: JSON.stringify({
-                month: currentMonth(),
-                referral_reward_amount: 7,
-                payout_window: "1st-3rd",
-              }),
-            });
+ let data=null;
+ let loadedToken=null;
+ let busy=false;
+ let mutating=false;
+ let leaving=false;
+ let serial=0;
+ let controller=null;
+ let cursors=[null];
+ let journal=null;
+ let journalBlocked=false;
 
-            showBanner(
-              data?.message || "Monthly payout batch generated successfully.",
-              "success"
-            );
+ const node=(tag,value,className)=>{
+  const e=document.createElement(tag);
+  if(value!=null)e.textContent=String(value);
+  if(className)e.className=className;
+  return e;
+ };
 
-            await loadPayouts();
-          } catch (error) {
-            console.error("[admin/payouts] generate error:", error);
-            showBanner(
-              error?.message || "Unable to generate monthly payout batch.",
-              "error"
-            );
-          } finally {
-            setLoading(els.generateBatchButton, false, "Generate Monthly Batch");
-          }
-        }
+ const label=value=>String(value??"Not verified")
+  .replace(/[_-]+/g," ")
+  .replace(/\b\w/g,c=>c.toUpperCase());
 
-        async function markPaid(payoutId) {
-          if (!payoutId) return;
+ const money=value=>value==null
+  ?"—"
+  :new Intl.NumberFormat("en-US",{
+    style:"currency",
+    currency:"USD"
+   }).format(value/100);
 
-          const confirmPaid = window.confirm(
-            "Mark this payout as paid? This should only be done after payment is sent."
-          );
+ const date=value=>
+  typeof value==="string"&&Number.isFinite(Date.parse(value))
+   ?new Intl.DateTimeFormat("en-US",{
+     dateStyle:"medium",
+     timeStyle:"short",
+     timeZone:"America/New_York"
+    }).format(new Date(value))+" ET"
+   :"Not recorded";
 
-          if (!confirmPaid) return;
+ const integer=(v,positive=false)=>
+  typeof v==="number"&&Number.isSafeInteger(v)&&v>=(positive?1:0);
 
-          try {
-            await fetchJson(API.markPaid, {
-              method: "POST",
-              body: JSON.stringify({
-                payout_id: payoutId,
-                status: "paid",
-              }),
-            });
+ const isDate=v=>
+  typeof v==="string"&&Number.isFinite(Date.parse(v));
 
-            showBanner("Payout marked as paid.", "success");
-            await loadPayouts();
-          } catch (error) {
-            console.error("[admin/payouts] mark paid error:", error);
-            showBanner(error?.message || "Unable to mark payout as paid.", "error");
-          }
-        }
+ function token(){
+  for(const name of ["sessionStorage","localStorage"]){
+   try{
+    const v=window[name].getItem(KEYS[0]);
+    if(typeof v==="string"&&v.trim()&&v.length<=10000)return v.trim();
+   }catch{}
+  }
+  return"";
+ }
 
-        async function handleLogout() {
-          if (!els.logoutButton) return;
+ function notice(message,type="",target=el.statusBanner){
+  target.textContent=message;
+  target.className="status-banner"+
+   (message?" show":"")+
+   (type?` ${type}`:"");
+ }
 
-          const originalText = els.logoutButton.textContent;
-          els.logoutButton.disabled = true;
-          els.logoutButton.textContent = "Logging out...";
+ function login(){
+  notice("Sign in with your administrator account. No payout records were loaded.","error");
+  const a=node("a"," Open admin sign-in");
+  a.href="/admin/index.html";
+  el.statusBanner.append(a);
+ }
 
-          try {
-            await fetch(API.logout, {
-              method: "POST",
-              credentials: "include",
-              headers: {
-                Accept: "application/json",
-              },
-            });
+ function sending(){
+  const c=data?.configuration;
+  return!!c&&
+   c.financialProcessingEnabled===true&&
+   c.payoutsEnabled===true&&
+   typeof c.expectedStripeLivemode==="boolean";
+ }
 
-            window.location.href = "/login.html";
-          } catch (error) {
-            console.error("[admin/payouts] logout error:", error);
-            els.logoutButton.disabled = false;
-            els.logoutButton.textContent = originalText;
-            alert("We couldn't log you out right now. Please try again.");
-          }
-        }
+ function fresh(){
+  return!!data&&!!loadedToken&&loadedToken===token();
+ }
 
-        els.refreshButton?.addEventListener("click", loadPayouts);
-        els.generateBatchButton?.addEventListener("click", generateMonthlyBatch);
-        els.applyFiltersButton?.addEventListener("click", renderTable);
-        els.searchInput?.addEventListener("input", renderTable);
-        els.statusFilter?.addEventListener("change", renderTable);
-        els.monthFilter?.addEventListener("change", renderTable);
-        els.logoutButton?.addEventListener("click", handleLogout);
+ function controls(){
+  const locked=busy||mutating||leaving;
 
-        els.payoutsTableBody?.addEventListener("click", (event) => {
-          const button = event.target.closest("[data-mark-paid]");
-          if (!button) return;
-          markPaid(button.getAttribute("data-mark-paid"));
-        });
+  for(const id of [
+   "refreshButton","applyFiltersButton","viewFilter","searchInput",
+   "statusFilter","batchFilter","limitFilter","batchKind","newRequestKey"
+  ])el[id].disabled=locked;
 
-        loadPayouts();
-      })();
-    </script>
-  </body>
+  el.searchInput.disabled=locked||el.viewFilter.value==="batches";
+  el.batchFilter.disabled=locked||el.viewFilter.value!=="items";
+  el.poolPeriodId.disabled=locked||el.batchKind.value!=="pool";
+
+  el.generateBatchButton.disabled=
+   locked||!fresh()||!sending()||journalBlocked;
+
+  el.previousPage.disabled=locked||cursors.length<2;
+  el.nextPage.disabled=locked||!data?.pagination.hasMore;
+  el.logoutButton.disabled=mutating||leaving;
+  el.payoutsTableBody.setAttribute("aria-busy",String(locked));
+ }
+
+ function clear(){
+  data=null;
+  loadedToken=null;
+
+  for(const id of [
+   "pendingPayouts","pendingAmount","paidThisMonth","approvedReferrals",
+   "batchId","batchMonth","batchStatus","batchMembers","batchAmount"
+  ])el[id].textContent="—";
+
+  el.detailGrid.replaceChildren();
+  el.recordDetails.hidden=true;
+  empty("No verified payout records loaded.");
+  el.cardSubtitle.textContent="No verified payout records loaded.";
+  el.cardStatus.textContent="Not verified";
+  el.configurationLabel.textContent="Financial configuration not verified.";
+  el.queueStatusBadge.textContent="Not verified";
+  el.queueStatusBadge.className="status-pill pending";
+  el.pageLabel.textContent="No page loaded.";
+ }
+
+ function empty(message){
+  const row=node("tr"),cell=node("td");
+  cell.colSpan=7;
+  cell.append(node("div",message,"empty-box"));
+  row.append(cell);
+  el.payoutsTableBody.replaceChildren(row);
+ }
+
+ function statusOptions(){
+  el.statusFilter.replaceChildren(
+   new Option("All statuses",""),
+   ...statuses[el.viewFilter.value].map(v=>new Option(label(v),v))
+  );
+  el.statusFilter.value="";
+ }
+
+ function query(){
+  const view=el.viewFilter.value;
+  const status=el.statusFilter.value;
+  const limit=Number(el.limitFilter.value);
+  const memberId=el.searchInput.value.trim().toLowerCase();
+  const batchId=el.batchFilter.value.trim().toLowerCase();
+
+  if(
+   !statuses[view]||
+   !integer(limit,true)||
+   limit>50||
+   (status&&!statuses[view].includes(status))||
+   (memberId&&!UUID.test(memberId))||
+   (batchId&&!UUID.test(batchId))
+  )throw Error("Use valid member and batch UUIDs and supported filters.");
+
+  return{
+   view,
+   status:status||null,
+   limit,
+   memberId:view==="batches"?null:memberId||null,
+   batchId:view==="items"?batchId||null:null,
+   after:cursors.at(-1)
+  };
+ }
+
+ function validRow(row,view){
+  if(
+   !row||
+   !UUID.test(row.id||"")||
+   !statuses[view].includes(row.status)||
+   row.currency!=="USD"||
+   !isDate(row.createdAt)
+  )return false;
+
+  if(view==="batches"){
+   return integer(row.plannedCents)&&
+    ["rewards","pool"].includes(row.batchKind)&&
+    (
+     row.batchKind==="pool"
+      ?UUID.test(row.poolPeriodId||"")
+      :row.poolPeriodId===null
+    )&&
+    (
+     !["approved","processing","completed"].includes(row.status)||
+     isDate(row.approvedAt)
+    )&&
+    (row.status!=="completed"||isDate(row.completedAt));
+  }
+
+  if(!UUID.test(row.memberId||"")||!integer(row.amountCents,true))return false;
+
+  if(view==="items"){
+   return UUID.test(row.batchId||"")&&
+    UUID.test(row.awardId||"")&&
+    integer(row.attemptCount)&&
+    isDate(row.holdReleaseAt)&&
+    row.settlementRecorded===(row.status==="settled")&&
+    row.providerSettlementVerifiedByThisRead===false&&
+    (row.status!=="settled"||isDate(row.settledAt));
+  }
+
+  const expected={direct:700,second_level:100,bonus:10000};
+
+  return["direct","second_level","bonus","founder_pool"].includes(row.awardKind)&&
+   (!expected[row.awardKind]||row.amountCents===expected[row.awardKind])&&
+   (row.awardKind!=="founder_pool"||UUID.test(row.poolPeriodId||""))&&
+   row.payoutEligibilityVerified===false&&
+   row.providerSettlementVerifiedByThisRead===false;
+ }
+
+ function validate(d,expected){
+  if(
+   d?.ok!==true||
+   d.success!==true||
+   d.ledgerSource!=="clr"||
+   d.readOnly!==true||
+   d.providerSettlementVerifiedByThisRead!==false||
+   typeof d.requiresReview!=="boolean"||
+   !Array.isArray(d.rows)||
+   d.rows.length>expected.limit||
+   !d.filters||
+   Object.entries(expected).some(([k,v])=>d.filters[k]!==v)
+  )throw Error("The payout response could not be verified.");
+
+  const c=d.configuration,p=d.pagination;
+
+  if(
+   !c||
+   typeof c.financialProcessingEnabled!=="boolean"||
+   typeof c.payoutsEnabled!=="boolean"||
+   ![true,false,null].includes(c.expectedStripeLivemode)||
+   !p||
+   p.limit!==expected.limit||
+   typeof p.hasMore!=="boolean"||
+   (
+    p.hasMore
+     ?d.rows.length!==expected.limit||p.nextCursor!==d.rows.at(-1)?.id
+     :p.nextCursor!==null
+   )
+  )throw Error("Payout configuration or pagination could not be verified.");
+
+  let previous=expected.after;
+
+  for(const row of d.rows){
+   if(
+    !validRow(row,expected.view)||
+    (previous&&row.id<=previous)||
+    (expected.memberId&&row.memberId!==expected.memberId)||
+    (expected.batchId&&row.batchId!==expected.batchId)||
+    (expected.status&&row.status!==expected.status)
+   )throw Error("A payout record could not be verified.");
+
+   previous=row.id;
+  }
+
+  return d;
+ }
+
+ function details(row){
+  if(!fresh())return;
+  const view=data.filters.view;
+
+  const values={
+   "Record ID":row.id,
+   "Status":label(row.status),
+   "Amount":money(view==="batches"?row.plannedCents:row.amountCents),
+   "Created":date(row.createdAt),
+   "Member ID":row.memberId||"Not included for batch",
+   "Batch ID":view==="batches"?row.id:row.batchId||"Not assigned in this view",
+   "Award ID":row.awardId||(view==="awards"?row.id:"Not included"),
+   "Kind":label(row.batchKind||row.awardKind),
+   "Pool period":row.poolPeriodId||"Not included / not applicable",
+   "Hold release":date(row.holdReleaseAt),
+   "Attempt count":row.attemptCount??"Not included",
+   "Recorded settlement":view==="items"
+    ?row.settlementRecorded?"Recorded settled":"Not recorded settled"
+    :"Not verified by this view",
+   "Settlement timestamp":date(row.settledAt),
+   "Provider check":"This list did not verify provider settlement",
+   "Eligibility":"Rechecked by the server when acting; list status alone is insufficient"
+  };
+
+  el.detailGrid.replaceChildren(
+   ...Object.entries(values).map(([k,v])=>{
+    const item=node("div",null,"summary-row");
+    item.append(node("span",k),node("strong",v));
+    return item;
+   })
+  );
+
+  el.recordDetails.hidden=false;
+
+  if(view==="batches"){
+   el.batchId.textContent=row.id;
+   el.batchMonth.textContent=date(row.createdAt);
+   el.batchStatus.textContent=label(row.status);
+   el.batchMembers.textContent="Not included";
+   el.batchAmount.textContent=money(row.plannedCents);
+  }
+ }
+
+ function render(){
+  const view=data.filters.view,rows=data.rows;
+  let amount=0,settled=0;
+
+  for(const row of rows){
+   const value=view==="batches"?row.plannedCents:row.amountCents;
+   amount+=value;
+
+   if(!Number.isSafeInteger(amount)){
+    throw Error("Page totals exceed the supported amount.");
+   }
+
+   if(
+    (view==="items"&&row.status==="settled")||
+    (view==="awards"&&row.status==="paid")
+   )settled+=value;
+
+   if(!Number.isSafeInteger(settled)){
+    throw Error("Settled totals exceed the supported amount.");
+   }
+  }
+
+  el.pendingPayouts.textContent=String(rows.length);
+  el.pendingAmount.textContent=money(amount);
+  el.paidThisMonth.textContent=view==="batches"?"—":money(settled);
+  el.approvedReferrals.textContent=String(
+   rows.filter(row=>["failed","unknown"].includes(row.status)).length
+  );
+
+  const c=data.configuration;
+  const mode=c.expectedStripeLivemode===null
+   ?"Environment not configured"
+   :c.expectedStripeLivemode?"LIVE environment":"TEST environment";
+
+  el.configurationLabel.textContent=
+   `${mode} · Financial processing ${c.financialProcessingEnabled?"enabled":"disabled"} · `+
+   `Payouts ${c.payoutsEnabled?"enabled":"disabled"}. `+
+   "Existing processing/unknown items can be reconciled even when new payouts are disabled.";
+
+  el.cardSubtitle.textContent=
+   `${rows.length} ${view} on this page · ${money(amount)} recorded`;
+
+  el.cardStatus.textContent=sending()?"Server gates apply":"New payouts disabled";
+  el.queueStatusBadge.textContent=data.requiresReview?"Review required":"Page loaded";
+  el.queueStatusBadge.className="status-pill"+(data.requiresReview?" pending":"");
+  el.pageLabel.textContent=
+   `Page ${cursors.length} · ${rows.length} records · `+
+   `More pages: ${data.pagination.hasMore?"yes":"no"}. No global total supplied.`;
+
+  const tableRows=rows.map(row=>{
+   const tr=node("tr");
+   const record=node("td",row.id);
+   const member=node("td",row.memberId||"Batch record","muted");
+   const kind=node("td",label(row.batchKind||row.awardKind)||row.batchId||"—");
+
+   if(view==="items")kind.textContent=row.batchId;
+
+   const amount=node(
+    "td",
+    money(view==="batches"?row.plannedCents:row.amountCents),
+    "money"
+   );
+
+   const status=node("td");
+   const created=node("td",date(row.createdAt));
+   const actions=node("td");
+   const buttons=node("div",null,"row-actions");
+
+   status.append(node("span",label(row.status),`status-tag ${row.status}`));
+
+   function button(title,action,enabled=true){
+    const b=node("button",title,"mini-btn");
+    b.type="button";
+    b.disabled=!enabled;
+
+    b.addEventListener("click",()=>{
+     if(action)runAction(action,row);
+     else details(row);
+    });
+
+    buttons.append(b);
+   }
+
+   button("View Details",null);
+
+   if(view==="batches")button("View Items","view_items");
+
+   if(view==="awards"&&["held","available"].includes(row.status)){
+    button("Create Mirror","create_mirror",sending()&&!journalBlocked);
+   }
+
+   if(view==="items"&&row.status==="queued"){
+    button("Ready Item","ready_item",sending()&&!journalBlocked);
+    button("Process Item","process_item",sending()&&!journalBlocked);
+   }
+
+   if(view==="items"&&["processing","unknown"].includes(row.status)){
+    button("Reconcile Saved Attempt","process_item",!journalBlocked);
+   }
+
+   if(row.status==="failed"){
+    buttons.append(node("span","Manual review required","muted"));
+   }
+
+   actions.append(buttons);
+   tr.append(record,member,kind,amount,status,created,actions);
+   return tr;
+  });
+
+  if(tableRows.length)el.payoutsTableBody.replaceChildren(...tableRows);
+  else empty("No records match these server filters.");
+ }
+
+ async function load(reset=false){
+  if(mutating||leaving)return;
+  if(reset)cursors=[null];
+
+  const turn=++serial;
+  controller?.abort();
+  controller=new AbortController();
+  const active=controller;
+  busy=true;
+
+  clear();
+  controls();
+  notice("Verifying administrator access and loading payout records…");
+
+  let timer;
+
+  try{
+   const access=token();
+
+   if(!access){
+    login();
+    return;
+   }
+
+   const expected=query();
+   const params=new URLSearchParams();
+
+   for(const[k,v]of Object.entries(expected)){
+    if(v!==null)params.set(k,String(v));
+   }
+
+   timer=setTimeout(()=>active.abort(),30000);
+
+   const response=await fetch(`${API}?${params}`,{
+    method:"GET",
+    headers:{
+     Authorization:`Bearer ${access}`,
+     Accept:"application/json"
+    },
+    credentials:"omit",
+    cache:"no-store",
+    redirect:"error",
+    signal:active.signal
+   });
+
+   if(turn!==serial||leaving)return;
+
+   if(response.status===401){
+    login();
+    return;
+   }
+
+   if(response.status===403){
+    throw Error("Rewards management and audit permissions are required.");
+   }
+
+   if(response.status===429){
+    throw Error("Too many requests. Wait before refreshing.");
+   }
+
+   if(!response.ok){
+    throw Error("Payout records are unavailable. Refresh before taking another action.");
+   }
+
+   const body=await response.json();
+
+   if(turn!==serial||leaving)return;
+
+   if(access!==token()){
+    throw Error("The administrator session changed. Sign in and refresh.");
+   }
+
+   data=validate(body,expected);
+   loadedToken=access;
+   render();
+
+   notice(
+    "Current server page loaded. Amounts are recorded ledger values; "+
+    "provider settlement and payout eligibility were not checked by this read.",
+    "success"
+   );
+  }catch(error){
+   if(turn!==serial||leaving)return;
+   clear();
+
+   notice(
+    error.name==="AbortError"
+     ?"The read timed out. Refresh to try again."
+     :error.message||"Payout records could not be verified.",
+    "error"
+   );
+  }finally{
+   clearTimeout(timer);
+
+   if(turn===serial){
+    busy=false;
+    controls();
+   }
+  }
+ }
+
+ function restoreJournal(){
+  try{
+   const saved=window.sessionStorage.getItem(JOURNAL);
+   if(!saved)return;
+
+   const j=JSON.parse(saved);
+
+   if(
+    !j||
+    !UUID.test(j.owner||"")||
+    !/^batch54:[0-9a-f-]{36}$/i.test(j.key)||
+    !["rewards","pool"].includes(j.kind)||
+    (j.kind==="pool"?!UUID.test(j.period||""):j.period!==null)
+   )throw Error();
+
+   journal=j;
+   el.requestKey.value=j.key;
+   el.batchKind.value=j.kind;
+   el.poolPeriodId.value=j.period||"";
+
+   notice(
+    "A saved batch request is present. Keep its key when reviewing or retrying that same request.",
+    "warning",
+    el.actionResult
+   );
+  }catch{
+   journalBlocked=true;
+
+   notice(
+    "Saved batch-request storage could not be verified. Actions are blocked; "+
+    "review prior requests before clearing this site's session storage.",
+    "error",
+    el.actionResult
+   );
+  }
+ }
+
+ function saveBatchRequest(){
+  const kind=el.batchKind.value;
+  const period=kind==="pool"
+   ?el.poolPeriodId.value.trim().toLowerCase()
+   :null;
+
+  if(
+   !["rewards","pool"].includes(kind)||
+   (kind==="pool"&&!UUID.test(period))
+  )throw Error("Enter the UUID of an already-approved pool period.");
+
+  if(journal&&(journal.kind!==kind||journal.period!==period)){
+   throw Error(
+    "The saved key belongs to another batch configuration. "+
+    "Review that request before choosing New Batch Request."
+   );
+  }
+
+  // The admin token is never persisted in this journal.
+  const key=journal?.key||`batch54:${window.crypto.randomUUID()}`;
+
+  const candidate={
+   owner:journal?.owner||window.crypto.randomUUID(),
+   key,
+   kind,
+   period
+  };
+
+  try{
+   window.sessionStorage.setItem(JOURNAL,JSON.stringify(candidate));
+
+   if(window.sessionStorage.getItem(JOURNAL)!==JSON.stringify(candidate)){
+    throw Error();
+   }
+  }catch{
+   throw Error(
+    "The browser cannot safely save the batch request key. No request was sent."
+   );
+  }
+
+  journal=candidate;
+  el.requestKey.value=key;
+
+  return{
+   action:"prepare_batch",
+   requestKey:key,
+   batchKind:kind,
+   ...(period?{poolPeriodId:period}:{})
+  };
+ }
+
+ function verifyAction(result,body,row){
+  if(
+   result?.ok!==true||
+   result.success!==true||
+   result.action!==body.action
+  )throw Error("The action outcome could not be verified.");
+
+  if(body.action==="prepare_batch"){
+   if(
+    !validRow(result.batch,"batches")||
+    result.batch.batchKind!==body.batchKind||
+    (result.batch.poolPeriodId||null)!==(body.poolPeriodId||null)||
+    result.batchApproved!==true||
+    result.transferred!==false
+   )throw Error("Batch approval outcome requires review.");
+
+   return`Batch ${result.batch.id} is recorded approved. `+
+    "No transfer was requested by this batch-preparation action. "+
+    `Keep request key ${body.requestKey}.`;
+  }
+
+  if(body.action==="create_mirror"){
+   if(
+    result.awardId!==row.id||
+    !UUID.test(result.allowanceId||"")||
+    typeof result.created!=="boolean"||
+    result.transferred!==false
+   )throw Error("Mirror outcome requires review.");
+
+   return`Ledger mirror ${result.allowanceId} `+
+    `${result.created?"created":"already exists"}. No transfer was requested.`;
+  }
+
+  if(body.action==="ready_item"){
+   if(
+    result.itemId!==row.id||
+    !UUID.test(result.allowanceId||"")||
+    result.ready!==true||
+    result.transferred!==false
+   )throw Error("Readiness outcome requires review.");
+
+   return`Item ${row.id} is ready. `+
+    "No transfer was requested by this readiness action.";
+  }
+
+  if(
+   !validRow(result.item,"items")||
+   result.item.id!==row.id||
+   result.item.memberId!==row.memberId||
+   result.item.awardId!==row.awardId||
+   result.item.batchId!==row.batchId||
+   result.item.amountCents!==row.amountCents||
+   !UUID.test(result.allowanceId||"")
+  )throw Error("Processing outcome requires review.");
+
+  if(
+   result.funded===true&&
+   result.processing===false&&
+   result.item.status==="settled"&&
+   result.providerSettlementVerifiedByFundingWorkflow===true
+  ){
+   return`Item ${row.id}: settlement was verified by the funding workflow `+
+    "and recorded in the ledger.";
+  }
+
+  if(
+   result.funded===false&&
+   result.processing===true&&
+   ["processing","unknown"].includes(result.item.status)&&
+   result.providerSettlementVerifiedByFundingWorkflow===false
+  ){
+   return`Item ${row.id}: ${result.item.status}. Settlement is not confirmed. `+
+    "Reconcile the saved attempt; do not create a replacement transfer.";
+  }
+
+  throw Error("Processing returned no verified settlement or pending outcome.");
+ }
+
+ async function runAction(action,row=null){
+  if(busy||mutating||leaving||!fresh()||journalBlocked)return;
+
+  if(action==="view_items"){
+   el.viewFilter.value="items";
+   statusOptions();
+   el.searchInput.value="";
+   el.batchFilter.value=row.id;
+   load(true);
+   return;
+  }
+
+  const reconcile=
+   action==="process_item"&&
+   ["processing","unknown"].includes(row?.status);
+
+  if(!sending()&&!reconcile)return;
+  if(row&&!data.rows.some(current=>current===row))return;
+
+  let body;
+
+  try{
+   if(action==="prepare_batch"){
+    body=saveBatchRequest();
+   }else if(
+    action==="create_mirror"&&
+    data.filters.view==="awards"&&
+    ["held","available"].includes(row.status)
+   ){
+    body={action,awardId:row.id};
+   }else if(
+    action==="ready_item"&&
+    data.filters.view==="items"&&
+    row.status==="queued"
+   ){
+    body={action,itemId:row.id};
+   }else if(
+    action==="process_item"&&
+    data.filters.view==="items"&&
+    ["queued","processing","unknown"].includes(row.status)
+   ){
+    body={action,itemId:row.id};
+   }else return;
+  }catch(error){
+   notice(error.message,"error",el.actionResult);
+   return;
+  }
+
+  const environment=data.configuration.expectedStripeLivemode===true
+   ?"LIVE"
+   :data.configuration.expectedStripeLivemode===false
+    ?"TEST"
+    :"UNCONFIGURED";
+
+  const explanation=action==="prepare_batch"
+   ?`Prepare AND APPROVE a ${body.batchKind} batch in ${environment}? `+
+    "This reserves eligible awards and is not a preview. Mirrors must exist first. "+
+    `Request key: ${body.requestKey}`
+   :action==="create_mirror"
+    ?`Create a ledger mirror for award ${row.id} (${money(row.amountCents)})? `+
+     "This does not send money."
+    :action==="ready_item"
+     ?`Check and ready item ${row.id} (${money(row.amountCents)})? `+
+      "This does not send money."
+     :reconcile
+      ?`Reconcile the saved attempt for ${row.id} in ${environment}? `+
+       "Do not create a replacement transfer."
+      :`Process item ${row.id} for ${money(row.amountCents)} in ${environment}? `+
+       "This can initiate a transfer to the saved member destination. "+
+       "The server rechecks all payout gates.";
+
+  if(!window.confirm(explanation))return;
+
+  const access=loadedToken;
+  if(access!==token())return;
+
+  body.confirm=true;
+  mutating=true;
+  const turn=++serial;
+  controller?.abort();
+
+  const active=new AbortController();
+  controller=active;
+  const timer=setTimeout(()=>active.abort(),35000);
+
+  // Remove clickable rows while a mutation may be in flight.
+  // Never retry the mutation automatically.
+  clear();
+  controls();
+
+  notice(
+   "Action submitted. Waiting for a verified outcome; do not close or retry.",
+   "warning",
+   el.actionResult
+  );
+
+  try{
+   const response=await fetch(API,{
+    method:"POST",
+    headers:{
+     Authorization:`Bearer ${access}`,
+     Accept:"application/json",
+     "Content-Type":"application/json"
+    },
+    credentials:"omit",
+    cache:"no-store",
+    redirect:"error",
+    signal:active.signal,
+    body:JSON.stringify(body)
+   });
+
+   if(turn!==serial||leaving)return;
+
+   const result=await response.json();
+
+   if(turn!==serial||leaving)return;
+
+   if(access!==token()){
+    throw Error("The administrator session changed while the action was running.");
+   }
+
+   if(!response.ok){
+    throw Error(
+     response.status===403
+      ?"Administrator permission or payout origin was rejected."
+      :response.status===401
+       ?"Administrator sign-in is required."
+       :response.status===429
+        ?"Rate limit reached."
+        :"The server did not confirm the requested action."
+    );
+   }
+
+   const outcome=verifyAction(result,body,row);
+
+   notice(
+    outcome+" Refresh the records before another action.",
+    result.processing?"warning":"success",
+    el.actionResult
+   );
+  }catch(error){
+   if(turn!==serial||leaving)return;
+
+   notice(
+    "Outcome not confirmed. The request may have taken effect. "+
+    "Refresh and review the saved record before another action. "+
+    "No automatic retry was made."+
+    (
+     body.action==="prepare_batch"
+      ?` Keep the same batch request key: ${body.requestKey}.`
+      :row?` Record: ${row.id}.`:""
+    ),
+    "error",
+    el.actionResult
+   );
+  }finally{
+   clearTimeout(timer);
+   mutating=false;
+
+   if(turn===serial){
+    controls();
+    notice(
+     "Refresh to verify current payout records before continuing.",
+     "warning"
+    );
+   }
+  }
+ }
+
+ function newKey(){
+  if(busy||mutating||leaving||journalBlocked)return;
+
+  if(!window.confirm(
+   "Start a different batch request? Confirm you have reviewed the prior "+
+   "request and any approved batch. A new key can create a separate batch; "+
+   "it must not be used to retry an uncertain outcome."
+  ))return;
+
+  try{
+   window.sessionStorage.removeItem(JOURNAL);
+
+   if(window.sessionStorage.getItem(JOURNAL)!==null)throw Error();
+
+   journal=null;
+   el.requestKey.value="";
+
+   notice(
+    "A new key will be saved when you next choose Prepare / Approve Batch.",
+    "warning",
+    el.actionResult
+   );
+  }catch{
+   journalBlocked=true;
+   notice(
+    "The saved request could not be cleared. Actions are blocked.",
+    "error",
+    el.actionResult
+   );
+  }
+
+  controls();
+ }
+
+ function logout(){
+  if(mutating||leaving)return;
+  leaving=true;
+  serial+=1;
+  controller?.abort();
+  clear();
+  controls();
+
+  let failed=false;
+
+  for(const store of ["sessionStorage","localStorage"]){
+   try{
+    for(const key of KEYS)window[store].removeItem(key);
+
+    if(KEYS.some(key=>window[store].getItem(key)!==null))failed=true;
+   }catch{
+    failed=true;
+   }
+  }
+
+  if(failed){
+   leaving=false;
+   controls();
+
+   notice(
+    "Saved admin-session values could not all be cleared. "+
+    "Clear site storage before leaving a shared device.",
+    "error"
+   );
+   return;
+  }
+
+  window.location.assign("/admin/index.html");
+ }
+
+ el.refreshButton.addEventListener("click",()=>load());
+ el.applyFiltersButton.addEventListener("click",()=>load(true));
+
+ el.viewFilter.addEventListener("change",()=>{
+  statusOptions();
+  el.searchInput.value="";
+  el.batchFilter.value="";
+  load(true);
+ });
+
+ for(const id of ["statusFilter","limitFilter"]){
+  el[id].addEventListener("change",()=>load(true));
+ }
+
+ for(const id of ["searchInput","batchFilter"]){
+  el[id].addEventListener("keydown",event=>{
+   if(event.key==="Enter"){
+    event.preventDefault();
+    load(true);
+   }
+  });
+ }
+
+ el.batchKind.addEventListener("change",controls);
+ el.generateBatchButton.addEventListener("click",()=>runAction("prepare_batch"));
+ el.newRequestKey.addEventListener("click",newKey);
+
+ el.previousPage.addEventListener("click",()=>{
+  if(busy||mutating||cursors.length<2)return;
+  cursors.pop();
+  load();
+ });
+
+ el.nextPage.addEventListener("click",()=>{
+  if(busy||mutating||!data?.pagination.hasMore)return;
+  cursors.push(data.pagination.nextCursor);
+  load();
+ });
+
+ el.closeDetails.addEventListener("click",()=>{
+  el.detailGrid.replaceChildren();
+  el.recordDetails.hidden=true;
+ });
+
+ el.logoutButton.addEventListener("click",logout);
+
+ window.addEventListener("pagehide",()=>{
+  serial+=1;
+  controller?.abort();
+  clear();
+  notice("","",el.actionResult);
+ });
+
+ window.addEventListener("pageshow",event=>{
+  if(event.persisted){
+   busy=false;
+   mutating=false;
+   leaving=false;
+   load();
+  }
+ });
+
+ window.CardLeoAdminPayouts=Object.freeze({
+  version:54,
+  mode:"inline-54",
+  reload:()=>load()
+ });
+
+ statusOptions();
+ restoreJournal();
+ load();
+})();
+</script>
+</body>
 </html>

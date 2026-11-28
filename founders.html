@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  />
+  <meta name="theme-color" content="#080807" />
+
+  <title>100 Founders Per State | Card Leo Rewards</title>
+
+  <meta
+    name="description"
+    content="Become a Card Leo Rewards founder. One $1,000 payment for lifetime club membership, member benefits, and founder pool participation. Limited to 100 founders per state."
+  />
+
+  <link
+    rel="canonical"
+    href="https://www.cardleorewards.com/founders.html"
+  />
+
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080807;
+      --panel: #12120f;
+      --ink: #faf6ea;
+      --muted: #c2beaf;
+      --gold: #edc660;
+      --line: #4e442b;
+      --red: #ffb4b4;
+      --green: #a1e5ba;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 24px;
+    }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+
+      background-image:
+        radial-gradient(
+          ellipse at 90% 0%,
+          #3a30152e,
+          transparent 55%
+        );
+
+      font-family:
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+
+      line-height: 1.6;
+    }
+
+    a {
+      color: var(--gold);
+      text-underline-offset: 4px;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: .55;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 4px;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    .skip {
+      position: absolute;
+      left: 16px;
+      top: -100px;
+      z-index: 10;
+      background: var(--gold);
+      color: #080807;
+      padding: 12px;
+    }
+
+    .skip:focus {
+      top: 12px;
+    }
+
+    .wrap {
+      width: min(1160px, calc(100% - 40px));
+      margin: auto;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 24px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 850;
+      letter-spacing: .04em;
+    }
+
+    .brand small {
+      display: block;
+      color: var(--gold);
+      font-size: .68rem;
+      letter-spacing: .2em;
+    }
+
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    nav a {
+      color: var(--muted);
+      font-size: .9rem;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 44px;
+      padding: 72px 0 56px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      color: var(--gold);
+      text-transform: uppercase;
+      letter-spacing: .16em;
+      font-size: .75rem;
+      font-weight: 800;
+    }
+
+    h1 {
+      font-size: clamp(2.65rem, 6vw, 5rem);
+      line-height: 1.04;
+      letter-spacing: -.055em;
+      margin: 18px 0 24px;
+    }
+
+    h1 span {
+      color: var(--gold);
+    }
+
+    h2 {
+      font-size: clamp(1.7rem, 3vw, 2.35rem);
+      line-height: 1.2;
+      letter-spacing: -.035em;
+      margin: 8px 0 18px;
+    }
+
+    h3 {
+      font-size: 1.05rem;
+      margin: 0 0 10px;
+    }
+
+    p {
+      margin: 0 0 16px;
+    }
+
+    .lead {
+      color: var(--muted);
+      font-size: 1.1rem;
+      max-width: 58ch;
+    }
+
+    .muted,
+    .fine {
+      color: var(--muted);
+    }
+
+    .fine {
+      font-size: .86rem;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 24px 0;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      border-radius: 12px;
+      padding: 12px 20px;
+      border: 1px solid var(--gold);
+
+      background:
+        linear-gradient(
+          135deg,
+          #ffe49a,
+          #dfae40
+        );
+
+      color: #151006;
+      font-weight: 800;
+      text-decoration: none;
+      text-align: center;
+    }
+
+    .button.secondary {
+      background: transparent;
+      color: var(--ink);
+      border-color: var(--line);
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 28px;
+
+      background:
+        linear-gradient(
+          145deg,
+          #1c1b14,
+          #0c0c0a
+        );
+    }
+
+    .price-card {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .price-card::before {
+      content: "";
+      position: absolute;
+      width: 180px;
+      height: 180px;
+      right: -90px;
+      top: -90px;
+      border: 1px solid #edc66050;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .price {
+      font-size: clamp(3rem, 7vw, 4.8rem);
+      letter-spacing: -.06em;
+      line-height: 1.1;
+      font-weight: 850;
+      margin: 18px 0 6px;
+    }
+
+    .pill {
+      display: inline-block;
+      border: 1px solid var(--line);
+      border-radius: 50px;
+      padding: 6px 12px;
+      color: var(--gold);
+      font-size: .78rem;
+      font-weight: 700;
+    }
+
+    .plain-list {
+      padding-left: 20px;
+      color: var(--muted);
+    }
+
+    .plain-list li {
+      margin: 10px 0;
+    }
+
+    .section {
+      padding: 44px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .grid-three {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+
+    .step {
+      color: var(--gold);
+      font-size: .78rem;
+      letter-spacing: .1em;
+      font-weight: 800;
+      margin-bottom: 12px;
+    }
+
+    .join-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .stack > * + * {
+      margin-top: 20px;
+    }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .field {
+      display: grid;
+      gap: 7px;
+      margin-bottom: 16px;
+      min-width: 0;
+    }
+
+    label,
+    legend {
+      font-size: .9rem;
+      font-weight: 650;
+    }
+
+    input:not([type="checkbox"]),
+    select {
+      width: 100%;
+      min-width: 0;
+      min-height: 48px;
+      border-radius: 10px;
+      border: 1px solid #6b6044;
+      padding: 11px 12px;
+      color: var(--ink);
+      background: #0a0a08;
+    }
+
+    input::placeholder {
+      color: #9b978a;
+    }
+
+    input:disabled,
+    select:disabled {
+      opacity: .7;
+    }
+
+    fieldset {
+      border: 0;
+      padding: 0;
+      margin: 0 0 18px;
+      min-width: 0;
+    }
+
+    legend {
+      color: var(--gold);
+      margin-bottom: 14px;
+    }
+
+    .check {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      font-size: .85rem;
+      color: var(--muted);
+      font-weight: 400;
+      margin: 14px 0;
+    }
+
+    input[type="checkbox"] {
+      accent-color: var(--gold);
+      width: 19px;
+      height: 19px;
+      margin-top: 4px;
+      flex: 0 0 auto;
+    }
+
+    .full {
+      width: 100%;
+    }
+
+    .notice {
+      padding: 15px 17px;
+      background: #211e13;
+      border: 1px solid #6a5b32;
+      border-radius: 12px;
+      font-size: .9rem;
+      margin: 16px 0;
+    }
+
+    .notice.error {
+      color: var(--red);
+      border-color: #8a4b4b;
+      background: #241414;
+    }
+
+    .notice.success {
+      color: var(--green);
+      border-color: #3e6c4b;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 18px 0;
+    }
+
+    .stat {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 8px;
+      text-align: center;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 1.5rem;
+      color: var(--gold);
+    }
+
+    .stat span {
+      font-size: .75rem;
+      color: var(--muted);
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: .92rem;
+    }
+
+    caption {
+      text-align: left;
+      color: var(--muted);
+      padding: 0 0 14px;
+    }
+
+    th,
+    td {
+      padding: 16px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--gold);
+    }
+
+    details {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 750;
+    }
+
+    details p {
+      color: var(--muted);
+      margin: 14px 0 0;
+      max-width: 85ch;
+    }
+
+    footer {
+      padding: 32px 0 44px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: .85rem;
+    }
+
+    footer .wrap {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 850px) {
+      .hero,
+      .join-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding-top: 44px;
+        gap: 28px;
+      }
+
+      .grid-three {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .wrap {
+        width: calc(100% - 28px);
+      }
+
+      .header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .card {
+        padding: 22px 18px;
+        border-radius: 18px;
+      }
+
+      .field-grid {
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+
+      nav {
+        gap: 16px;
+      }
+
+      .actions .button {
+        width: 100%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+    }
+  </style>
+
+  <!--
+    File 22 supplies:
+    - Account creation
+    - Session checks
+    - State availability
+    - Stripe checkout
+    - Payment confirmation display
+  -->
+  <script
+    src="/assets/js/founders.js"
+    defer
+  ></script>
+</head>
+
+<body>
+  <a class="skip" href="#main">
+    Skip to content
+  </a>
+
+  <div class="wrap">
+    <header class="header">
+      <a
+        class="brand"
+        href="/index.html"
+        aria-label="Card Leo Rewards home"
+      >
+        CARD LEO REWARDS
+        <small>MEMBERSHIP CLUB</small>
+      </a>
+
+      <nav aria-label="Main navigation">
+        <a href="#membership">Membership</a>
+        <a href="#questions">Questions</a>
+
+        <a href="/login.html?next=%2Ffounders.html">
+          Member login
+        </a>
+      </nav>
+    </header>
+  </div>
+
+  <main id="main">
+    <section
+      class="wrap hero"
+      aria-labelledby="hero-title"
+    >
+      <div>
+        <p class="eyebrow">
+          Florida first. A place in every state.
+        </p>
+
+        <h1 id="hero-title">
+          One membership.<br />
+          <span>A lifetime of belonging.</span>
+        </h1>
+
+        <p class="lead">
+          Join the Card Leo Rewards membership club
+          as a founder. Limited to
+          <strong>100 paid founders in each state</strong>,
+          including Florida.
+        </p>
+
+        <div class="actions">
+          <a class="button" href="#join">
+            Explore founder membership
+          </a>
+
+          <a
+            class="button secondary"
+            href="#questions"
+          >
+            Get the details
+          </a>
+        </div>
+
+        <p class="fine">
+          A founder place is confirmed only after
+          verified payment and seat assignment.
+          Checking availability does not reserve a place.
+        </p>
+      </div>
+
+      <aside
+        class="card price-card"
+        aria-label="Founder membership price"
+      >
+        <span class="pill">
+          100 founders per state
+        </span>
+
+        <p class="price">$1,000</p>
+
+        <p>
+          <strong>
+            One payment. Lifetime club membership.
+          </strong>
+        </p>
+
+        <ul class="plain-list">
+          <li>
+            No separate $25 enrollment fee.
+          </li>
+
+          <li>
+            No $20 monthly membership charge for founders.
+          </li>
+
+          <li>
+            Access to available member benefits
+            and travel savings.
+          </li>
+
+          <li>
+            Founder pool participation,
+            subject to payout eligibility.
+          </li>
+
+          <li>
+            Ability to recruit and earn
+            qualifying referral rewards.
+          </li>
+        </ul>
+
+        <p class="fine">
+          USD. Membership purchases are non-refundable
+          under the founder offer.
+          Benefit availability and third-party offers
+          may change. Purchases and travel bookings
+          are separate.
+        </p>
+      </aside>
+    </section>
+
+    <section
+      id="membership"
+      class="section wrap"
+      aria-labelledby="membership-title"
+    >
+      <p class="eyebrow">
+        Your founder membership
+      </p>
+
+      <h2 id="membership-title">
+        More access. One lasting place.
+      </h2>
+
+      <div class="grid-three">
+        <article class="card">
+          <p class="step">
+            01 / MEMBER BENEFITS
+          </p>
+
+          <h3>
+            Savings that fit your life
+          </h3>
+
+          <p class="muted">
+            Explore available dining, shopping,
+            entertainment, wellness, local offers
+            and travel through your member portal.
+          </p>
+
+          <p class="fine">
+            Each offer has its own terms, locations,
+            availability and redemption instructions.
+            Savings are not guaranteed.
+          </p>
+        </article>
+
+        <article class="card">
+          <p class="step">
+            02 / FOUNDER POOL
+          </p>
+
+          <h3>
+            Participate as a founder
+          </h3>
+
+          <p class="muted">
+            $2 from each successfully paid $20
+            regular membership period goes into
+            one shared pool. Pool payouts are
+            scheduled every three months.
+          </p>
+
+          <p class="fine">
+            Founder shares are equal within a state
+            under the program rules.
+            Cross-state allocation and the first
+            payout schedule must be confirmed before
+            distributions begin.
+            No payout amount is guaranteed.
+          </p>
+        </article>
+
+        <article class="card">
+          <p class="step">
+            03 / REFERRAL REWARDS
+          </p>
+
+          <h3>
+            Keep growing your team
+          </h3>
+
+          <p class="muted">
+            Founders can recruit.
+            Qualifying $20 membership payments can
+            generate a $7 direct reward and a $1
+            second-level reward for the appropriate
+            referrers.
+          </p>
+
+          <p class="fine">
+            Earn a $100 bonus for each additional
+            10 qualifying personal recruits.
+            Renewals do not count as new recruits.
+            Payout eligibility and holds apply.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section
+      class="section wrap"
+      aria-labelledby="compare-title"
+    >
+      <h2 id="compare-title">
+        Choose the membership that fits you.
+      </h2>
+
+      <div class="table-scroll">
+        <table>
+          <caption>
+            Membership charges in USD.
+            Other purchases and bookings are separate.
+          </caption>
+
+          <thead>
+            <tr>
+              <th scope="col">Feature</th>
+              <th scope="col">Regular member</th>
+              <th scope="col">Founder</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr>
+              <th scope="row">Enrollment</th>
+              <td>$25 once</td>
+              <td>Included in $1,000</td>
+            </tr>
+
+            <tr>
+              <th scope="row">Membership payment</th>
+              <td>$20 monthly</td>
+              <td>$1,000 once</td>
+            </tr>
+
+            <tr>
+              <th scope="row">
+                Ongoing membership fee
+              </th>
+              <td>$20 per month</td>
+              <td>$0 per month</td>
+            </tr>
+
+            <tr>
+              <th scope="row">
+                Available member benefits
+              </th>
+
+              <td>
+                While eligible and current
+              </td>
+
+              <td>
+                Lifetime membership access,
+                subject to account and offer terms
+              </td>
+            </tr>
+
+            <tr>
+              <th scope="row">
+                Recruiting and qualifying rewards
+              </th>
+
+              <td>Yes, while eligible</td>
+              <td>Yes, while eligible</td>
+            </tr>
+
+            <tr>
+              <th scope="row">
+                Founder pool participation
+              </th>
+
+              <td>
+                No founder share from regular
+                membership alone
+              </td>
+
+              <td>
+                Yes, subject to payout rules
+              </td>
+            </tr>
+
+            <tr>
+              <th scope="row">
+                State founder limit
+              </th>
+
+              <td>Not applicable</td>
+              <td>100 paid founders per state</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section
+      id="join"
+      class="section wrap"
+      aria-labelledby="join-title"
+    >
+      <p class="eyebrow">
+        Begin your founder journey
+      </p>
+
+      <h2 id="join-title">
+        Your state. Your founder membership.
+      </h2>
+
+      <p class="muted">
+        New members can create an account below.
+        Existing members should sign in first.
+        Your permanent enrollment state must
+        match your account.
+      </p>
+
+      <noscript>
+        <div class="notice error">
+          JavaScript is required to check availability
+          and open secure checkout.
+          Enable JavaScript and reload this page.
+        </div>
+      </noscript>
+
+      <div
+        id="founder-startup-notice"
+        class="notice"
+      >
+        Founder checkout is loading.
+        If these controls remain unavailable,
+        checkout is not ready.
+        No payment has been started.
+      </div>
+
+      <div
+        id="founder-message"
+        class="notice"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        hidden
+      ></div>
+
+      <div
+        id="founder-error"
+        class="notice error"
+        role="alert"
+        hidden
+      ></div>
+
+      <div
+        id="founder-payment-status"
+        class="notice"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+
+      <div class="join-grid">
+        <div class="card">
+          <div id="founder-registration-panel">
+            <h3>
+              Create your founder account
+            </h3>
+
+            <p class="fine">
+              Account creation does not charge
+              your card or confirm a founder place.
+            </p>
+
+            <form
+              id="founder-signup-form"
+              method="post"
+              action="/api/signup"
+              aria-describedby="founder-signup-help"
+            >
+              <input
+                type="hidden"
+                name="membershipType"
+                value="founder"
+              />
+
+              <p
+                id="founder-signup-help"
+                class="fine"
+              >
+                Complete all required fields.
+                We will check your state before
+                opening Stripe checkout.
+              </p>
+
+              <fieldset>
+                <legend>Your details</legend>
+
+                <div class="field-grid">
+                  <div class="field">
+                    <label for="founder-first-name">
+                      First name
+                    </label>
+
+                    <input
+                      id="founder-first-name"
+                      name="firstName"
+                      autocomplete="given-name"
+                      maxlength="80"
+                      required
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label for="founder-last-name">
+                      Last name
+                    </label>
+
+                    <input
+                      id="founder-last-name"
+                      name="lastName"
+                      autocomplete="family-name"
+                      maxlength="80"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="founder-email">
+                    Email address
+                  </label>
+
+                  <input
+                    id="founder-email"
+                    name="email"
+                    type="email"
+                    autocomplete="email"
+                    maxlength="254"
+                    required
+                  />
+                </div>
+
+                <div class="field-grid">
+                  <div class="field">
+                    <label for="founder-phone">
+                      Phone
+                      <span class="fine">
+                        (optional)
+                      </span>
+                    </label>
+
+                    <input
+                      id="founder-phone"
+                      name="phone"
+                      type="tel"
+                      autocomplete="tel"
+                      maxlength="30"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label for="founder-city">
+                      City
+                      <span class="fine">
+                        (optional)
+                      </span>
+                    </label>
+
+                    <input
+                      id="founder-city"
+                      name="city"
+                      autocomplete="address-level2"
+                      maxlength="100"
+                    />
+                  </div>
+                </div>
+
+                <div class="field-grid">
+                  <div class="field">
+                    <label for="founder-password">
+                      Password
+                    </label>
+
+                    <input
+                      id="founder-password"
+                      name="password"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="8"
+                      maxlength="128"
+                      aria-describedby="founder-password-help"
+                      required
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label for="founder-confirm-password">
+                      Confirm password
+                    </label>
+
+                    <input
+                      id="founder-confirm-password"
+                      name="confirmPassword"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="8"
+                      maxlength="128"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <p
+                  id="founder-password-help"
+                  class="fine"
+                >
+                  Use 8–128 characters.
+                  Passwords must match.
+                </p>
+
+                <div class="field">
+                  <label for="founder-referral-code">
+                    Referral code
+                    <span class="fine">
+                      (optional)
+                    </span>
+                  </label>
+
+                  <input
+                    id="founder-referral-code"
+                    name="referralCode"
+                    maxlength="128"
+                    spellcheck="false"
+                    autocapitalize="none"
+                    aria-describedby="founder-referral-help"
+                  />
+                </div>
+
+                <p
+                  id="founder-referral-help"
+                  class="fine"
+                >
+                  If someone invited you, use their
+                  exact referral code.
+                  Your sponsor cannot be changed after
+                  the referral is recorded.
+                </p>
+              </fieldset>
+            </form>
+
+            <p class="fine">
+              Already have an account?
+
+              <a
+                id="founder-login-link"
+                href="/login.html?next=%2Ffounders.html"
+              >
+                Sign in to continue
+              </a>.
+
+              Existing subscribers need a billing
+              review before switching to founder
+              membership.
+            </p>
+          </div>
+
+          <div
+            id="founder-member-panel"
+            hidden
+          >
+            <h3>
+              Continue with your member account
+            </h3>
+
+            <p id="founder-member-name"></p>
+
+            <p
+              id="founder-member-email"
+              class="fine"
+            ></p>
+
+            <p
+              id="founder-member-status"
+              class="fine"
+            ></p>
+
+            <a href="/portal/billing.html">
+              Review existing membership billing
+            </a>
+          </div>
+
+          <div
+            id="founder-confirmed-panel"
+            class="notice success"
+            hidden
+          >
+            <h3>
+              Your founder membership is confirmed.
+            </h3>
+
+            <p id="founder-confirmed-details"></p>
+
+            <a
+              class="button"
+              href="/portal/index.html"
+            >
+              Open member portal
+            </a>
+          </div>
+        </div>
+
+        <aside
+          class="card"
+          aria-labelledby="checkout-title"
+        >
+          <h3 id="checkout-title">
+            Check your state
+          </h3>
+
+          <div class="field">
+            <label for="founder-state">
+              Permanent enrollment state
+            </label>
+
+            <select
+              id="founder-state"
+              name="state"
+              autocomplete="address-level1"
+              form="founder-signup-form"
+              aria-describedby="founder-state-help"
+              required
+            >
+              <option value="" selected disabled>
+                Select your state
+              </option>
+
+              <option value="AL">Alabama</option>
+              <option value="AK">Alaska</option>
+              <option value="AZ">Arizona</option>
+              <option value="AR">Arkansas</option>
+              <option value="CA">California</option>
+              <option value="CO">Colorado</option>
+              <option value="CT">Connecticut</option>
+              <option value="DE">Delaware</option>
+              <option value="FL">Florida</option>
+              <option value="GA">Georgia</option>
+              <option value="HI">Hawaii</option>
+              <option value="ID">Idaho</option>
+              <option value="IL">Illinois</option>
+              <option value="IN">Indiana</option>
+              <option value="IA">Iowa</option>
+              <option value="KS">Kansas</option>
+              <option value="KY">Kentucky</option>
+              <option value="LA">Louisiana</option>
+              <option value="ME">Maine</option>
+              <option value="MD">Maryland</option>
+              <option value="MA">Massachusetts</option>
+              <option value="MI">Michigan</option>
+              <option value="MN">Minnesota</option>
+              <option value="MS">Mississippi</option>
+              <option value="MO">Missouri</option>
+              <option value="MT">Montana</option>
+              <option value="NE">Nebraska</option>
+              <option value="NV">Nevada</option>
+              <option value="NH">New Hampshire</option>
+              <option value="NJ">New Jersey</option>
+              <option value="NM">New Mexico</option>
+              <option value="NY">New York</option>
+              <option value="NC">North Carolina</option>
+              <option value="ND">North Dakota</option>
+              <option value="OH">Ohio</option>
+              <option value="OK">Oklahoma</option>
+              <option value="OR">Oregon</option>
+              <option value="PA">Pennsylvania</option>
+              <option value="RI">Rhode Island</option>
+              <option value="SC">South Carolina</option>
+              <option value="SD">South Dakota</option>
+              <option value="TN">Tennessee</option>
+              <option value="TX">Texas</option>
+              <option value="UT">Utah</option>
+              <option value="VT">Vermont</option>
+              <option value="VA">Virginia</option>
+              <option value="WA">Washington</option>
+              <option value="WV">West Virginia</option>
+              <option value="WI">Wisconsin</option>
+              <option value="WY">Wyoming</option>
+            </select>
+
+            <p
+              id="founder-state-help"
+              class="fine"
+            >
+              Your enrollment state is permanent.
+              It does not change if you later move.
+            </p>
+          </div>
+
+          <button
+            id="founder-check-availability"
+            class="button secondary full"
+            type="button"
+            disabled
+          >
+            Check availability
+          </button>
+
+          <div
+            id="founder-availability"
+            aria-live="polite"
+            aria-atomic="true"
+            aria-busy="false"
+          >
+            <p
+              id="founder-availability-status"
+              class="fine"
+            >
+              Choose a state to check current availability.
+            </p>
+
+            <div class="stats">
+              <div class="stat">
+                <strong id="founder-paid-count">—</strong>
+                <span>Paid founders</span>
+              </div>
+
+              <div class="stat">
+                <strong id="founder-reserved-count">—</strong>
+                <span>Reserved</span>
+              </div>
+
+              <div class="stat">
+                <strong id="founder-available-count">—</strong>
+                <span>Available</span>
+              </div>
+            </div>
+
+            <p
+              id="founder-availability-checked"
+              class="fine"
+            ></p>
+          </div>
+
+          <p class="fine">
+            Limit: 100 paid founders per state.
+            Availability can change before checkout.
+            A reservation is temporary until
+            payment is verified.
+          </p>
+
+          <hr
+            style="
+              border: 0;
+              border-top: 1px solid var(--line);
+              margin: 22px 0;
+            "
+          />
+
+          <p>
+            <strong>
+              Total membership price: $1,000 USD once
+            </strong>
+
+            <br />
+
+            <span class="fine">
+              No regular $25 enrollment fee or
+              $20 monthly membership fee.
+            </span>
+          </p>
+
+          <label
+            class="check"
+            for="founder-agreed"
+          >
+            <input
+              id="founder-agreed"
+              name="agreed"
+              type="checkbox"
+              form="founder-signup-form"
+              required
+            />
+
+            <span>
+              I agree to the
+
+              <a
+                href="/terms.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Terms
+              </a>
+
+              and
+
+              <a
+                href="/privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Privacy Policy
+              </a>,
+
+              and the founder membership
+              details on this page.
+            </span>
+          </label>
+
+          <label
+            class="check"
+            for="founder-purchase-agreement"
+          >
+            <input
+              id="founder-purchase-agreement"
+              name="founderPurchaseAgreement"
+              type="checkbox"
+              form="founder-signup-form"
+              required
+            />
+
+            <span>
+              I understand the $1,000 payment
+              is one-time and non-refundable,
+              my enrollment state is permanent,
+              and founder pool payouts and
+              referral earnings are not guaranteed.
+            </span>
+          </label>
+
+          <button
+            id="founder-submit"
+            class="button full"
+            type="submit"
+            form="founder-signup-form"
+            disabled
+          >
+            Create account &amp; continue
+          </button>
+
+          <button
+            id="founder-checkout"
+            class="button full"
+            type="button"
+            hidden
+            disabled
+          >
+            Continue to secure checkout
+          </button>
+
+          <p
+            class="fine"
+            style="margin-top: 14px"
+          >
+            Card details are entered on Stripe,
+            not in this form.
+            Returning from checkout does not confirm
+            payment or activate membership by itself.
+          </p>
+        </aside>
+      </div>
+    </section>
+
+    <section
+      id="questions"
+      class="section wrap"
+      aria-labelledby="questions-title"
+    >
+      <p class="eyebrow">
+        Before you join
+      </p>
+
+      <h2 id="questions-title">
+        Your questions, answered.
+      </h2>
+
+      <details>
+        <summary>
+          What does lifetime membership include?
+        </summary>
+
+        <p>
+          Your one-time $1,000 founder purchase
+          replaces your own regular enrollment and
+          monthly club fees. You receive lifetime
+          club membership and access to the benefits
+          available to eligible members.
+          Individual offers, providers and booking
+          availability can change.
+          Travel bookings and other purchases are
+          not included in the membership price.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          Are there really only 100 founders in each state?
+        </summary>
+
+        <p>
+          Yes. Each state has a maximum of
+          100 paid founder places.
+          Temporary reservations also reduce the
+          places available for checkout.
+          A confirmed purchase is tied to your
+          reserved state and founder seat.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          Can I choose a different state later?
+        </summary>
+
+        <p>
+          No. The state recorded at enrollment
+          remains your membership state,
+          even if you move.
+          Check your selection before creating
+          your account or starting checkout.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          How does the founder pool work?
+        </summary>
+
+        <p>
+          $2 from each successfully paid $20 regular
+          membership period is allocated to one
+          shared pool. The pool payout interval
+          is three months.
+          Eligible founder shares within a state
+          are equal under the program rules.
+          Cross-state allocation, the first payout
+          date and complete distribution details
+          must be confirmed before payouts begin.
+          Your $1,000 purchase does not guarantee
+          a particular payment or return.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          When can rewards be paid out?
+        </summary>
+
+        <p>
+          Rewards are subject to at least a
+          30-day hold and a minimum of four
+          qualifying personal recruits,
+          along with verified payment,
+          membership and payout checks.
+          Pool distributions follow the
+          three-month schedule.
+          An earned or held balance is not the
+          same as money already paid to your
+          card or account.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          Can founders still recruit and earn bonuses?
+        </summary>
+
+        <p>
+          Yes. Founders can recruit without paying
+          the regular monthly fee.
+          A qualifying paid $20 membership period
+          can produce a $7 reward for its direct
+          referrer and a $1 reward for the
+          applicable second-level referrer.
+          Each additional 10 qualifying personal
+          recruits can earn another $100 bonus.
+          Renewals do not count as additional
+          recruits, and enrollment or founder
+          purchases do not automatically generate
+          the monthly $7/$1 rewards.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          What if I already pay for regular membership?
+        </summary>
+
+        <p>
+          Sign in using your existing account.
+          Do not create another account to switch
+          plans. An existing subscription needs
+          a billing review before founder checkout
+          so you are not charged under both plans.
+          This page does not automatically cancel
+          an existing subscription.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          What if my payment fails or I close checkout?
+        </summary>
+
+        <p>
+          Your membership is not activated from
+          an unpaid checkout.
+          A founder place remains subject to its
+          reservation status.
+          Retry using the same account and follow
+          the status shown on this page.
+          If payment completed but confirmation
+          is pending, wait for verification rather
+          than starting another payment.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          Does checking availability reserve my founder place?
+        </summary>
+
+        <p>
+          No. Availability is a snapshot.
+          A temporary reservation is created through
+          the checkout service, and your founder
+          place is confirmed only after payment
+          is verified.
+          Refreshing the page or receiving a checkout
+          return link is not proof of membership
+          activation.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          Can I get a refund?
+        </summary>
+
+        <p>
+          The founder offer is a non-refundable
+          one-time membership purchase.
+          Review the membership details,
+          permanent state selection and terms
+          before paying.
+        </p>
+      </details>
+
+      <details>
+        <summary>
+          Do founders need to keep paying $20 to stay eligible?
+        </summary>
+
+        <p>
+          No. A verified founder purchase replaces
+          the founder's own $25 enrollment and
+          $20 monthly membership fees.
+          Account restrictions and reward payout
+          requirements still apply.
+          Founders do not make monthly contributions
+          through a waived monthly membership charge.
+        </p>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>
+        Card Leo Rewards · Membership Club
+      </span>
+
+      <span>
+        <a href="/terms.html">Terms</a>
+        ·
+        <a href="/privacy.html">Privacy</a>
+        ·
+        <a href="/portal/support.html">
+          Member support
+        </a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

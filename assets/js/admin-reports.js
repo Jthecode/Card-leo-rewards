@@ -1,821 +1,1790 @@
-// assets/js/admin-reports.js
+/**
+ * File 58 — assets/js/admin-reports.js
+ *
+ * Card Leo Rewards — read-only administrator reporting controller.
+ *
+ * Requires:
+ * - File 47: api/admin/payouts.js
+ * - File 48: api/admin/overview.js
+ * - File 49: api/admin/members.js
+ * - File 55: admin/reports.html
+ *
+ * File 55 already contains its controller inline.
+ * Replacing this JavaScript file requires no HTML change.
+ * This script stays passive while the inline controller owns the page.
+ *
+ * To choose this external controller:
+ *
+ * 1. Remove File 55's complete inline reports-controller script block.
+ * 2. Keep data-admin-reports-version="55" on the body.
+ * 3. Change data-admin-reports-controller="inline" to "external".
+ * 4. Add:
+ *    <script src="/assets/js/admin-reports.js" defer></script>
+ *
+ * Keep all File 55 element IDs.
+ * Remove any older member auth guard from the administrator page.
+ *
+ * Uses administrator bearer authentication and protected GET requests only.
+ * Global overview is independent of table filters and server pagination.
+ * Today means the America/New_York signup day at the snapshot timestamp.
+ * Current/all-history totals are not historical monthly statements.
+ * Regular monthly estimates exclude lifetime founders.
+ * Recorded rewards are never calculated from referral counts.
+ * Pool balances retain signed values.
+ * Unknown values never become zero.
+ * CSV exports contain displayed rows with scope, source and environment.
+ *
+ * No payment, payout, account-status change or email is sent by this file.
+ */
 
-(() => {
-  const API = {
-    reports: "/api/admin/reports",
-    logout: "/api/auth/logout",
-  };
+(function bootAdminReports() {
+  "use strict";
 
-  const CONFIG = {
-    referralRewardAmount: 7,
-    activationFee: 25,
-    monthlyFee: 20,
-    billingDay: 10,
-    payoutWindow: "1st–3rd monthly",
-  };
-
-  const els = {
-    statusBanner: document.getElementById("statusBanner"),
-    logoutButton: document.getElementById("logoutButton"),
-
-    refreshButton: document.getElementById("refreshButton"),
-    exportButton: document.getElementById("exportButton"),
-    applyFiltersButton: document.getElementById("applyFiltersButton"),
-
-    searchInput: document.getElementById("searchInput"),
-    reportType: document.getElementById("reportType"),
-    statusFilter: document.getElementById("statusFilter"),
-
-    reportStatusBadge: document.getElementById("reportStatusBadge"),
-
-    dailySignups: document.getElementById("dailySignups"),
-    paidMembers: document.getElementById("paidMembers"),
-    deniedMembers: document.getElementById("deniedMembers"),
-    monthlyRewards: document.getElementById("monthlyRewards"),
-
-    totalSignups: document.getElementById("totalSignups"),
-    activePaidMembers: document.getElementById("activePaidMembers"),
-    paymentPending: document.getElementById("paymentPending"),
-    approvedReferrals: document.getElementById("approvedReferrals"),
-    pendingReferrals: document.getElementById("pendingReferrals"),
-    totalRewardEstimate: document.getElementById("totalRewardEstimate"),
-
-    reportsTableBody: document.getElementById("reportsTableBody"),
-
-    cardSubtitle: document.getElementById("cardSubtitle"),
-    cardStatus: document.getElementById("cardStatus"),
-    cardRange: document.getElementById("cardRange"),
-  };
-
-  let rows = [];
-  let summary = {};
-
-  function money(value) {
-    const number = Number(value || 0);
-
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(Number.isFinite(number) ? number : 0);
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      bootAdminReports,
+      { once: true }
+    );
+    return;
   }
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
+  if (window.CardLeoAdminReports) {
+    return;
   }
 
-  function normalizeText(value, fallback = "") {
-    const text = String(value ?? "").trim();
-    return text || fallback;
+  /*
+   * File 55 owns its inline controller unless explicitly switched.
+   * Never set the global boot guard while passive.
+   * The inline controller needs that guard for its own initialization.
+   */
+  if (
+    document.body?.dataset.adminReportsVersion !== "55" ||
+    document.body.dataset.adminReportsController !== "external"
+  ) {
+    return;
   }
 
-  function titleCase(value) {
-    return String(value || "")
+  const ids = [
+    "statusBanner",
+    "logoutButton",
+    "refreshButton",
+    "exportButton",
+    "applyFiltersButton",
+    "searchInput",
+    "reportType",
+    "statusFilter",
+    "limitFilter",
+    "reportStatusBadge",
+    "dailySignups",
+    "paidMembers",
+    "deniedMembers",
+    "monthlyRewards",
+    "totalSignups",
+    "activePaidMembers",
+    "paymentPending",
+    "approvedReferrals",
+    "pendingReferrals",
+    "totalRewardEstimate",
+    "reportsTableBody",
+    "cardSubtitle",
+    "cardStatus",
+    "cardRange",
+    "reportScope",
+    "pageLabel",
+    "previousPage",
+    "nextPage",
+    ...Array.from({ length: 7 }, (_, index) => `column${index}`)
+  ];
+
+  const el = Object.fromEntries(
+    ids.map(id => [id, document.getElementById(id)])
+  );
+
+  if (Object.values(el).some(value => !value)) {
+    return;
+  }
+
+  const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const KEYS = [
+    "cardleo_admin_access_token",
+    "cardleo_admin_refresh_token",
+    "cardleo_admin_expires_at",
+    "cardleo_admin_profile"
+  ];
+
+  const STATES = (
+    "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD " +
+    "MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC " +
+    "SD TN TX UT VT VA WA WV WI WY"
+  ).split(" ");
+
+  const options = {
+    monthly: ["known", "unavailable", "review"],
+    daily: ["known", "unavailable", "review"],
+    billing: ["known", "unavailable", "review"],
+    founders: ["known", "unavailable", "review"],
+    pool: ["known", "unavailable", "review"],
+
+    signups: [
+      "active",
+      "pending",
+      "suspended",
+      "paused",
+      "cancelled",
+      "review_required"
+    ],
+
+    rewards: [
+      "held",
+      "available",
+      "reserved",
+      "processing",
+      "paid",
+      "reversed"
+    ],
+
+    payouts: [
+      "queued",
+      "processing",
+      "settled",
+      "failed",
+      "unknown"
+    ]
+  };
+
+  let snapshot = null;
+  let pageData = null;
+  let table = [];
+  let headers = [];
+  let scope = "";
+  let loadedToken = null;
+  let loadedType = null;
+  let busy = false;
+  let leaving = false;
+  let serial = 0;
+  let controller = null;
+  let page = 1;
+  let cursors = [null];
+
+  const text = value =>
+    typeof value === "string" ? value : "";
+
+  const integer = (value, signed = false) =>
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    (signed || value >= 0);
+
+  const nullable = (value, signed = false) =>
+    value === null || integer(value, signed);
+
+  const label = value =>
+    text(value)
       .replace(/[_-]+/g, " ")
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-      .join(" ");
-  }
+      .replace(/\b\w/g, character => character.toUpperCase());
 
-  function isObject(value) {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-  }
+  const count = value =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat("en-US").format(value);
 
-  function unwrap(payload) {
-    if (!isObject(payload)) return {};
-    return isObject(payload.data) ? payload.data : payload;
-  }
+  const money = value =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: "USD"
+        }).format(value / 100);
 
-  function currentMonth() {
-    const date = new Date();
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  }
+  const isDate = value =>
+    typeof value === "string" &&
+    Number.isFinite(Date.parse(value));
 
-  function todayIso() {
-    return new Date().toISOString().slice(0, 10);
-  }
+  const date = value =>
+    isDate(value)
+      ? new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          dateStyle: "medium",
+          timeStyle: "short"
+        }).format(new Date(value)) + " ET"
+      : "Not recorded";
 
-  function formatDate(value) {
-    if (!value) return "—";
+  const node = (tag, value, className) => {
+    const element = document.createElement(tag);
 
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-      return String(value);
+    if (value != null) {
+      element.textContent = String(value);
     }
 
-    return new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }).format(date);
-  }
-
-  function redirectToLogin() {
-    window.location.href =
-      "/login.html?next=" +
-      encodeURIComponent(window.location.pathname + window.location.search);
-  }
-
-  async function fetchJson(url, options = {}) {
-    const response = await fetch(url, {
-      method: options.method || "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
-
-    const payload = await response.json().catch(() => ({}));
-
-    if (response.status === 401) {
-      redirectToLogin();
-      return null;
+    if (className) {
+      element.className = className;
     }
 
-    if (!response.ok || payload?.success === false || payload?.ok === false) {
-      const error = new Error(
-        payload?.message || payload?.error || "Request failed."
+    return element;
+  };
+
+  function token() {
+    for (const name of ["sessionStorage", "localStorage"]) {
+      try {
+        const value = window[name].getItem(KEYS[0]);
+
+        if (
+          typeof value === "string" &&
+          value.trim() &&
+          value.length <= 10000
+        ) {
+          return value.trim();
+        }
+      } catch {}
+    }
+
+    return "";
+  }
+
+  function notice(message, type = "") {
+    el.statusBanner.textContent = message;
+
+    el.statusBanner.className =
+      "status-banner" +
+      (message ? " show" : "") +
+      (type ? ` ${type}` : "");
+  }
+
+  function controls() {
+    for (const id of [
+      "refreshButton",
+      "applyFiltersButton",
+      "reportType",
+      "statusFilter",
+      "limitFilter"
+    ]) {
+      el[id].disabled = busy || leaving;
+    }
+
+    el.logoutButton.disabled = leaving;
+
+    el.exportButton.disabled =
+      busy ||
+      !snapshot ||
+      !table.length ||
+      leaving;
+
+    const paged =
+      loadedType === "signups" ||
+      loadedType === "rewards" ||
+      loadedType === "payouts";
+
+    el.limitFilter.disabled =
+      busy ||
+      leaving ||
+      !["signups", "rewards", "payouts"].includes(
+        el.reportType.value
       );
 
-      error.status = response.status;
-      error.payload = payload;
-      throw error;
+    el.previousPage.disabled =
+      busy ||
+      !paged ||
+      (
+        loadedType === "signups"
+          ? page <= 1
+          : cursors.length < 2
+      );
+
+    el.nextPage.disabled =
+      busy ||
+      !paged ||
+      !(
+        loadedType === "signups"
+          ? pageData?.pagination.hasNextPage
+          : pageData?.pagination.hasMore
+      );
+
+    el.reportsTableBody.setAttribute(
+      "aria-busy",
+      String(busy)
+    );
+  }
+
+  function empty(message) {
+    const row = node("tr");
+    const cell = node("td");
+
+    cell.colSpan = 7;
+    cell.append(node("div", message, "empty-box"));
+    row.append(cell);
+
+    el.reportsTableBody.replaceChildren(row);
+  }
+
+  function clear() {
+    snapshot = null;
+    pageData = null;
+    table = [];
+    headers = [];
+    loadedToken = null;
+    loadedType = null;
+    scope = "";
+
+    for (const id of [
+      "dailySignups",
+      "paidMembers",
+      "deniedMembers",
+      "monthlyRewards",
+      "totalSignups",
+      "activePaidMembers",
+      "paymentPending",
+      "approvedReferrals",
+      "pendingReferrals",
+      "totalRewardEstimate"
+    ]) {
+      el[id].textContent = "—";
     }
 
-    return unwrap(payload);
+    empty("No verified report data loaded.");
+
+    el.reportStatusBadge.textContent = "Not verified";
+    el.reportStatusBadge.className = "status-pill pending";
+    el.cardStatus.textContent = "Not verified";
+    el.cardSubtitle.textContent = "Current totals unavailable";
+    el.cardRange.textContent = "Current snapshot";
+    el.reportScope.textContent = "No verified report loaded.";
+    el.pageLabel.textContent = "No page loaded.";
   }
 
-  function showBanner(message, type = "") {
-    if (!els.statusBanner) return;
+  function statusOptions() {
+    el.statusFilter.replaceChildren(
+      new Option("All statuses", ""),
+      ...options[el.reportType.value].map(
+        value => new Option(label(value), value)
+      )
+    );
 
-    if (!message) {
-      els.statusBanner.className = "status-banner";
-      els.statusBanner.textContent = "";
-      return;
+    el.statusFilter.value = "";
+  }
+
+  function overview(body) {
+    const data = body?.data;
+
+    if (
+      body?.ok !== true ||
+      body.success !== true ||
+      !data ||
+      data.authenticated !== true ||
+      data.ledgerSource !== "clr" ||
+      data.healthScope !==
+        "database_read_availability_not_production_readiness" ||
+      !UUID.test(data.admin?.id || "") ||
+      ![
+        "canManageMembers",
+        "canManageRewards",
+        "canViewAuditLogs"
+      ].every(key => data.admin[key] === true) ||
+      typeof data.partial !== "boolean" ||
+      !isDate(data.fetchedAt) ||
+      data.providerCashBalanceVerified !== false ||
+      data.independentReads !== true
+    ) {
+      throw Error(
+        "The global report response could not be verified."
+      );
     }
 
-    els.statusBanner.textContent = message;
-    els.statusBanner.className = `status-banner show ${type}`.trim();
-  }
+    const summary = data.summary;
 
-  function setLoading(button, loading, loadingText) {
-    if (!button) return;
-
-    if (!button.dataset.originalText) {
-      button.dataset.originalText = button.textContent;
+    if (
+      !summary ||
+      !integer(summary.totalMembers) ||
+      ![
+        summary.activePaidMembers,
+        summary.activeRegularMembers,
+        summary.activeLifetimeFounders,
+        summary.pendingPayments
+      ].every(value => nullable(value)) ||
+      !data.members ||
+      !data.signups ||
+      !integer(data.signups.today) ||
+      data.signups.today > summary.totalMembers ||
+      data.signups.total !== summary.totalMembers ||
+      data.signups.timeZone !== "America/New_York"
+    ) {
+      throw Error(
+        "Global member counts could not be verified."
+      );
     }
 
-    button.disabled = loading;
-    button.textContent = loading ? loadingText : button.dataset.originalText;
+    if (
+      summary.activePaidMembers !== null &&
+      (
+        summary.activeRegularMembers === null ||
+        summary.activeLifetimeFounders === null ||
+        summary.activePaidMembers !==
+          summary.activeRegularMembers +
+          summary.activeLifetimeFounders ||
+        summary.activePaidMembers > summary.totalMembers
+      )
+    ) {
+      throw Error(
+        "Founder and regular-member totals do not reconcile."
+      );
+    }
+
+    for (const key of [
+      "allowance",
+      "payouts",
+      "payments",
+      "founders",
+      "growthPool",
+      "referrals"
+    ]) {
+      if (
+        !data[key] ||
+        typeof data[key].available !== "boolean"
+      ) {
+        throw Error(
+          "A report section could not be verified."
+        );
+      }
+    }
+
+    for (const value of [
+      data.allowance.availableCents,
+      data.allowance.pendingCents,
+      data.payouts.settledCents,
+      data.referrals.recordedRewardCents,
+      data.referrals.direct,
+      data.referrals.pending
+    ]) {
+      if (!nullable(value)) {
+        throw Error(
+          "A report amount or count could not be verified."
+        );
+      }
+    }
+
+    const configuration = data.financialConfiguration;
+
+    const configured =
+      configuration &&
+      typeof configuration.expectedStripeLivemode === "boolean";
+
+    if (
+      (
+        data.allowance.available ||
+        data.payouts.available ||
+        data.payments.available ||
+        data.growthPool.available
+      ) &&
+      !configured
+    ) {
+      throw Error(
+        "The financial reporting environment could not be verified."
+      );
+    }
+
+    if (
+      data.revenue?.estimatedMonthlyMembershipCents != null &&
+      (
+        !integer(
+          data.revenue.estimatedMonthlyMembershipCents
+        ) ||
+        summary.activeRegularMembers === null ||
+        data.revenue.estimatedMonthlyMembershipCents !==
+          summary.activeRegularMembers * 2000 ||
+        data.revenue.source !==
+          "active_regular_member_estimate_excluding_lifetime_founders"
+      )
+    ) {
+      throw Error(
+        "The recurring estimate does not exclude founder membership fees."
+      );
+    }
+
+    if (data.payments.available) {
+      const payments = data.payments;
+
+      if (
+        payments.ledgerSource !== "clr_payments" ||
+        payments.currency !== "USD" ||
+        ![
+          payments.collectedCents,
+          payments.refundedCents,
+          payments.recordedNetCents
+        ].every(value => integer(value)) ||
+        payments.collectedCents - payments.refundedCents !==
+          payments.recordedNetCents
+      ) {
+        throw Error(
+          "Recorded payment totals could not be verified."
+        );
+      }
+
+      for (const kind of [
+        "enrollment",
+        "monthly",
+        "arrears",
+        "founder"
+      ]) {
+        const category = payments.kinds?.[kind];
+
+        if (
+          !category ||
+          ![
+            category.count,
+            category.collectedCents,
+            category.refundedCents
+          ].every(value => integer(value))
+        ) {
+          throw Error(
+            "Payment categories could not be verified."
+          );
+        }
+      }
+    }
+
+    if (data.founders.available) {
+      const founders = data.founders;
+
+      if (
+        founders.maximumPerState !== 100 ||
+        founders.maximumSeats !== 5000 ||
+        ![
+          founders.paidSeats,
+          founders.reservedSeats,
+          founders.availableSpots
+        ].every(value => integer(value)) ||
+        founders.paidSeats +
+          founders.reservedSeats +
+          founders.availableSpots !== 5000 ||
+        !Array.isArray(founders.states) ||
+        founders.states.length !== 50
+      ) {
+        throw Error(
+          "Founder capacity could not be verified."
+        );
+      }
+
+      const seen = new Set();
+
+      let paid = 0;
+      let reserved = 0;
+      let available = 0;
+
+      for (const state of founders.states) {
+        if (
+          !STATES.includes(state.stateCode) ||
+          seen.has(state.stateCode) ||
+          state.maximumFounders !== 100 ||
+          ![
+            state.paidSeats,
+            state.reservedSeats,
+            state.availableSpots
+          ].every(value => integer(value)) ||
+          state.paidSeats +
+            state.reservedSeats +
+            state.availableSpots !== 100
+        ) {
+          throw Error(
+            "State founder capacity could not be verified."
+          );
+        }
+
+        seen.add(state.stateCode);
+
+        paid += state.paidSeats;
+        reserved += state.reservedSeats;
+        available += state.availableSpots;
+      }
+
+      if (
+        paid !== founders.paidSeats ||
+        reserved !== founders.reservedSeats ||
+        available !== founders.availableSpots
+      ) {
+        throw Error(
+          "Founder state totals do not reconcile."
+        );
+      }
+    }
+
+    if (data.growthPool.available) {
+      const pool = data.growthPool;
+
+      if (
+        pool.ledgerSource !== "clr" ||
+        pool.sharedPoolCount !== 1 ||
+        pool.payoutIntervalMonths !== 3 ||
+        ![
+          pool.balanceCents,
+          pool.uncommittedCents
+        ].every(value => integer(value, true)) ||
+        ![
+          pool.ledger?.totalCents,
+          pool.allocatedFounderSharesCents,
+          pool.settledFounderPayoutsCents,
+          pool.contributionCount,
+          pool.totalMembersContributed
+        ].every(value => integer(value))
+      ) {
+        throw Error(
+          "The shared pool totals could not be verified."
+        );
+      }
+    }
+
+    return data;
   }
 
-  function setStaticText() {
-    document.querySelectorAll("[data-static-activation-fee]").forEach((node) => {
-      node.textContent = money(CONFIG.activationFee);
-    });
+  function memberPage(body, expected) {
+    const data = body?.data;
+    const pagination = data?.pagination;
 
-    document.querySelectorAll("[data-static-monthly-fee]").forEach((node) => {
-      node.textContent = `${money(CONFIG.monthlyFee)}/month`;
-    });
+    if (
+      body?.ok !== true ||
+      body.success !== true ||
+      data?.authenticated !== true ||
+      data.readOnly !== true ||
+      data.ledgerSource !== "clr" ||
+      !UUID.test(data.admin?.id || "") ||
+      ![
+        "canManageMembers",
+        "canManageRewards",
+        "canViewAuditLogs"
+      ].every(
+        key => data.admin.permissions?.[key] === true
+      ) ||
+      !pagination ||
+      Object.entries(expected).some(
+        ([key, value]) => data.filters?.[key] !== value
+      ) ||
+      ![
+        pagination.page,
+        pagination.limit,
+        pagination.total,
+        pagination.totalPages
+      ].every(value => integer(value)) ||
+      pagination.page !== expected.page ||
+      pagination.limit !== expected.limit ||
+      pagination.totalPages !==
+        Math.max(
+          1,
+          Math.ceil(pagination.total / pagination.limit)
+        ) ||
+      pagination.hasNextPage !==
+        (pagination.page < pagination.totalPages) ||
+      pagination.hasPreviousPage !==
+        (pagination.page > 1) ||
+      !Array.isArray(data.members) ||
+      data.members.length > pagination.limit ||
+      data.total !== pagination.total ||
+      data.count !== data.members.length
+    ) {
+      throw Error(
+        "The member report page could not be verified."
+      );
+    }
 
-    document.querySelectorAll("[data-static-billing-day]").forEach((node) => {
-      node.textContent = `${CONFIG.billingDay}th monthly`;
-    });
+    const seen = new Set();
 
-    document.querySelectorAll("[data-static-payout-window]").forEach((node) => {
-      node.textContent = CONFIG.payoutWindow;
-    });
+    for (const member of data.members) {
+      if (
+        !UUID.test(member.id || "") ||
+        seen.has(member.id) ||
+        ![
+          "regular",
+          "founder",
+          "unknown"
+        ].includes(member.membershipType) ||
+        ![true, false, null].includes(member.active) ||
+        ![true, false, null].includes(
+          member.isLifetimeFounder
+        ) ||
+        typeof member.membershipVerified !== "boolean" ||
+        !nullable(member.rewards?.totalEarnedCents)
+      ) {
+        throw Error(
+          "A member report record could not be verified."
+        );
+      }
 
-    document.querySelectorAll("[data-static-referral-reward]").forEach((node) => {
-      node.textContent = money(CONFIG.referralRewardAmount);
-    });
+      seen.add(member.id);
+
+      if (
+        member.isLifetimeFounder === true &&
+        (
+          member.membershipType !== "founder" ||
+          member.monthlyFeeAmount !== 0 ||
+          member.activationFeeAmount !== 0 ||
+          member.billingDay !== null ||
+          member.paymentRequired !== false ||
+          !STATES.includes(member.founderState) ||
+          !integer(member.founderSeatNumber) ||
+          member.founderSeatNumber < 1 ||
+          member.founderSeatNumber > 100
+        )
+      ) {
+        throw Error(
+          "Founder terms could not be verified."
+        );
+      }
+    }
+
+    return data;
   }
 
-  function defaultRows() {
-    return [
-      {
-        date: new Date().toISOString(),
-        member: "Sample Paid Member",
-        email: "paid@example.com",
-        status: "active",
-        payment: "paid",
-        approvedReferrals: 5,
-        pendingReferrals: 0,
-        rewardEstimate: 35,
-        activationPaid: true,
-        monthlyPaid: true,
-      },
-      {
-        date: new Date().toISOString(),
-        member: "Sample Pending Member",
-        email: "pending@example.com",
-        status: "payment_pending",
-        payment: "payment_pending",
-        approvedReferrals: 0,
-        pendingReferrals: 1,
-        rewardEstimate: 0,
-        activationPaid: false,
-        monthlyPaid: false,
-      },
-      {
-        date: new Date().toISOString(),
-        member: "Sample Cancelled Member",
-        email: "cancelled@example.com",
-        status: "cancelled",
-        payment: "cancelled",
-        approvedReferrals: 0,
-        pendingReferrals: 0,
-        rewardEstimate: 0,
-        activationPaid: false,
-        monthlyPaid: false,
-      },
+  function ledgerPage(data, expected) {
+    if (
+      data?.ok !== true ||
+      data.success !== true ||
+      data.readOnly !== true ||
+      data.ledgerSource !== "clr" ||
+      data.providerSettlementVerifiedByThisRead !== false ||
+      Object.entries(expected).some(
+        ([key, value]) => data.filters?.[key] !== value
+      ) ||
+      !Array.isArray(data.rows) ||
+      data.rows.length > expected.limit ||
+      data.pagination?.limit !== expected.limit ||
+      typeof data.pagination.hasMore !== "boolean" ||
+      (
+        data.pagination.hasMore
+          ? (
+              data.rows.length !== expected.limit ||
+              data.pagination.nextCursor !==
+                data.rows.at(-1)?.id
+            )
+          : data.pagination.nextCursor !== null
+      )
+    ) {
+      throw Error(
+        "The ledger report page could not be verified."
+      );
+    }
+
+    let previous = expected.after;
+
+    for (const row of data.rows) {
+      const allowedStatuses =
+        options[
+          expected.view === "awards"
+            ? "rewards"
+            : "payouts"
+        ];
+
+      if (
+        !UUID.test(row.id || "") ||
+        !UUID.test(row.memberId || "") ||
+        (previous && row.id <= previous) ||
+        !allowedStatuses.includes(row.status) ||
+        row.currency !== "USD" ||
+        !integer(row.amountCents) ||
+        row.amountCents < 1 ||
+        (
+          expected.status &&
+          row.status !== expected.status
+        ) ||
+        row.providerSettlementVerifiedByThisRead !== false ||
+        !isDate(row.createdAt)
+      ) {
+        throw Error(
+          "A ledger report record could not be verified."
+        );
+      }
+
+      previous = row.id;
+
+      if (expected.view === "items") {
+        if (
+          !UUID.test(row.batchId || "") ||
+          !UUID.test(row.awardId || "") ||
+          row.settlementRecorded !==
+            (row.status === "settled") ||
+          (
+            row.status === "settled" &&
+            !isDate(row.settledAt)
+          )
+        ) {
+          throw Error(
+            "Payout settlement records could not be verified."
+          );
+        }
+      } else {
+        const expectedAmounts = {
+          direct: 700,
+          second_level: 100,
+          bonus: 10000
+        };
+
+        if (
+          ![
+            "direct",
+            "second_level",
+            "bonus",
+            "founder_pool"
+          ].includes(row.awardKind) ||
+          (
+            expectedAmounts[row.awardKind] &&
+            row.amountCents !== expectedAmounts[row.awardKind]
+          ) ||
+          (
+            row.awardKind === "founder_pool" &&
+            !UUID.test(row.poolPeriodId || "")
+          ) ||
+          row.payoutEligibilityVerified !== false
+        ) {
+          throw Error(
+            "Recorded reward amounts could not be verified."
+          );
+        }
+      }
+    }
+
+    return data;
+  }
+
+  function fillSummary() {
+    const data = snapshot;
+    const summary = data.summary;
+
+    const summaryFields = {
+      dailySignups: data.signups.today,
+      paidMembers: summary.activePaidMembers,
+      deniedMembers: summary.activeLifetimeFounders,
+      totalSignups: summary.totalMembers,
+      activePaidMembers: summary.activePaidMembers,
+      paymentPending: summary.pendingPayments,
+      approvedReferrals: data.referrals.available
+        ? data.referrals.direct
+        : null,
+      pendingReferrals: data.referrals.pending
+    };
+
+    for (const [id, value] of Object.entries(summaryFields)) {
+      el[id].textContent = count(value);
+    }
+
+    el.monthlyRewards.textContent = money(
+      data.payouts.available
+        ? data.payouts.settledCents
+        : null
+    );
+
+    el.totalRewardEstimate.textContent = money(
+      data.referrals.recordedRewardCents
+    );
+
+    el.cardSubtitle.textContent =
+      `${count(summary.totalMembers)} registered accounts · ` +
+      `${count(summary.activeLifetimeFounders)} active lifetime founders`;
+
+    el.cardRange.textContent = date(data.fetchedAt);
+
+    const mode =
+      data.financialConfiguration?.expectedStripeLivemode === true
+        ? "LIVE"
+        : data.financialConfiguration?.expectedStripeLivemode === false
+          ? "TEST"
+          : "UNCONFIGURED";
+
+    el.cardStatus.textContent =
+      mode +
+      " · " +
+      (data.partial ? "Review required" : "Snapshot loaded");
+
+    el.reportStatusBadge.textContent =
+      data.partial ? "Partial snapshot" : "Snapshot loaded";
+
+    el.reportStatusBadge.className =
+      "status-pill" + (data.partial ? " pending" : "");
+  }
+
+  function metricRows(type) {
+    const data = snapshot;
+    const summary = data.summary;
+    const output = [];
+
+    const add = (
+      name,
+      value,
+      unit,
+      basis,
+      review = false
+    ) => {
+      output.push({
+        status:
+          value == null
+            ? "unavailable"
+            : review
+              ? "review"
+              : "known",
+
+        cells: [
+          name,
+
+          value == null
+            ? "Not verified"
+            : unit === "USD"
+              ? money(value)
+              : count(value),
+
+          unit,
+
+          value == null
+            ? "Unavailable"
+            : review
+              ? "Review required"
+              : "Recorded / stated basis",
+
+          basis,
+          date(data.fetchedAt),
+          "/api/admin/overview"
+        ]
+      });
+    };
+
+    if (type === "daily") {
+      add(
+        "New signup records today",
+        data.signups.today,
+        "records",
+        "America/New_York calendar day at snapshot time; not paid conversions"
+      );
+
+      add(
+        "Total signup records",
+        summary.totalMembers,
+        "records",
+        "All recorded accounts as of snapshot; not today only"
+      );
+    }
+
+    if (type === "monthly") {
+      add(
+        "Registered accounts",
+        summary.totalMembers,
+        "accounts",
+        "All signup records"
+      );
+
+      add(
+        "Benefits-active regular members",
+        summary.activeRegularMembers,
+        "members",
+        "Central entitlement; excludes founders"
+      );
+
+      add(
+        "Active lifetime founders",
+        summary.activeLifetimeFounders,
+        "members",
+        "Verified lifetime entitlement"
+      );
+
+      add(
+        "Regular monthly fee estimate",
+        data.revenue?.estimatedMonthlyMembershipCents ?? null,
+        "USD",
+        "Active regular members × $20; estimate, not collections"
+      );
+
+      add(
+        "Recorded settled payouts",
+        data.payouts.available
+          ? data.payouts.settledCents
+          : null,
+        "USD",
+        "All recorded payout history; not a monthly total",
+        data.payouts.requiresReview
+      );
+
+      add(
+        "Held rewards",
+        data.allowance.available
+          ? data.allowance.pendingCents
+          : null,
+        "USD",
+        "Ledger held awards; not available card funds",
+        data.allowance.requiresReview
+      );
+
+      add(
+        "Available rewards",
+        data.allowance.available
+          ? data.allowance.availableCents
+          : null,
+        "USD",
+        "Ledger available awards; server payout gates still apply",
+        data.allowance.requiresReview
+      );
+
+      add(
+        "Recorded referral earnings",
+        data.referrals.recordedRewardCents,
+        "USD",
+        "Nonreversed direct / second-level awards, including held"
+      );
+    }
+
+    if (type === "billing") {
+      const payments = data.payments;
+
+      for (const [name, key] of [
+        ["Collected", "collectedCents"],
+        ["Refunded", "refundedCents"],
+        ["Net after recorded refunds", "recordedNetCents"]
+      ]) {
+        add(
+          name,
+          payments.available ? payments[key] : null,
+          "USD",
+          "All CLR payment history; not bank settlement",
+          payments.requiresReview
+        );
+      }
+
+      for (const kind of [
+        "enrollment",
+        "monthly",
+        "arrears",
+        "founder"
+      ]) {
+        const category = payments.available
+          ? payments.kinds[kind]
+          : null;
+
+        add(
+          `${label(kind)} payment records`,
+          category?.count ?? null,
+          "records",
+          "Includes all stored payment statuses; not a paid-member count"
+        );
+
+        add(
+          `${label(kind)} recorded collections`,
+          category?.collectedCents ?? null,
+          "USD",
+          "All history; gross recorded collections before refunds",
+          payments.requiresReview
+        );
+      }
+    }
+
+    if (type === "founders") {
+      const founders = data.founders;
+
+      add(
+        "Active lifetime founders",
+        summary.activeLifetimeFounders,
+        "members",
+        "Verified entitlement; distinct from occupied paid seats"
+      );
+
+      add(
+        "Paid founder seats",
+        founders.available
+          ? founders.paidSeats
+          : null,
+        "seats",
+        "Occupied paid reservations; not calculated revenue"
+      );
+
+      add(
+        "Reserved founder seats",
+        founders.available
+          ? founders.reservedSeats
+          : null,
+        "seats",
+        "Occupied reservations; no automatic expiry release"
+      );
+
+      add(
+        "Available founder seats",
+        founders.available
+          ? founders.availableSpots
+          : null,
+        "seats",
+        "50 states × 100 capacity minus occupied reservations"
+      );
+
+      if (founders.available) {
+        for (const state of founders.states) {
+          add(
+            `${state.stateCode} paid founder seats`,
+            state.paidSeats,
+            "seats",
+            `${state.reservedSeats} reserved · ` +
+            `${state.availableSpots} available · 100 maximum`
+          );
+        }
+      }
+    }
+
+    if (type === "pool") {
+      const pool = data.growthPool;
+
+      for (const [name, key] of [
+        ["Recorded pool balance", "balanceCents"],
+        ["Uncommitted pool funds", "uncommittedCents"],
+        ["Allocated founder shares", "allocatedFounderSharesCents"],
+        ["Recorded settled founder payouts", "settledFounderPayoutsCents"]
+      ]) {
+        add(
+          name,
+          pool.available ? pool[key] : null,
+          "USD",
+          "One shared pool; 3-month payout interval; not verified provider cash",
+          pool.reconciliation?.requiresReview
+        );
+      }
+
+      add(
+        "Recorded monthly contributions",
+        pool.available
+          ? pool.ledger.totalCents
+          : null,
+        "USD",
+        "$2 per verified $20 monthly payment period; enrollment/founder fees excluded"
+      );
+
+      add(
+        "Contribution records",
+        pool.available
+          ? pool.contributionCount
+          : null,
+        "periods",
+        "Paid monthly allocation periods"
+      );
+
+      add(
+        "Distinct contributing members",
+        pool.available
+          ? pool.totalMembersContributed
+          : null,
+        "members",
+        "Unique monthly-paying members, not founder recipients"
+      );
+    }
+
+    return output;
+  }
+
+  function buildTable() {
+    const type = loadedType;
+
+    if (type === "signups") {
+      headers = [
+        "Joined (ET)",
+        "Member",
+        "Email",
+        "Membership / benefits",
+        "Payment status",
+        "Recorded earnings USD incl. held",
+        "Member ID"
+      ];
+
+      scope =
+        "Current member-directory server page. " +
+        "Search and membership-status filters run across the directory. " +
+        "Global summary uses a separate overview read.";
+
+      return pageData.members.map(member => ({
+        status: member.membershipStatus,
+
+        cells: [
+          date(member.createdAt),
+          text(member.fullName) || "Card Leo Member",
+          text(member.email) || "Not provided",
+
+          `${
+            member.isLifetimeFounder
+              ? `Lifetime founder · ${member.founderState} seat ${member.founderSeatNumber}`
+              : label(member.membershipType)
+          } · ${
+            member.active === true
+              ? "Benefits active"
+              : member.active === false
+                ? "Benefits inactive"
+                : "Benefits not verified"
+          }`,
+
+          label(member.paymentStatus) || "Not verified",
+          money(member.rewards.totalEarnedCents),
+          member.id
+        ]
+      }));
+    }
+
+    if (type === "rewards" || type === "payouts") {
+      headers = [
+        "Created (ET)",
+        "Member ID",
+        type === "rewards" ? "Award kind" : "Batch ID",
+        "Ledger status",
+        "Recorded amount USD",
+        "Hold release (ET)",
+        "Record ID"
+      ];
+
+      scope =
+        `Current ${type === "rewards" ? "reward-award" : "payout-item"} server page, ` +
+        "all recorded dates. Search filters this page only. " +
+        "Status filters run on the server. " +
+        "This list does not verify payout eligibility or provider settlement.";
+
+      return pageData.rows.map(row => ({
+        status: row.status,
+
+        cells: [
+          date(row.createdAt),
+          row.memberId,
+
+          type === "rewards"
+            ? label(row.awardKind)
+            : row.batchId,
+
+          label(row.status),
+          money(row.amountCents),
+          date(row.holdReleaseAt),
+          row.id
+        ]
+      }));
+    }
+
+    headers = [
+      "Metric",
+      "Value",
+      "Unit",
+      "Status",
+      "Basis",
+      "As of (ET)",
+      "Source"
     ];
-  }
 
-  function normalizeRow(row, index) {
-    const approved = Number(
-      row.approvedReferrals ||
-        row.approved_referrals ||
-        row.approved ||
-        row.approved_count ||
-        0
-    );
+    scope =
+      type === "daily"
+        ? (
+            "Today’s signup snapshot uses the America/New_York calendar day. " +
+            "Other metrics explicitly state their scope. " +
+            "No historical date-range report is claimed."
+          )
+        : (
+            "Current global snapshot and all-history recorded totals. " +
+            "Search/status filters affect these metric rows only. " +
+            "This is not a historical monthly statement or provider reconciliation."
+          );
 
-    const pending = Number(
-      row.pendingReferrals ||
-        row.pending_referrals ||
-        row.pending ||
-        row.pending_count ||
-        0
-    );
-
-    const payment =
-      normalizeText(row.payment || row.payment_status || row.paymentStatus) ||
-      "payment_pending";
-
-    const status =
-      normalizeText(row.status || row.member_status || row.membership_status) ||
-      "payment_pending";
-
-    return {
-      id:
-        normalizeText(row.id) ||
-        normalizeText(row.signup_id) ||
-        normalizeText(row.member_id) ||
-        `report-row-${index + 1}`,
-
-      date:
-        row.date ||
-        row.created_at ||
-        row.createdAt ||
-        row.joined_at ||
-        row.joinedAt ||
-        new Date().toISOString(),
-
-      member:
-        normalizeText(row.member) ||
-        normalizeText(row.memberName) ||
-        normalizeText(row.member_name) ||
-        normalizeText(row.name) ||
-        normalizeText(row.full_name) ||
-        normalizeText(row.fullName) ||
-        `Member #${index + 1}`,
-
-      email:
-        normalizeText(row.email) ||
-        normalizeText(row.member_email) ||
-        "No email",
-
-      status: status.toLowerCase(),
-      payment: payment.toLowerCase(),
-
-      approvedReferrals: approved,
-      pendingReferrals: pending,
-
-      rewardEstimate: Number(
-        row.rewardEstimate ||
-          row.reward_estimate ||
-          row.estimated_rewards ||
-          row.estimatedRewards ||
-          approved * CONFIG.referralRewardAmount ||
-          0
-      ),
-
-      activationPaid:
-        row.activationPaid === true ||
-        row.activation_paid === true ||
-        row.activation_payment_status === "paid" ||
-        row.activation_payment_status === "succeeded",
-
-      monthlyPaid:
-        row.monthlyPaid === true ||
-        row.monthly_paid === true ||
-        row.monthly_payment_status === "paid" ||
-        row.monthly_payment_status === "current" ||
-        row.monthly_payment_status === "succeeded",
-
-      tier:
-        normalizeText(row.tier) ||
-        normalizeText(row.tier_name) ||
-        normalizeText(row.membership_tier) ||
-        "VIP Member",
-    };
-  }
-
-  function isPaidRow(row) {
-    return (
-      ["paid", "active", "current", "succeeded"].includes(row.payment) ||
-      ["paid", "active", "approved", "auto_approved"].includes(row.status)
-    );
-  }
-
-  function isPendingRow(row) {
-    return (
-      ["pending", "payment_pending", "pending_payment", "unpaid", "checkout_created"].includes(row.payment) ||
-      ["pending", "payment_pending", "pending_payment", "unpaid", "checkout_created"].includes(row.status)
-    );
-  }
-
-  function isDeniedRow(row) {
-    return (
-      ["denied", "cancelled", "canceled", "failed", "suspended", "past_due"].includes(row.status) ||
-      ["denied", "cancelled", "canceled", "failed", "past_due"].includes(row.payment)
-    );
-  }
-
-  function normalizePayload(payload = {}) {
-    const root = unwrap(payload);
-
-    const apiRows = Array.isArray(root.rows)
-      ? root.rows
-      : Array.isArray(root.reports)
-        ? root.reports
-        : Array.isArray(root.items)
-          ? root.items
-          : Array.isArray(root.members)
-            ? root.members
-            : Array.isArray(root.signups)
-              ? root.signups
-              : [];
-
-    const normalizedRows = apiRows.length
-      ? apiRows.map(normalizeRow)
-      : defaultRows();
-
-    const apiSummary = root.summary || {};
-
-    const paidMembers = normalizedRows.filter(isPaidRow).length;
-    const deniedMembers = normalizedRows.filter(isDeniedRow).length;
-    const paymentPending = normalizedRows.filter(isPendingRow).length;
-
-    const approvedReferrals = normalizedRows.reduce(
-      (sum, row) => sum + Number(row.approvedReferrals || 0),
-      0
-    );
-
-    const pendingReferrals = normalizedRows.reduce(
-      (sum, row) => sum + Number(row.pendingReferrals || 0),
-      0
-    );
-
-    const rewardEstimate = normalizedRows.reduce(
-      (sum, row) => sum + Number(row.rewardEstimate || 0),
-      0
-    );
-
-    const dailySignups = normalizedRows.filter((row) => {
-      const rowDate = new Date(row.date);
-
-      if (Number.isNaN(rowDate.getTime())) return false;
-
-      return rowDate.toISOString().slice(0, 10) === todayIso();
-    }).length;
-
-    return {
-      rows: normalizedRows,
-      summary: {
-        dailySignups:
-          Number(apiSummary.dailySignups || apiSummary.daily_signups) ||
-          dailySignups ||
-          normalizedRows.length,
-
-        paidMembers:
-          Number(apiSummary.paidMembers || apiSummary.paid_members) ||
-          paidMembers,
-
-        deniedMembers:
-          Number(apiSummary.deniedMembers || apiSummary.denied_members) ||
-          deniedMembers,
-
-        monthlyRewards:
-          Number(apiSummary.monthlyRewards || apiSummary.monthly_rewards) ||
-          rewardEstimate,
-
-        totalSignups:
-          Number(apiSummary.totalSignups || apiSummary.total_signups) ||
-          normalizedRows.length,
-
-        activePaidMembers:
-          Number(apiSummary.activePaidMembers || apiSummary.active_paid_members) ||
-          paidMembers,
-
-        paymentPending:
-          Number(apiSummary.paymentPending || apiSummary.payment_pending) ||
-          paymentPending,
-
-        approvedReferrals:
-          Number(apiSummary.approvedReferrals || apiSummary.approved_referrals) ||
-          approvedReferrals,
-
-        pendingReferrals:
-          Number(apiSummary.pendingReferrals || apiSummary.pending_referrals) ||
-          pendingReferrals,
-
-        totalRewardEstimate:
-          Number(apiSummary.totalRewardEstimate || apiSummary.total_reward_estimate) ||
-          rewardEstimate,
-
-        activationRevenue:
-          Number(apiSummary.activationRevenue || apiSummary.activation_revenue) ||
-          paidMembers * CONFIG.activationFee,
-
-        monthlyRevenue:
-          Number(apiSummary.monthlyRevenue || apiSummary.monthly_revenue) ||
-          paidMembers * CONFIG.monthlyFee,
-      },
-    };
-  }
-
-  function renderSummary() {
-    if (els.dailySignups) {
-      els.dailySignups.textContent = String(summary.dailySignups || 0);
-    }
-
-    if (els.paidMembers) {
-      els.paidMembers.textContent = String(summary.paidMembers || 0);
-    }
-
-    if (els.deniedMembers) {
-      els.deniedMembers.textContent = String(summary.deniedMembers || 0);
-    }
-
-    if (els.monthlyRewards) {
-      els.monthlyRewards.textContent = money(summary.monthlyRewards || 0);
-    }
-
-    if (els.totalSignups) {
-      els.totalSignups.textContent = String(summary.totalSignups || 0);
-    }
-
-    if (els.activePaidMembers) {
-      els.activePaidMembers.textContent = String(summary.activePaidMembers || 0);
-    }
-
-    if (els.paymentPending) {
-      els.paymentPending.textContent = String(summary.paymentPending || 0);
-    }
-
-    if (els.approvedReferrals) {
-      els.approvedReferrals.textContent = String(summary.approvedReferrals || 0);
-    }
-
-    if (els.pendingReferrals) {
-      els.pendingReferrals.textContent = String(summary.pendingReferrals || 0);
-    }
-
-    if (els.totalRewardEstimate) {
-      els.totalRewardEstimate.textContent = money(summary.totalRewardEstimate || 0);
-    }
-
-    if (els.cardSubtitle) {
-      els.cardSubtitle.textContent = `${summary.totalSignups || 0} signups`;
-    }
-
-    if (els.cardStatus) {
-      els.cardStatus.textContent = `${summary.paidMembers || 0} Paid`;
-    }
-
-    if (els.cardRange) {
-      els.cardRange.textContent = currentMonth();
-    }
-
-    document.querySelectorAll("[data-daily-signups]").forEach((node) => {
-      node.textContent = String(summary.dailySignups || 0);
-    });
-
-    document.querySelectorAll("[data-paid-members]").forEach((node) => {
-      node.textContent = String(summary.paidMembers || 0);
-    });
-
-    document.querySelectorAll("[data-denied-members]").forEach((node) => {
-      node.textContent = String(summary.deniedMembers || 0);
-    });
-
-    document.querySelectorAll("[data-monthly-rewards]").forEach((node) => {
-      node.textContent = money(summary.monthlyRewards || 0);
-    });
-
-    document.querySelectorAll("[data-activation-revenue]").forEach((node) => {
-      node.textContent = money(summary.activationRevenue || 0);
-    });
-
-    document.querySelectorAll("[data-monthly-revenue]").forEach((node) => {
-      node.textContent = money(summary.monthlyRevenue || 0);
-    });
-  }
-
-  function getFilteredRows() {
-    const search = normalizeText(els.searchInput?.value).toLowerCase();
-    const status = normalizeText(els.statusFilter?.value).toLowerCase();
-
-    return rows.filter((row) => {
-      const matchesSearch =
-        !search ||
-        row.member.toLowerCase().includes(search) ||
-        row.email.toLowerCase().includes(search) ||
-        row.status.toLowerCase().includes(search) ||
-        row.payment.toLowerCase().includes(search) ||
-        row.tier.toLowerCase().includes(search);
-
-      const matchesStatus =
-        !status ||
-        row.status === status ||
-        row.payment === status ||
-        (status === "paid" && isPaidRow(row)) ||
-        (status === "active" && isPaidRow(row)) ||
-        (status === "pending" && isPendingRow(row)) ||
-        (status === "denied" && isDeniedRow(row)) ||
-        (status === "cancelled" && isDeniedRow(row));
-
-      return matchesSearch && matchesStatus;
-    });
+    return metricRows(type);
   }
 
   function renderTable() {
-    if (!els.reportsTableBody) return;
-
-    const filteredRows = getFilteredRows();
-
-    if (!filteredRows.length) {
-      els.reportsTableBody.innerHTML = `
-        <tr>
-          <td colspan="7">
-            <div class="empty-box">No report rows found.</div>
-          </td>
-        </tr>
-      `;
+    if (!snapshot || loadedToken !== token()) {
       return;
     }
 
-    els.reportsTableBody.innerHTML = filteredRows
-      .map(
-        (row) => `
-          <tr>
-            <td>${escapeHtml(formatDate(row.date))}</td>
+    let rows = buildTable();
 
-            <td>
-              <strong>${escapeHtml(row.member)}</strong>
-              <div class="muted">${escapeHtml(row.tier)}</div>
-            </td>
+    if (loadedType !== "signups") {
+      const term =
+        el.searchInput.value.trim().toLowerCase();
 
-            <td class="muted">${escapeHtml(row.email)}</td>
+      const status = el.statusFilter.value;
 
-            <td>
-              <span class="status-tag ${escapeHtml(row.status)}">
-                ${escapeHtml(titleCase(row.status))}
-              </span>
-            </td>
+      rows = rows.filter(row =>
+        (
+          !term ||
+          row.cells.some(cell =>
+            String(cell).toLowerCase().includes(term)
+          )
+        ) &&
+        (!status || row.status === status)
+      );
+    }
 
-            <td>
-              <span class="status-tag ${escapeHtml(row.payment)}">
-                ${escapeHtml(titleCase(row.payment))}
-              </span>
-            </td>
+    table = rows;
 
-            <td>
-              ${escapeHtml(row.approvedReferrals)}
-              <div class="muted">${escapeHtml(row.pendingReferrals)} pending</div>
-            </td>
+    for (let index = 0; index < 7; index += 1) {
+      el[`column${index}`].textContent = headers[index];
+    }
 
-            <td class="money">${escapeHtml(money(row.rewardEstimate))}</td>
-          </tr>
-        `
-      )
-      .join("");
+    if (rows.length) {
+      el.reportsTableBody.replaceChildren(
+        ...rows.map(row => {
+          const tr = node("tr");
+
+          tr.append(
+            ...row.cells.map(cell => node("td", cell))
+          );
+
+          return tr;
+        })
+      );
+    } else {
+      empty("No displayed rows match these filters.");
+    }
+
+    el.reportScope.textContent = scope;
+
+    el.pageLabel.textContent =
+      loadedType === "signups"
+        ? (
+            `Server page ${pageData.pagination.page} of ` +
+            `${pageData.pagination.totalPages} · ` +
+            `${count(pageData.total)} matching members · ` +
+            "CSV: this displayed page only"
+          )
+        : ["rewards", "payouts"].includes(loadedType)
+          ? (
+              `Server page ${cursors.length} · ` +
+              `${rows.length} displayed rows · ` +
+              `More server pages: ${pageData.pagination.hasMore ? "yes" : "no"} · ` +
+              "No global row total supplied"
+            )
+          : (
+              `${rows.length} displayed metric rows · ` +
+              "CSV includes only these rows"
+            );
+
+    controls();
   }
 
-  async function loadReports() {
-    setLoading(els.refreshButton, true, "Refreshing...");
+  async function load(reset = false) {
+    if (leaving) return;
 
-    if (els.reportStatusBadge) {
-      els.reportStatusBadge.textContent = "Loading";
-      els.reportStatusBadge.className = "status-pill pending";
+    if (reset) {
+      page = 1;
+      cursors = [null];
     }
+
+    const turn = ++serial;
+
+    controller?.abort();
+    controller = new AbortController();
+
+    const activeController = controller;
+
+    busy = true;
+
+    clear();
+    controls();
+
+    notice(
+      "Verifying administrator access and loading recorded report data…"
+    );
+
+    let timer;
 
     try {
-      const params = new URLSearchParams();
+      const accessToken = token();
 
-      params.set("type", els.reportType?.value || "monthly");
-      params.set("month", currentMonth());
+      if (!accessToken) {
+        notice(
+          "Sign in with an administrator account to view reports.",
+          "error"
+        );
 
-      const status = normalizeText(els.statusFilter?.value);
-      if (status) params.set("status", status);
+        const link = node("a", " Open admin sign-in");
+        link.href = "/admin/index.html";
 
-      const data = await fetchJson(`${API.reports}?${params.toString()}`);
-      if (!data) return;
-
-      const model = normalizePayload(data);
-
-      rows = model.rows;
-      summary = model.summary;
-
-      renderSummary();
-      renderTable();
-
-      if (els.reportStatusBadge) {
-        els.reportStatusBadge.textContent = "Loaded";
-        els.reportStatusBadge.className = "status-pill";
+        el.statusBanner.append(link);
+        return;
       }
 
-      showBanner("Reports loaded.", "success");
+      const type = el.reportType.value;
+      const status = el.statusFilter.value;
+
+      const search =
+        el.searchInput.value.trim().toLowerCase();
+
+      const limit = Number(el.limitFilter.value);
+
+      if (
+        !options[type] ||
+        (status && !options[type].includes(status)) ||
+        ![25, 50].includes(limit) ||
+        search.length > 200
+      ) {
+        throw Error("Use supported report filters.");
+      }
+
+      async function get(url) {
+        const response = await fetch(url, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: "application/json"
+          },
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          signal: activeController.signal
+        });
+
+        if (response.status === 401) {
+          throw Error(
+            "Administrator sign-in is required. Use /admin/index.html."
+          );
+        }
+
+        if (response.status === 403) {
+          throw Error(
+            "Member management, rewards management and audit permissions are required."
+          );
+        }
+
+        if (response.status === 429) {
+          throw Error(
+            "Too many requests. Wait before refreshing."
+          );
+        }
+
+        if (!response.ok) {
+          throw Error(
+            "Report records are unavailable. Refresh to try again."
+          );
+        }
+
+        return response.json();
+      }
+
+      timer = setTimeout(
+        () => activeController.abort(),
+        45000
+      );
+
+      const data = overview(
+        await get("/api/admin/overview")
+      );
+
+      if (turn !== serial || leaving) return;
+
+      let detail = null;
+
+      if (type === "signups") {
+        const expected = {
+          search,
+          status: status || "all",
+          page,
+          limit
+        };
+
+        const parameters = new URLSearchParams(
+          Object.entries(expected).map(
+            ([key, value]) => [key, String(value)]
+          )
+        );
+
+        detail = memberPage(
+          await get(`/api/admin/members?${parameters}`),
+          expected
+        );
+      }
+
+      if (type === "rewards" || type === "payouts") {
+        const expected = {
+          view: type === "rewards" ? "awards" : "items",
+          status: status || null,
+          limit,
+          after: cursors.at(-1)
+        };
+
+        const parameters = new URLSearchParams();
+
+        for (const [key, value] of Object.entries(expected)) {
+          if (value !== null) {
+            parameters.set(key, String(value));
+          }
+        }
+
+        detail = ledgerPage(
+          await get(`/api/admin/payouts?${parameters}`),
+          expected
+        );
+      }
+
+      if (turn !== serial || leaving) return;
+
+      if (accessToken !== token()) {
+        throw Error(
+          "The administrator session changed. Sign in and refresh."
+        );
+      }
+
+      snapshot = data;
+      pageData = detail;
+      loadedToken = accessToken;
+      loadedType = type;
+
+      fillSummary();
+      renderTable();
+
+      const review =
+        data.partial ||
+        detail?.partial ||
+        detail?.requiresReview;
+
+      notice(
+        review
+          ? (
+              "Report loaded with sections requiring review. " +
+              "Unknown amounts are —; exports contain displayed rows only."
+            )
+          : (
+              "Recorded report loaded. Global totals, estimates and " +
+              "page-specific records are labeled separately."
+            ),
+        review ? "warning" : "success"
+      );
     } catch (error) {
-      console.error("[admin-reports] load error:", error);
+      if (turn !== serial || leaving) return;
 
-      const model = normalizePayload({});
+      clear();
 
-      rows = model.rows;
-      summary = model.summary;
-
-      renderSummary();
-      renderTable();
-
-      if (els.reportStatusBadge) {
-        els.reportStatusBadge.textContent = "Fallback";
-        els.reportStatusBadge.className = "status-pill pending";
-      }
-
-      showBanner(
-        error?.message || "Unable to load reports. Showing fallback report data.",
-        "warning"
+      notice(
+        error.name === "AbortError"
+          ? "The report request timed out. Refresh to try again."
+          : error.message ||
+            "Report data could not be verified.",
+        "error"
       );
     } finally {
-      setLoading(els.refreshButton, false, "Refresh Reports");
+      clearTimeout(timer);
+
+      if (turn === serial) {
+        busy = false;
+        controls();
+      }
     }
+  }
+
+  function csvCell(value) {
+    let cell = String(value ?? "Not verified");
+
+    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(cell)) {
+      cell = "'" + cell;
+    }
+
+    return '"' + cell.replaceAll('"', '""') + '"';
   }
 
   function exportCsv() {
-    const filteredRows = getFilteredRows();
+    if (
+      busy ||
+      !snapshot ||
+      !table.length ||
+      loadedToken !== token()
+    ) {
+      return;
+    }
 
-    const headers = [
-      "Date",
-      "Member",
-      "Email",
-      "Status",
-      "Payment",
-      "Tier",
-      "Approved Referrals",
-      "Pending Referrals",
-      "Reward Estimate",
-      "Activation Paid",
-      "Monthly Paid",
-    ];
+    const configuration =
+      snapshot.financialConfiguration;
 
-    const csvRows = [
+    const mode =
+      configuration?.expectedStripeLivemode === true
+        ? "LIVE"
+        : configuration?.expectedStripeLivemode === false
+          ? "TEST"
+          : "UNCONFIGURED";
+
+    const lines = [
+      ["Card Leo report", loadedType],
+      ["Scope", scope],
+      ["Snapshot UTC", snapshot.fetchedAt],
+      ["Environment", mode],
+      [
+        "Read consistency",
+        "Independent reads; not a locked accounting snapshot"
+      ],
+      ["Provider cash verified", "false"],
+      ["Export scope", "Displayed rows only"],
+      [],
       headers,
-      ...filteredRows.map((row) => [
-        formatDate(row.date),
-        row.member,
-        row.email,
-        row.status,
-        row.payment,
-        row.tier,
-        row.approvedReferrals,
-        row.pendingReferrals,
-        row.rewardEstimate,
-        row.activationPaid ? "Yes" : "No",
-        row.monthlyPaid ? "Yes" : "No",
-      ]),
+      ...table.map(row => row.cells)
     ];
 
-    const csv = csvRows
-      .map((row) =>
-        row
-          .map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`)
-          .join(",")
-      )
-      .join("\n");
-
-    const blob = new Blob([csv], {
-      type: "text/csv;charset=utf-8",
-    });
+    const blob = new Blob(
+      [
+        lines
+          .map(row => row.map(csvCell).join(","))
+          .join("\r\n")
+      ],
+      {
+        type: "text/csv;charset=utf-8"
+      }
+    );
 
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    const link = node("a");
 
     link.href = url;
-    link.download = `card-leo-reports-${currentMonth()}.csv`;
+    link.download =
+      `cardleo-${loadedType}-displayed-rows.csv`;
+
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
 
-    showBanner("CSV export created.", "success");
+    setTimeout(
+      () => URL.revokeObjectURL(url),
+      1000
+    );
+
+    notice(
+      `${table.length} displayed rows exported. ` +
+      "This is not an export of all members, all ledger pages, " +
+      "or a historical monthly statement.",
+      "success"
+    );
   }
 
-  async function handleLogout() {
-    if (!els.logoutButton) return;
+  function logout() {
+    if (leaving) return;
 
-    const originalText = els.logoutButton.textContent;
-    els.logoutButton.disabled = true;
-    els.logoutButton.textContent = "Logging out...";
+    leaving = true;
+    serial += 1;
 
-    try {
-      await fetch(API.logout, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          Accept: "application/json",
-        },
-      });
+    controller?.abort();
 
-      window.location.href = "/login.html";
-    } catch (error) {
-      console.error("[admin-reports] logout error:", error);
+    clear();
+    controls();
 
-      els.logoutButton.disabled = false;
-      els.logoutButton.textContent = originalText;
+    let failed = false;
 
-      alert("We couldn't log you out right now. Please try again.");
+    for (const name of ["sessionStorage", "localStorage"]) {
+      try {
+        for (const key of KEYS) {
+          window[name].removeItem(key);
+        }
+
+        if (
+          KEYS.some(
+            key => window[name].getItem(key) !== null
+          )
+        ) {
+          failed = true;
+        }
+      } catch {
+        failed = true;
+      }
     }
+
+    if (failed) {
+      leaving = false;
+      controls();
+
+      notice(
+        "The browser could not clear all saved admin-session values. " +
+        "Clear site storage before leaving a shared device.",
+        "error"
+      );
+
+      return;
+    }
+
+    window.location.assign("/admin/index.html");
   }
 
-  function bindEvents() {
-    els.refreshButton?.addEventListener("click", loadReports);
-    els.exportButton?.addEventListener("click", exportCsv);
+  el.refreshButton.addEventListener(
+    "click",
+    () => load()
+  );
 
-    els.applyFiltersButton?.addEventListener("click", () => {
+  el.applyFiltersButton.addEventListener(
+    "click",
+    () => load(true)
+  );
+
+  el.reportType.addEventListener("change", () => {
+    statusOptions();
+    load(true);
+  });
+
+  el.statusFilter.addEventListener(
+    "change",
+    () => load(true)
+  );
+
+  el.limitFilter.addEventListener(
+    "change",
+    () => load(true)
+  );
+
+  el.searchInput.addEventListener("input", () => {
+    if (!busy && loadedType !== "signups") {
       renderTable();
-      showBanner("Filters applied.", "success");
-    });
+    }
+  });
 
-    els.searchInput?.addEventListener("input", renderTable);
-    els.statusFilter?.addEventListener("change", renderTable);
-    els.reportType?.addEventListener("change", loadReports);
+  el.searchInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      load(true);
+    }
+  });
 
-    els.logoutButton?.addEventListener("click", handleLogout);
+  el.exportButton.addEventListener(
+    "click",
+    exportCsv
+  );
 
-    document.querySelectorAll("[data-export-reports]").forEach((button) => {
-      if (button.dataset.exportReportsBound === "true") return;
+  el.logoutButton.addEventListener(
+    "click",
+    logout
+  );
 
-      button.dataset.exportReportsBound = "true";
+  el.previousPage.addEventListener("click", () => {
+    if (busy || !snapshot) return;
 
-      button.addEventListener("click", (event) => {
-        event.preventDefault();
-        exportCsv();
-      });
-    });
-  }
+    if (loadedType === "signups") {
+      if (page <= 1) return;
+      page -= 1;
+    } else {
+      if (cursors.length < 2) return;
+      cursors.pop();
+    }
 
-  function init() {
-    setStaticText();
-    bindEvents();
-    loadReports();
-  }
+    load();
+  });
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init, {
-      once: true,
-    });
-  } else {
-    init();
-  }
+  el.nextPage.addEventListener("click", () => {
+    if (busy || !snapshot) return;
 
-  window.CardLeoAdminReports = {
-    init,
-    reload: loadReports,
-    exportCsv,
-    getState() {
-      return {
-        rows: [...rows],
-        summary: { ...summary },
-      };
-    },
-    helpers: {
-      money,
-      currentMonth,
-      titleCase,
-      isPaidRow,
-      isPendingRow,
-      isDeniedRow,
-    },
-  };
+    if (loadedType === "signups") {
+      if (!pageData.pagination.hasNextPage) return;
+      page += 1;
+    } else {
+      if (!pageData?.pagination.hasMore) return;
+      cursors.push(pageData.pagination.nextCursor);
+    }
+
+    load();
+  });
+
+  window.addEventListener("pagehide", () => {
+    serial += 1;
+
+    controller?.abort();
+
+    clear();
+    controls();
+  });
+
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      busy = false;
+      leaving = false;
+
+      load();
+    }
+  });
+
+  window.CardLeoAdminReports = Object.freeze({
+    version: 58,
+    mode: "external-58",
+    reload: () => load()
+  });
+
+  statusOptions();
+  load();
 })();

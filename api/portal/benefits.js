@@ -17,7 +17,9 @@
 //
 // Catalog metadata does not authorize redemption.
 
-import { supabaseAdmin } from "../../lib/supabase-admin.js";
+import {
+  getAuthenticatedMember as verifyAuthenticatedMember,
+} from "../../lib/member-entitlements.js";
 
 import {
   ok,
@@ -40,7 +42,18 @@ import {
   logRequestError,
 } from "../../lib/logger.js";
 
-import {
+import * as defaultAccessOffers from "../../lib/access-offers.js";
+
+// File 28: preserve the original catalog and portal response builders.
+// Injected dependencies support tests without real Access requests.
+export function createBenefitsHandler({
+  authenticate = verifyAuthenticatedMember,
+  getClient = async () => (await import("../../lib/supabase-admin.js")).supabaseAdmin,
+  accessOffers = defaultAccessOffers,
+} = {}) {
+let supabaseAdmin;
+const verifiedMemberships = new WeakMap();
+const {
   buildPortalAccessCatalog,
   fetchAllAccessOffers,
   filterAccessOffers,
@@ -48,7 +61,7 @@ import {
   getAccessOffersIntegrationStatus,
   sanitizeAccessOfferForPortal,
   validateAccessOffersConfiguration,
-} from "../../lib/access-offers.js";
+} = accessOffers;
 
 // -----------------------------------------------------------------------------
 // Configuration
@@ -700,6 +713,15 @@ function hasPortalAccess(member) {
     return false;
   }
 
+  const entitlements = verifiedMemberships.get(member);
+  if (!entitlements || !entitlements.canAccessPortal ||
+      !entitlements.membershipActive || !entitlements.canUseBenefits) {
+    return false;
+  }
+  if (entitlements.membershipType === "founder") {
+    return entitlements.isLifetimeFounder === true;
+  }
+
   const status = normalizeStatus(member.status);
 
   const paymentStatus = normalizeStatus(
@@ -860,6 +882,22 @@ function sanitizeMember(member, accessCatalog = null) {
   const tier = normalizeTier(member.tier || "core");
 
   return {
+    entitlements: verifiedMemberships.get(member) || null,
+    membershipType: verifiedMemberships.get(member)?.membershipType || "regular",
+    membership_type: verifiedMemberships.get(member)?.membershipType || "regular",
+    isLifetimeFounder: verifiedMemberships.get(member)?.isLifetimeFounder === true,
+    is_lifetime_founder: verifiedMemberships.get(member)?.isLifetimeFounder === true,
+    founderState: verifiedMemberships.get(member)?.founderState || null,
+    founderSeatNumber: verifiedMemberships.get(member)?.founderSeatNumber || null,
+    activationFeeAmount: verifiedMemberships.get(member)?.membershipType === "founder"
+      ? 0 : normalizeNumber(member.activation_fee_amount, 25),
+    activation_fee_amount: verifiedMemberships.get(member)?.membershipType === "founder"
+      ? 0 : normalizeNumber(member.activation_fee_amount, 25),
+    monthlyFeeAmount: verifiedMemberships.get(member)?.membershipType === "founder" ? 0 : 20,
+    monthly_fee_amount: verifiedMemberships.get(member)?.membershipType === "founder" ? 0 : 20,
+    billingDay: verifiedMemberships.get(member)?.membershipType === "founder" ? null : 10,
+    billing_day: verifiedMemberships.get(member)?.membershipType === "founder" ? null : 10,
+
     id: member.id || null,
     signupId: member.id || null,
     signup_id: member.id || null,
@@ -1057,117 +1095,66 @@ async function getSignupRecord({ memberId, email }) {
 }
 
 async function getAuthenticatedMember(req, res) {
-  const sessionCookie = readSessionCookie(req);
-
-  if (!sessionCookie?.value) {
+  // Keep the session helpers above for compatibility/reference, but never
+  // authenticate an ID or email merely because it appears in a browser cookie.
+  const context = await authenticate(req);
+  const entitlement = context?.entitlements;
+  const requiredBooleans = ["membershipActive", "canAccessPortal", "canUseBenefits",
+    "isLifetimeFounder", "requiresMonthlyPayment"];
+  if (!context?.member?.id || !isObject(entitlement) ||
+      !["regular", "founder"].includes(entitlement.membershipType) ||
+      requiredBooleans.some(key => typeof entitlement[key] !== "boolean")) {
+    throw Object.assign(new Error("Membership permissions could not be verified."), {
+      status: 503, code: "MEMBER_ENTITLEMENTS_UNAVAILABLE",
+    });
+  }
+  supabaseAdmin ||= await getClient();
+  const { data: row, error } = await getSignupRecord({ memberId: context.member.id });
+  if (error || !row || row.id !== context.member.id) {
+    throw Object.assign(new Error("Unable to load your member account."), {
+      status: 503, code: "MEMBER_ACCESS_UNAVAILABLE",
+    });
+  }
+  // Avoid pairing verified founder eligibility with a changed account snapshot.
+  for (const key of ["status", "payment_status", "membership_status"]) {
+    if (normalizeStatus(row[key]) !== normalizeStatus(context.member[key])) {
+      throw Object.assign(new Error("Membership changed. Please try again."), {
+        status: 503, code: "MEMBER_SNAPSHOT_CHANGED",
+      });
+    }
+  }
+  const member = { ...row };
+  const entitlements = Object.freeze({ ...entitlement,
+    payoutEligible: null, requiresPayoutChecks: true });
+  verifiedMemberships.set(member, entitlements);
+  if (entitlements.membershipType === "founder") {
+    member.state = entitlements.founderState;
+    if (entitlements.isLifetimeFounder && entitlements.membershipActive &&
+        entitlements.canAccessPortal && entitlements.canUseBenefits) {
+      // Display compatibility only; no database status or billing writes.
+      member.status = "active";
+      member.payment_status = "paid";
+      member.membership_status = "active";
+    }
+  }
+  if (!hasPortalAccess(member)) {
+    const founder = entitlements.membershipType === "founder";
+    const requiresPayment = !founder && entitlements.canAccessPortal &&
+      entitlements.requiresMonthlyPayment && !entitlements.membershipActive;
     return {
       member: null,
-      response: unauthorized(
-        res,
-        "Unauthorized. Please sign in."
-      ),
+      response: forbidden(res,
+        founder ? "Your founder membership does not currently allow benefits access. Please contact support."
+          : "Your account does not currently allow benefits access.",
+        { authenticated: true, member: sanitizeMember(member), entitlements,
+          requires_payment: requiresPayment, requiresPayment,
+          founderReviewRequired: founder && entitlements.canAccessPortal,
+          redirectTo: founder ? "/founders.html"
+            : "/login.html?payment_required=1&next=%2Fportal%2Fbenefits.html",
+        }),
     };
   }
-
-  if (isSessionExpired(sessionCookie)) {
-    clearAuthCookies(res);
-
-    return {
-      member: null,
-      response: unauthorized(
-        res,
-        "Session expired. Please sign in again."
-      ),
-    };
-  }
-
-  if (sessionCookie.value.authenticated !== true) {
-    clearAuthCookies(res);
-
-    return {
-      member: null,
-      response: unauthorized(
-        res,
-        "Session invalid. Please sign in again."
-      ),
-    };
-  }
-
-  const memberId = getSessionMemberId(sessionCookie);
-  const email = getSessionEmail(sessionCookie);
-
-  if (!memberId && !email) {
-    clearAuthCookies(res);
-
-    return {
-      member: null,
-      response: unauthorized(
-        res,
-        "Session missing member information."
-      ),
-    };
-  }
-
-  let { data, error } = await getSignupRecord({
-    memberId,
-    email,
-  });
-
-  if (!error && !data?.id && memberId && email) {
-    ({ data, error } = await getSignupRecord({
-      memberId: "",
-      email,
-    }));
-  }
-
-  if (error) {
-    throw error;
-  }
-
-  if (!data?.id) {
-    clearAuthCookies(res);
-
-    return {
-      member: null,
-      response: unauthorized(
-        res,
-        "Account not found. Please sign in again."
-      ),
-    };
-  }
-
-  if (!hasPortalAccess(data)) {
-    const status = normalizeStatus(
-      data.status || "pending"
-    );
-
-    return {
-      member: null,
-
-      response: forbidden(
-        res,
-        status === "pending" ||
-        status === "reviewing" ||
-        !status
-          ? "Your account is pending approval or payment."
-          : "Your account is not active.",
-        {
-          authenticated: true,
-          member: sanitizeMember(data),
-          requires_payment: true,
-          requiresPayment: true,
-
-          redirectTo:
-            "/login.html?payment_required=1&next=%2Fportal%2Fbenefits.html",
-        }
-      ),
-    };
-  }
-
-  return {
-    member: data,
-    response: null,
-  };
+  return { member, response: null };
 }
 
 // -----------------------------------------------------------------------------
@@ -2550,8 +2537,12 @@ function buildMemberCardPayload(card) {
 // Handler
 // -----------------------------------------------------------------------------
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   setNoStore(res);
+  res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate");
+  res.setHeader("Vary", "Cookie, Authorization");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Vercel-CDN-Cache-Control", "no-store");
 
   logRequestStart(req, {
     scope: "portal_benefits",
@@ -2724,12 +2715,19 @@ export default async function handler(req, res) {
       res,
       {
         authenticated: true,
+        entitlements: safeMember.entitlements,
+        membershipType: safeMember.membershipType,
+        isLifetimeFounder: safeMember.isLifetimeFounder,
 
         summary: {
           profileId: safeMember.id,
           memberId: safeMember.id,
           memberName: safeMember.fullName,
           email: safeMember.email,
+          membershipType: safeMember.membershipType,
+          isLifetimeFounder: safeMember.isLifetimeFounder,
+          founderState: safeMember.founderState,
+          founderSeatNumber: safeMember.founderSeatNumber,
 
           tier,
           tierLabel: titleCase(tier),
@@ -2963,26 +2961,28 @@ export default async function handler(req, res) {
         : "Card Leo account benefits loaded. " + accessCatalog.message
     );
   } catch (error) {
-    logRequestError(
-      req,
-      {
-        code: "PORTAL_BENEFITS_FAILED",
-      },
-      {
-        scope: "portal_benefits_unexpected",
+    const status = Number(error?.status);
+    if ([401, 403, 503].includes(status)) {
+      // Do not turn an outage into a logout or a new membership charge.
+      if (status === 401) {
+        clearAuthCookies(res);
+        return unauthorized(res, "Please sign in to view your Card Leo benefits.");
       }
-    );
-
-    return serverError(
-      res,
-      "Failed to load portal benefits.",
-
-      process.env.NODE_ENV === "development"
-        ? {
-            error: error?.message || "Unknown error.",
-            code: error?.code || null,
-          }
-        : null
-    );
+      return res.status(status).json({
+        ok: false, success: false,
+        code: normalizeText(error.code) || "MEMBER_ACCESS_UNAVAILABLE",
+        message: status === 403 ? "Your membership does not allow this request."
+          : "Unable to verify your membership right now. Please try again.",
+      });
+    }
+    logRequestError(req, { code: "PORTAL_BENEFITS_FAILED" }, {
+      scope: "portal_benefits_unexpected",
+    });
+    return serverError(res, "Failed to load portal benefits.");
   }
 }
+
+return handler;
+}
+
+export default createBenefitsHandler();

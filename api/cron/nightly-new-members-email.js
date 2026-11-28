@@ -1,545 +1,1418 @@
-// api/cron/nightly-new-members-email.js
-import { supabaseAdmin } from "../../lib/supabase-admin.js";
+/**
+ * File 45 — Card Leo Rewards nightly new-members report.
+ * GET or POST /api/cron/nightly-new-members-email
+ * Authorization: Bearer <CRON_SECRET> (at least 32 characters).
+ * Optional query: dryRun=1. No recipient/date/member overrides.
+ * Required: ADMIN_REPORT_EMAIL (or existing CARDLEO_ADMIN_EMAIL/SUPPORT_EMAIL),
+ * RESEND_API_KEY, optional EMAIL_FROM. Uses America/New_York.
+ * Reads membership/ledger records; never charges, awards or pays members.
+ */
+import { createHash, timingSafeEqual } from "node:crypto";
 
 const TIME_ZONE = "America/New_York";
-const DEFAULT_FROM_EMAIL = "Card Leo Rewards <noreply@cardleorewards.com>";
 
-function sendJson(res, statusCode, payload) {
-  res.statusCode = statusCode;
-  res.setHeader("Content-Type", "application/json");
-  return res.end(JSON.stringify(payload));
+const DEFAULT_FROM_EMAIL =
+  "Card Leo Rewards <noreply@cardleorewards.com>";
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const AWARD_STATUSES = [
+  "held",
+  "available",
+  "reserved",
+  "processing",
+  "paid",
+  "reversed",
+];
+
+const text = (value) =>
+  typeof value === "string" ? value.trim() : "";
+
+const digest = (value) =>
+  createHash("sha256").update(value).digest();
+
+class ReportError extends Error {
+  constructor(status, code, message) {
+    super(message);
+
+    this.status = status;
+    this.code = code;
+  }
 }
 
-function normalizeString(value) {
-  return String(value ?? "").trim();
-}
-
-function normalizeEmail(value) {
-  return normalizeString(value).toLowerCase();
-}
-
-function money(value) {
-  const number = Number(value || 0);
-
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(Number.isFinite(number) ? number : 0);
-}
-
-function formatDateTime(value) {
-  if (!value) return "—";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return "—";
-
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: TIME_ZONE,
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
+function fail(code = "REPORT_UNAVAILABLE") {
+  return new ReportError(
+    503,
+    code,
+    "The report could not verify its records. No success was recorded."
+  );
 }
 
 function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character]
+  );
 }
 
 function titleCase(value) {
-  return normalizeString(value)
-    .replace(/[_-]+/g, " ")
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(" ");
-}
-
-function getAuthToken(req) {
-  const authHeader = normalizeString(req.headers.authorization);
-  const bearer = authHeader.replace(/^Bearer\s+/i, "");
-
   return (
-    normalizeString(req.headers["x-cron-secret"]) ||
-    normalizeString(req.query?.secret) ||
-    normalizeString(req.query?.token) ||
-    bearer
+    text(value)
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (letter) => letter.toUpperCase()) ||
+    "Unknown"
   );
 }
 
-function isAuthorized(req) {
-  const cronSecret = normalizeString(process.env.CRON_SECRET);
+function formatDateTime(value) {
+  const date = new Date(value);
 
-  if (!cronSecret) {
-    return true;
-  }
-
-  return getAuthToken(req) === cronSecret;
+  return value && Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("en-US", {
+        timeZone: TIME_ZONE,
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date)
+    : "—";
 }
 
-function getZonedParts(date, timeZone = TIME_ZONE) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
+function money(cents) {
+  return cents == null
+    ? "Not verified"
+    : new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+      }).format(cents / 100);
+}
+
+function email(value) {
+  const normalized = text(value).toLowerCase();
+
+  return normalized.length <= 254 &&
+    /^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(normalized)
+    ? normalized
+    : "";
+}
+
+function cents(value) {
+  if (
+    !/^[1-9]\d*$/.test(String(value)) ||
+    !Number.isSafeInteger(Number(value))
+  ) {
+    throw fail();
+  }
+
+  return Number(value);
+}
+
+function add(left, right) {
+  const value = left + right;
+
+  if (!Number.isSafeInteger(value)) {
+    throw fail();
+  }
+
+  return value;
+}
+
+function authorize(req, env) {
+  const secret = text(env.CRON_SECRET);
+
+  if (secret.length < 32) {
+    throw new ReportError(
+      503,
+      "CRON_NOT_CONFIGURED",
+      "Configure a CRON_SECRET of at least 32 characters."
+    );
+  }
+
+  const value =
+    req.headers?.authorization ??
+    req.headers?.Authorization;
+
+  const match =
+    typeof value === "string"
+      ? /^Bearer ([^\s]+)$/.exec(value)
+      : null;
+
+  if (
+    !match ||
+    !timingSafeEqual(
+      digest(match[1]),
+      digest(secret)
+    )
+  ) {
+    throw new ReportError(
+      401,
+      "CRON_AUTH_REQUIRED",
+      "Valid cron authorization is required."
+    );
+  }
+}
+
+export function getTodayRangeEastern(timestamp) {
+  const end = new Date(timestamp);
+
+  if (!Number.isFinite(end.getTime())) {
+    throw fail();
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
+  }).formatToParts(end);
 
-  const map = {};
-
-  for (const part of parts) {
-    if (part.type !== "literal") {
-      map[part.type] = Number(part.value);
-    }
-  }
-
-  return {
-    year: map.year,
-    month: map.month,
-    day: map.day,
-    hour: map.hour === 24 ? 0 : map.hour,
-    minute: map.minute,
-    second: map.second,
-  };
-}
-
-function zonedTimeToUtc({ year, month, day, hour = 0, minute = 0, second = 0 }) {
-  const utcGuess = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  const actualParts = getZonedParts(utcGuess, TIME_ZONE);
-
-  const actualAsUtc = Date.UTC(
-    actualParts.year,
-    actualParts.month - 1,
-    actualParts.day,
-    actualParts.hour,
-    actualParts.minute,
-    actualParts.second
+  const date = Object.fromEntries(
+    parts.map((part) => [part.type, part.value])
   );
 
-  const wantedAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
-  const offset = actualAsUtc - utcGuess.getTime();
+  const dayKey =
+    `${date.year}-${date.month}-${date.day}`;
 
-  return new Date(wantedAsUtc - offset);
-}
+  // Eastern midnight is 04:00 or 05:00 UTC,
+  // including daylight-saving transition dates.
+  const guess = Date.parse(
+    `${dayKey}T04:00:00.000Z`
+  );
 
-function getTodayRangeEastern() {
-  const now = new Date();
-  const parts = getZonedParts(now, TIME_ZONE);
+  const hour = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: TIME_ZONE,
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(guess))
+  );
 
-  const start = zonedTimeToUtc({
-    year: parts.year,
-    month: parts.month,
-    day: parts.day,
-    hour: 0,
-    minute: 0,
-    second: 0,
-  });
+  const start = new Date(
+    guess + (hour === 0 ? 0 : 3600000)
+  );
 
   return {
     start,
-    end: now,
+    end,
+    dayKey,
+
     label: new Intl.DateTimeFormat("en-US", {
       timeZone: TIME_ZONE,
       weekday: "long",
+      dateStyle: undefined,
+      year: "numeric",
       month: "long",
       day: "numeric",
-      year: "numeric",
-    }).format(now),
+    }).format(end),
   };
 }
 
 function getFullName(member) {
-  const fullName = normalizeString(member.full_name || member.fullName);
-
-  if (fullName) return fullName;
-
-  const firstName = normalizeString(member.first_name || member.firstName);
-  const lastName = normalizeString(member.last_name || member.lastName);
-
-  return [firstName, lastName].filter(Boolean).join(" ") || "Card Leo Member";
+  return (
+    [
+      text(member.first_name),
+      text(member.last_name),
+    ]
+      .filter(Boolean)
+      .join(" ") ||
+    "Card Leo Member"
+  );
 }
 
 function getReferralDisplay(member) {
+  // A member's own referral_code does not establish
+  // who referred them.
   return (
-    normalizeString(member.referral_email) ||
-    normalizeString(member.referral_name) ||
-    normalizeString(member.referral_code) ||
-    normalizeString(member.sponsor_email) ||
-    normalizeString(member.sponsor_name) ||
-    "—"
+    text(member.referral_email) ||
+    text(member.referral_name) ||
+    text(member.sponsor_email) ||
+    text(member.sponsor_name) ||
+    "Not included in this report"
   );
 }
 
-function getStatus(member) {
-  return titleCase(
-    member.membership_status ||
-      member.payment_status ||
-      member.status ||
-      member.approval_status ||
-      "pending"
-  );
-}
+function membershipLabel(member) {
+  if (!member.verified) {
+    return "Not verified — review required";
+  }
 
-function getPaymentStatus(member) {
-  return titleCase(member.payment_status || "unknown");
-}
+  const entitlement = member.verified;
 
-function getMembershipStatus(member) {
-  return titleCase(member.membership_status || member.status || "unknown");
-}
-
-async function getNewMembers({ start, end }) {
-  const { data, error } = await supabaseAdmin
-    .from("signups")
-    .select("*")
-    .gte("created_at", start.toISOString())
-    .lte("created_at", end.toISOString())
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-
-  return Array.isArray(data) ? data : [];
-}
-
-function calculateSummary(members) {
-  const total = members.length;
-
-  const paid = members.filter((member) => {
-    const payment = normalizeString(member.payment_status).toLowerCase();
-    const status = normalizeString(member.status).toLowerCase();
-    const membership = normalizeString(member.membership_status).toLowerCase();
-
+  if (entitlement.isLifetimeFounder) {
     return (
-      payment === "paid" ||
-      payment === "active" ||
-      payment === "current" ||
-      payment === "succeeded" ||
-      status === "active" ||
-      membership === "active"
+      `Lifetime founder · ${entitlement.founderState}` +
+      ` · seat ${entitlement.founderSeatNumber}`
     );
-  }).length;
+  }
 
-  const pending = Math.max(total - paid, 0);
-
-  const referred = members.filter((member) => getReferralDisplay(member) !== "—")
-    .length;
-
-  return {
-    total,
-    paid,
-    pending,
-    referred,
-  };
+  return "Regular membership";
 }
 
-function buildTextEmail({ members, summary, range }) {
-  const lines = [];
+function reportLines({
+  members,
+  summary,
+  range,
+  financial,
+}) {
+  const lines = [
+    "Card Leo Rewards — Nightly New Members Report",
 
-  lines.push(`Card Leo Rewards - Nightly New Members Report`);
-  lines.push(`Date: ${range.label}`);
-  lines.push(`Window: ${formatDateTime(range.start)} - ${formatDateTime(range.end)}`);
-  lines.push("");
-  lines.push(`Total New Members: ${summary.total}`);
-  lines.push(`Paid / Active: ${summary.paid}`);
-  lines.push(`Pending: ${summary.pending}`);
-  lines.push(`Referred Signups: ${summary.referred}`);
-  lines.push("");
+    `Date: ${range.label}`,
+
+    `Window: ${formatDateTime(range.start)} – ` +
+      `${formatDateTime(range.end)} (${TIME_ZONE})`,
+
+    `Registered accounts overall: ${summary.registeredAccounts}`,
+
+    `New signups in window: ${summary.total}`,
+
+    `Verified benefits active among new signups: ${summary.active}`,
+
+    `Benefits inactive among verified new signups: ${summary.inactive}`,
+
+    `New signups requiring verification: ${summary.unverified}`,
+
+    `Referred new signups (saved referral links): ${summary.referred}`,
+
+    `Verified lifetime founders among new signups: ${summary.founders}`,
+
+    "",
+
+    `Configured Stripe environment: ${financial.environment}`,
+
+    `Held awards: ${money(financial.balances?.held)}`,
+
+    `Available awards: ${money(financial.balances?.available)}`,
+
+    `Reserved awards: ${money(financial.balances?.reserved)}`,
+
+    `Processing awards: ${money(financial.balances?.processing)}`,
+
+    `Paid award ledger status: ${money(financial.balances?.paid)}`,
+
+    `Reversed awards (excluded from earnings): ${money(
+      financial.balances?.reversed
+    )}`,
+
+    "Held awards are not spendable. Release requires the saved 30-day hold and recruit requirements.",
+
+    "This is a read-only database report, not a bank/provider reconciliation or payout instruction.",
+
+    "",
+
+    "Regular membership: $25 enrollment once and $20 monthly. Enrollment does not fund rewards.",
+
+    "Verified $20 monthly allocation: $7 direct, $1 second-level, $2 shared founder pool, $10 Card Leo.",
+
+    "Recruitment bonus: $100 per additional 10 qualifying personal recruits; renewals are not new recruits.",
+
+    "Lifetime founder: $1,000 once replaces the founder's own $25 enrollment and $20 monthly charges.",
+
+    "Founder limit: 100 per state. Founders can still recruit and earn referral rewards.",
+
+    "Founder pool distributions: every three months, subject to approved policy and eligible shares.",
+
+    "No projected founder income is calculated. No team members are removed by this report.",
+
+    "",
+  ];
 
   if (!members.length) {
-    lines.push("No new members signed up today.");
-    return lines.join("\n");
+    lines.push(
+      "No new members signed up in this reporting window."
+    );
   }
 
   members.forEach((member, index) => {
-    lines.push(`${index + 1}. ${getFullName(member)}`);
-    lines.push(`   Email: ${normalizeEmail(member.email) || "—"}`);
-    lines.push(`   Phone: ${normalizeString(member.phone) || "—"}`);
-    lines.push(`   Joined: ${formatDateTime(member.created_at)}`);
-    lines.push(`   Payment Status: ${getPaymentStatus(member)}`);
-    lines.push(`   Membership Status: ${getMembershipStatus(member)}`);
-    lines.push(`   Referral: ${getReferralDisplay(member)}`);
-    lines.push(`   Total Earnings: ${money(member.total_referral_earnings)}`);
-    lines.push("");
+    lines.push(
+      `${index + 1}. ${getFullName(member)}`,
+
+      `Email: ${email(member.email) || "—"}`,
+
+      `Phone: ${text(member.phone) || "—"}`,
+
+      `Joined: ${formatDateTime(member.created_at)}`,
+
+      `Membership: ${membershipLabel(member)}`,
+
+      `Benefits: ${
+        member.verified
+          ? member.verified.canUseBenefits
+            ? "Active"
+            : "Inactive"
+          : "Not verified"
+      }`,
+
+      `Stored payment status (not a receipt): ${titleCase(
+        member.payment_status
+      )}`,
+
+      `Stored membership status: ${titleCase(
+        member.membership_status
+      )}`,
+
+      `Referral: ${getReferralDisplay(member)}`,
+
+      `Recorded earnings, including held: ${money(
+        member.earningsCents
+      )}`,
+
+      ""
+    );
   });
 
-  return lines.join("\n");
+  return lines;
 }
 
-function buildHtmlEmail({ members, summary, range }) {
-  const memberRows = members.length
-    ? members
-        .map(
-          (member) => `
-            <tr>
-              <td style="padding:12px;border-bottom:1px solid #2b2414;">
-                <strong style="color:#f8f3e7;">${escapeHtml(getFullName(member))}</strong>
-                <br />
-                <span style="color:#b9b2a3;">${escapeHtml(
-                  normalizeEmail(member.email) || "No email"
-                )}</span>
-              </td>
+export function buildReportEmail(report) {
+  const lines = reportLines(report);
 
-              <td style="padding:12px;border-bottom:1px solid #2b2414;color:#f8f3e7;">
-                ${escapeHtml(normalizeString(member.phone) || "—")}
-              </td>
+  const rows = report.members
+    .map(
+      (member) => `
+        <tr>
+          <td>
+            ${escapeHtml(getFullName(member))}
+            <br>
+            ${escapeHtml(email(member.email))}
+          </td>
 
-              <td style="padding:12px;border-bottom:1px solid #2b2414;color:#f8f3e7;">
-                ${escapeHtml(getPaymentStatus(member))}
-              </td>
+          <td>
+            ${escapeHtml(text(member.phone) || "—")}
+          </td>
 
-              <td style="padding:12px;border-bottom:1px solid #2b2414;color:#f8f3e7;">
-                ${escapeHtml(getMembershipStatus(member))}
-              </td>
+          <td>
+            ${escapeHtml(titleCase(member.payment_status))}
+          </td>
 
-              <td style="padding:12px;border-bottom:1px solid #2b2414;color:#f8f3e7;">
-                ${escapeHtml(getReferralDisplay(member))}
-              </td>
+          <td>
+            ${escapeHtml(membershipLabel(member))}
+            <br>
+            Benefits:
+            ${escapeHtml(
+              member.verified
+                ? member.verified.canUseBenefits
+                  ? "Active"
+                  : "Inactive"
+                : "Not verified"
+            )}
+          </td>
 
-              <td style="padding:12px;border-bottom:1px solid #2b2414;color:#f8f3e7;">
-                ${escapeHtml(formatDateTime(member.created_at))}
-              </td>
-            </tr>
-          `
-        )
-        .join("")
-    : `
-      <tr>
-        <td colspan="6" style="padding:18px;color:#b9b2a3;text-align:center;">
-          No new members signed up today.
-        </td>
-      </tr>
-    `;
+          <td>
+            ${escapeHtml(getReferralDisplay(member))}
+          </td>
 
-  return `
-    <!DOCTYPE html>
-    <html>
-      <body style="margin:0;background:#050505;color:#f8f3e7;font-family:Arial,Helvetica,sans-serif;">
-        <div style="max-width:980px;margin:0 auto;padding:28px;">
-          <div style="border:1px solid #3a2c12;border-radius:22px;background:#0d0d0d;overflow:hidden;">
-            <div style="padding:24px;background:linear-gradient(135deg,#1b1406,#080808);border-bottom:1px solid #3a2c12;">
-              <p style="margin:0 0 8px;color:#e7b64f;font-weight:800;letter-spacing:.12em;text-transform:uppercase;">
-                Card Leo Rewards
-              </p>
+          <td>
+            ${escapeHtml(formatDateTime(member.created_at))}
+          </td>
 
-              <h1 style="margin:0;color:#f8f3e7;font-size:30px;line-height:1.1;">
-                Nightly New Members Report
-              </h1>
-
-              <p style="margin:10px 0 0;color:#b9b2a3;">
-                ${escapeHtml(range.label)} · ${escapeHtml(formatDateTime(range.start))} - ${escapeHtml(formatDateTime(range.end))}
-              </p>
-            </div>
-
-            <div style="padding:22px;">
-              <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:22px;">
-                <tr>
-                  <td style="padding:14px;border:1px solid #3a2c12;border-radius:14px;background:#111;">
-                    <span style="display:block;color:#b9b2a3;font-size:12px;text-transform:uppercase;font-weight:800;">
-                      Total New Members
-                    </span>
-                    <strong style="display:block;margin-top:8px;color:#e7b64f;font-size:28px;">
-                      ${escapeHtml(summary.total)}
-                    </strong>
-                  </td>
-
-                  <td style="padding:14px;border:1px solid #3a2c12;border-radius:14px;background:#111;">
-                    <span style="display:block;color:#b9b2a3;font-size:12px;text-transform:uppercase;font-weight:800;">
-                      Paid / Active
-                    </span>
-                    <strong style="display:block;margin-top:8px;color:#48f06b;font-size:28px;">
-                      ${escapeHtml(summary.paid)}
-                    </strong>
-                  </td>
-
-                  <td style="padding:14px;border:1px solid #3a2c12;border-radius:14px;background:#111;">
-                    <span style="display:block;color:#b9b2a3;font-size:12px;text-transform:uppercase;font-weight:800;">
-                      Pending
-                    </span>
-                    <strong style="display:block;margin-top:8px;color:#ffd166;font-size:28px;">
-                      ${escapeHtml(summary.pending)}
-                    </strong>
-                  </td>
-
-                  <td style="padding:14px;border:1px solid #3a2c12;border-radius:14px;background:#111;">
-                    <span style="display:block;color:#b9b2a3;font-size:12px;text-transform:uppercase;font-weight:800;">
-                      Referred
-                    </span>
-                    <strong style="display:block;margin-top:8px;color:#7ec8ff;font-size:28px;">
-                      ${escapeHtml(summary.referred)}
-                    </strong>
-                  </td>
-                </tr>
-              </table>
-
-              <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #3a2c12;border-radius:16px;overflow:hidden;">
-                <thead>
-                  <tr style="background:#15120b;">
-                    <th align="left" style="padding:12px;color:#e7b64f;font-size:12px;text-transform:uppercase;">Member</th>
-                    <th align="left" style="padding:12px;color:#e7b64f;font-size:12px;text-transform:uppercase;">Phone</th>
-                    <th align="left" style="padding:12px;color:#e7b64f;font-size:12px;text-transform:uppercase;">Payment</th>
-                    <th align="left" style="padding:12px;color:#e7b64f;font-size:12px;text-transform:uppercase;">Membership</th>
-                    <th align="left" style="padding:12px;color:#e7b64f;font-size:12px;text-transform:uppercase;">Referral</th>
-                    <th align="left" style="padding:12px;color:#e7b64f;font-size:12px;text-transform:uppercase;">Joined</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  ${memberRows}
-                </tbody>
-              </table>
-
-              <p style="margin:20px 0 0;color:#b9b2a3;font-size:13px;line-height:1.6;">
-                This report is generated automatically every night for Card Leo Rewards.
-              </p>
-            </div>
-          </div>
-        </div>
-      </body>
-    </html>
-  `;
-}
-
-async function sendEmailWithResend({ to, subject, html, text }) {
-  const apiKey = normalizeString(process.env.RESEND_API_KEY);
-  const from = normalizeString(process.env.EMAIL_FROM) || DEFAULT_FROM_EMAIL;
-
-  if (!apiKey) {
-    return {
-      sent: false,
-      provider: "resend",
-      skipped: true,
-      message: "Missing RESEND_API_KEY. Email was not sent.",
-    };
-  }
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to,
-      subject,
-      html,
-      text,
-    }),
-  });
-
-  const payload = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    return {
-      sent: false,
-      provider: "resend",
-      status: response.status,
-      response: payload,
-      message: payload?.message || "Resend email failed.",
-    };
-  }
+          <td>
+            ${escapeHtml(money(member.earningsCents))}
+          </td>
+        </tr>
+      `
+    )
+    .join("");
 
   return {
-    sent: true,
-    provider: "resend",
-    status: response.status,
-    response: payload,
+    subject:
+      "Card Leo Rewards Nightly New Members Report - " +
+      report.range.label,
+
+    text: lines.join("\n"),
+
+    html: `
+      <!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+
+          <style>
+            body {
+              margin: 0;
+              background: #050505;
+              color: #f8f3e7;
+              font-family: Arial, Helvetica, sans-serif;
+            }
+
+            .card {
+              max-width: 1100px;
+              margin: 24px auto;
+              padding: 24px;
+              background: #0d0d0d;
+              border: 1px solid #3a2c12;
+              border-radius: 22px;
+            }
+
+            h1,
+            th {
+              color: #e7b64f;
+            }
+
+            p {
+              line-height: 1.6;
+            }
+
+            table {
+              width: 100%;
+              border-collapse: collapse;
+            }
+
+            td,
+            th {
+              padding: 12px;
+              text-align: left;
+              border-bottom: 1px solid #3a2c12;
+              vertical-align: top;
+            }
+          </style>
+        </head>
+
+        <body>
+          <main class="card">
+            <h1>
+              Card Leo Rewards
+              <br>
+              Nightly New Members Report
+            </h1>
+
+            ${lines
+              .slice(
+                1,
+                lines.indexOf(
+                  "1. " +
+                    getFullName(report.members[0] || {})
+                ) < 0
+                  ? lines.length
+                  : lines.indexOf(
+                      "1. " +
+                        getFullName(report.members[0])
+                    )
+              )
+              .filter(Boolean)
+              .map(
+                (line) =>
+                  `<p>${escapeHtml(line)}</p>`
+              )
+              .join("")}
+
+            <table>
+              <thead>
+                <tr>
+                  ${[
+                    "Member",
+                    "Phone",
+                    "Stored payment",
+                    "Membership",
+                    "Referral",
+                    "Joined",
+                    "Recorded earnings",
+                  ]
+                    .map(
+                      (label) =>
+                        `<th>${label}</th>`
+                    )
+                    .join("")}
+                </tr>
+              </thead>
+
+              <tbody>
+                ${
+                  rows ||
+                  '<tr><td colspan="7">No new signups in this window.</td></tr>'
+                }
+              </tbody>
+            </table>
+
+            <p>
+              Counts and balances are independent database
+              reads, not an atomic financial snapshot.
+            </p>
+          </main>
+        </body>
+      </html>
+    `,
   };
 }
 
-export default async function handler(req, res) {
-  if (!["GET", "POST"].includes(req.method)) {
-    res.setHeader("Allow", "GET, POST");
+export function createNightlyNewMembersHandler({
+  env = process.env,
 
-    return sendJson(res, 405, {
-      success: false,
-      ok: false,
-      message: "Method not allowed. Use GET or POST.",
-    });
+  getClient = async () =>
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
+
+  getEntitlements = async (id) =>
+    (
+      await import(
+        "../../lib/member-entitlements.js"
+      )
+    ).getMemberEntitlements(id),
+
+  fetchImpl = globalThis.fetch,
+
+  now = () => Date.now(),
+
+  timeoutMs = 5000,
+
+  runBudgetMs = 25000,
+} = {}) {
+  if (
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 10000 ||
+    !Number.isInteger(runBudgetMs) ||
+    runBudgetMs < timeoutMs ||
+    runBudgetMs > 50000
+  ) {
+    throw new TypeError(
+      "Invalid report timeout configuration."
+    );
   }
 
-  try {
-    if (!isAuthorized(req)) {
-      return sendJson(res, 401, {
+  return async function handler(req, res) {
+    res.setHeader(
+      "Content-Type",
+      "application/json; charset=utf-8"
+    );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store, no-cache, must-revalidate"
+    );
+
+    res.setHeader(
+      "CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vercel-CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vary",
+      "Authorization"
+    );
+
+    res.setHeader(
+      "X-Robots-Tag",
+      "noindex, nofollow"
+    );
+
+    const respond = (status, body) =>
+      res.status(status).json(body);
+
+    if (
+      !["GET", "POST"].includes(req.method)
+    ) {
+      res.setHeader(
+        "Allow",
+        "GET, POST"
+      );
+
+      return respond(405, {
         success: false,
         ok: false,
-        message: "Unauthorized cron request.",
+        code: "METHOD_NOT_ALLOWED",
       });
     }
 
-    const reportEmail =
-      normalizeEmail(req.query?.to) ||
-      normalizeEmail(process.env.ADMIN_REPORT_EMAIL) ||
-      normalizeEmail(process.env.CARDLEO_ADMIN_EMAIL) ||
-      normalizeEmail(process.env.SUPPORT_EMAIL);
+    const started = Date.now();
 
-    if (!reportEmail) {
-      return sendJson(res, 500, {
-        success: false,
-        ok: false,
+    const bounded = async (operation) => {
+      const remaining = Math.min(
+        timeoutMs,
+        runBudgetMs - (Date.now() - started)
+      );
+
+      if (remaining <= 0) {
+        throw fail("REPORT_TIMEOUT");
+      }
+
+      let timer;
+
+      try {
+        return await Promise.race([
+          Promise.resolve(operation),
+
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  fail("REPORT_TIMEOUT")
+                ),
+              remaining
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      authorize(req, env);
+
+      const query = req.query || {};
+
+      if (
+        Object.keys(query).some(
+          (key) => key !== "dryRun"
+        ) ||
+        (
+          query.dryRun != null &&
+          query.dryRun !== "1"
+        ) ||
+        (
+          req.body != null &&
+          (
+            typeof req.body !== "object" ||
+            Array.isArray(req.body) ||
+            Object.keys(req.body).length
+          )
+        )
+      ) {
+        throw new ReportError(
+          400,
+          "INVALID_REPORT_REQUEST",
+          "Only the optional dryRun=1 query is supported."
+        );
+      }
+
+      const dryRun =
+        query.dryRun === "1";
+
+      const to = email(
+        env.ADMIN_REPORT_EMAIL ||
+          env.CARDLEO_ADMIN_EMAIL ||
+          env.SUPPORT_EMAIL
+      );
+
+      const from =
+        text(env.EMAIL_FROM) ||
+        DEFAULT_FROM_EMAIL;
+
+      const fromAddress =
+        from.match(/<([^<>]+)>$/)?.[1] ||
+        from;
+
+      if (
+        !to ||
+        !email(fromAddress) ||
+        /[\r\n]/.test(from)
+      ) {
+        throw new ReportError(
+          503,
+          "REPORT_EMAIL_NOT_CONFIGURED",
+          "Configure a valid report recipient and EMAIL_FROM."
+        );
+      }
+
+      if (
+        !dryRun &&
+        !text(env.RESEND_API_KEY)
+      ) {
+        throw new ReportError(
+          503,
+          "EMAIL_NOT_CONFIGURED",
+          "Configure RESEND_API_KEY before sending reports."
+        );
+      }
+
+      const range =
+        getTodayRangeEastern(now());
+
+      const client =
+        await bounded(getClient());
+
+      const read = async (queryBuilder) => {
+        const result = await bounded(
+          queryBuilder.abortSignal(
+            AbortSignal.timeout(timeoutMs)
+          )
+        );
+
+        if (result.error) {
+          throw fail();
+        }
+
+        return result;
+      };
+
+      const [
+        newRows,
+        total,
+        configResult,
+      ] = await Promise.all([
+        read(
+          client
+            .from("signups")
+            .select(
+              "id,first_name,last_name,email,phone," +
+                "created_at,payment_status," +
+                "membership_status,status"
+            )
+            .gte(
+              "created_at",
+              range.start.toISOString()
+            )
+            .lte(
+              "created_at",
+              range.end.toISOString()
+            )
+            .order("created_at", {
+              ascending: false,
+            })
+            .order("id", {
+              ascending: true,
+            })
+            .limit(201)
+        ),
+
+        read(
+          client
+            .from("signups")
+            .select("id", {
+              count: "exact",
+              head: true,
+            })
+        ),
+
+        read(
+          client
+            .from(
+              "clr_program_configuration"
+            )
+            .select(
+              "expected_stripe_livemode"
+            )
+            .eq("id", 1)
+            .maybeSingle()
+        ),
+      ]);
+
+      if (
+        !Array.isArray(newRows.data) ||
+        newRows.data.length > 200 ||
+        !Number.isSafeInteger(total.count) ||
+        total.count < newRows.data.length ||
+        !configResult.data
+      ) {
+        throw fail(
+          "REPORT_LIMIT_OR_CONFIGURATION"
+        );
+      }
+
+      const members =
+        newRows.data.map((row) => {
+          if (!UUID.test(text(row.id))) {
+            throw fail();
+          }
+
+          return {
+            ...row,
+            verified: null,
+            earningsCents: null,
+          };
+        });
+
+      if (
+        new Set(
+          members.map((row) => row.id)
+        ).size !== members.length
+      ) {
+        throw fail();
+      }
+
+      if (members.length) {
+        const links = await read(
+          client
+            .from("clr_referral_links")
+            .select(
+              "recruited_signup_id,referrer_signup_id"
+            )
+            .in(
+              "recruited_signup_id",
+              members.map(
+                (member) => member.id
+              )
+            )
+            .limit(201)
+        );
+
+        if (
+          !Array.isArray(links.data) ||
+          links.data.length > members.length
+        ) {
+          throw fail();
+        }
+
+        const byRecruit = new Map();
+
+        for (const link of links.data) {
+          if (
+            !members.some(
+              (member) =>
+                member.id ===
+                link.recruited_signup_id
+            ) ||
+            !UUID.test(
+              text(
+                link.referrer_signup_id
+              )
+            ) ||
+            link.referrer_signup_id ===
+              link.recruited_signup_id ||
+            byRecruit.has(
+              link.recruited_signup_id
+            )
+          ) {
+            throw fail();
+          }
+
+          byRecruit.set(
+            link.recruited_signup_id,
+            link.referrer_signup_id
+          );
+        }
+
+        if (byRecruit.size) {
+          const sponsorIds = [
+            ...new Set(
+              byRecruit.values()
+            ),
+          ];
+
+          const sponsors = await read(
+            client
+              .from("signups")
+              .select(
+                "id,first_name,last_name,email"
+              )
+              .in(
+                "id",
+                sponsorIds
+              )
+              .limit(201)
+          );
+
+          if (
+            !Array.isArray(
+              sponsors.data
+            )
+          ) {
+            throw fail();
+          }
+
+          const byId = new Map(
+            sponsors.data.map(
+              (sponsor) => [
+                sponsor.id,
+                sponsor,
+              ]
+            )
+          );
+
+          if (
+            byId.size !==
+              sponsorIds.length ||
+            sponsorIds.some(
+              (id) => !byId.has(id)
+            )
+          ) {
+            throw fail();
+          }
+
+          members.forEach(
+            (member) => {
+              const sponsor = byId.get(
+                byRecruit.get(member.id)
+              );
+
+              if (sponsor) {
+                member.referral_email =
+                  email(sponsor.email);
+
+                member.referral_name =
+                  getFullName(sponsor);
+
+                member.hasSavedReferrer =
+                  true;
+              }
+            }
+          );
+        }
+      }
+
+      // Small batches avoid unbounded concurrent
+      // entitlement lookups.
+      for (
+        let offset = 0;
+        offset < members.length;
+        offset += 5
+      ) {
+        await Promise.all(
+          members
+            .slice(
+              offset,
+              offset + 5
+            )
+            .map(
+              async (member) => {
+                try {
+                  const context =
+                    await bounded(
+                      getEntitlements(
+                        member.id
+                      )
+                    );
+
+                  const entitlement =
+                    context?.entitlements;
+
+                  if (
+                    context?.member?.id !==
+                      member.id ||
+                    typeof entitlement
+                      ?.canUseBenefits !==
+                      "boolean" ||
+                    typeof entitlement
+                      .isLifetimeFounder !==
+                      "boolean"
+                  ) {
+                    throw fail();
+                  }
+
+                  if (
+                    entitlement
+                      .isLifetimeFounder &&
+                    (
+                      !/^[A-Z]{2}$/.test(
+                        entitlement
+                          .founderState
+                      ) ||
+                      !Number.isInteger(
+                        entitlement
+                          .founderSeatNumber
+                      ) ||
+                      entitlement
+                        .founderSeatNumber <
+                        1 ||
+                      entitlement
+                        .founderSeatNumber >
+                        100
+                    )
+                  ) {
+                    throw fail();
+                  }
+
+                  member.verified =
+                    entitlement;
+                } catch {
+                  // Keep unknown.
+                  // Never label failed verification
+                  // as paid or inactive.
+                }
+              }
+            )
+        );
+      }
+
+      const mode =
+        configResult.data
+          .expected_stripe_livemode;
+
+      const financial = {
+        environment:
+          mode === true
+            ? "Production"
+            : mode === false
+              ? "Test"
+              : "Not configured",
+
+        balances: null,
+      };
+
+      if (
+        typeof mode === "boolean"
+      ) {
+        const balances =
+          Object.fromEntries(
+            AWARD_STATUSES.map(
+              (status) => [
+                status,
+                0,
+              ]
+            )
+          );
+
+        const earnings = new Map(
+          members.map(
+            (member) => [
+              member.id,
+              0,
+            ]
+          )
+        );
+
+        const seen = new Set();
+
+        let cursor = null;
+
+        let complete = false;
+
+        for (
+          let page = 0;
+          page < 20;
+          page += 1
+        ) {
+          let queryBuilder =
+            client
+              .from(
+                "clr_reward_awards"
+              )
+              .select(
+                "id,recipient_signup_id,status," +
+                  "amount_cents,currency"
+              )
+              .order("id", {
+                ascending: true,
+              })
+              .limit(1000);
+
+          if (cursor) {
+            queryBuilder =
+              queryBuilder.gt(
+                "id",
+                cursor
+              );
+          }
+
+          const result =
+            await read(
+              queryBuilder
+            );
+
+          if (
+            !Array.isArray(
+              result.data
+            )
+          ) {
+            throw fail();
+          }
+
+          for (
+            const award of result.data
+          ) {
+            if (
+              !UUID.test(
+                text(award.id)
+              ) ||
+              !UUID.test(
+                text(
+                  award
+                    .recipient_signup_id
+                )
+              ) ||
+              seen.has(
+                award.id
+              ) ||
+              !AWARD_STATUSES.includes(
+                award.status
+              ) ||
+              award.currency !==
+                "usd"
+            ) {
+              throw fail();
+            }
+
+            seen.add(
+              award.id
+            );
+
+            const amount =
+              cents(
+                award.amount_cents
+              );
+
+            balances[
+              award.status
+            ] = add(
+              balances[
+                award.status
+              ],
+              amount
+            );
+
+            if (
+              award.status !==
+                "reversed" &&
+              earnings.has(
+                award
+                  .recipient_signup_id
+              )
+            ) {
+              earnings.set(
+                award
+                  .recipient_signup_id,
+
+                add(
+                  earnings.get(
+                    award
+                      .recipient_signup_id
+                  ),
+                  amount
+                )
+              );
+            }
+          }
+
+          if (
+            result.data.length <
+            1000
+          ) {
+            complete = true;
+
+            break;
+          }
+
+          cursor =
+            result.data
+              .at(-1)
+              .id;
+        }
+
+        if (!complete) {
+          throw fail(
+            "REPORT_LEDGER_LIMIT"
+          );
+        }
+
+        financial.balances =
+          balances;
+
+        members.forEach(
+          (member) => {
+            member.earningsCents =
+              earnings.get(
+                member.id
+              );
+          }
+        );
+      }
+
+      const summary = {
+        registeredAccounts:
+          total.count,
+
+        total:
+          members.length,
+
+        referred:
+          members.filter(
+            (member) =>
+              member.hasSavedReferrer
+          ).length,
+
+        active:
+          members.filter(
+            (member) =>
+              member.verified
+                ?.canUseBenefits ===
+              true
+          ).length,
+
+        inactive:
+          members.filter(
+            (member) =>
+              member.verified
+                ?.canUseBenefits ===
+              false
+          ).length,
+
+        unverified:
+          members.filter(
+            (member) =>
+              !member.verified
+          ).length,
+
+        founders:
+          members.filter(
+            (member) =>
+              member.verified
+                ?.isLifetimeFounder ===
+              true
+          ).length,
+      };
+
+      const report =
+        buildReportEmail({
+          members,
+          summary,
+          range,
+          financial,
+        });
+
+      let accepted = false;
+
+      if (!dryRun) {
+        if (
+          Date.now() - started >=
+          runBudgetMs
+        ) {
+          throw fail(
+            "REPORT_TIMEOUT"
+          );
+        }
+
+        const key =
+          "cardleo-nightly-v45-" +
+          digest(
+            `${to}|${from}|${range.dayKey}`
+          ).toString("hex");
+
+        let response;
+
+        try {
+          response =
+            await bounded(
+              fetchImpl(
+                "https://api.resend.com/emails",
+                {
+                  method: "POST",
+
+                  redirect: "error",
+
+                  headers: {
+                    Authorization:
+                      `Bearer ${text(
+                        env.RESEND_API_KEY
+                      )}`,
+
+                    "Content-Type":
+                      "application/json",
+
+                    "Idempotency-Key":
+                      key,
+                  },
+
+                  body: JSON.stringify({
+                    from,
+                    to: [to],
+                    ...report,
+                  }),
+
+                  signal:
+                    AbortSignal.timeout(
+                      Math.max(
+                        1,
+                        Math.min(
+                          timeoutMs,
+
+                          runBudgetMs -
+                            (
+                              Date.now() -
+                              started
+                            )
+                        )
+                      )
+                    ),
+                }
+              )
+            );
+        } catch {
+          throw fail(
+            "EMAIL_DELIVERY_UNCONFIRMED"
+          );
+        }
+
+        if (!response.ok) {
+          throw fail(
+            response.status === 409
+              ? "EMAIL_RETRY_REQUIRES_REVIEW"
+              : "EMAIL_NOT_ACCEPTED"
+          );
+        }
+
+        const payload =
+          await bounded(
+            response.json()
+          );
+
+        if (
+          !text(payload?.id)
+        ) {
+          throw fail(
+            "EMAIL_DELIVERY_UNCONFIRMED"
+          );
+        }
+
+        accepted = true;
+      }
+
+      return respond(200, {
+        success: true,
+
+        ok: true,
+
+        dryRun,
+
+        summary,
+
+        financial,
+
+        start:
+          range.start.toISOString(),
+
+        end:
+          range.end.toISOString(),
+
+        timeZone:
+          TIME_ZONE,
+
+        email: {
+          provider: "resend",
+          accepted,
+          delivered: null,
+        },
+
+        requiresReview:
+          summary.unverified > 0 ||
+          financial.balances === null,
+
         message:
-          "Missing ADMIN_REPORT_EMAIL, CARDLEO_ADMIN_EMAIL, or SUPPORT_EMAIL.",
+          dryRun
+            ? "Report validated; no email sent."
+            : "Report accepted by Resend; delivery is not yet confirmed.",
       });
+    } catch (error) {
+      const safe =
+        error instanceof ReportError
+          ? error
+          : fail();
+
+      return respond(
+        safe.status,
+        {
+          success: false,
+          ok: false,
+          code: safe.code,
+          message: safe.message,
+        }
+      );
     }
-
-    const range = getTodayRangeEastern();
-    const members = await getNewMembers(range);
-    const summary = calculateSummary(members);
-
-    const subject = `Card Leo Rewards Nightly New Members Report - ${range.label}`;
-    const text = buildTextEmail({ members, summary, range });
-    const html = buildHtmlEmail({ members, summary, range });
-
-    const emailResult = await sendEmailWithResend({
-      to: reportEmail,
-      subject,
-      html,
-      text,
-    });
-
-    return sendJson(res, 200, {
-      success: true,
-      ok: true,
-      message: emailResult.sent
-        ? "Nightly new members email sent."
-        : "Nightly report generated, but email was not sent.",
-      report_email: reportEmail,
-      date_label: range.label,
-      start: range.start.toISOString(),
-      end: range.end.toISOString(),
-      summary,
-      email: emailResult,
-      members: members.map((member) => ({
-        id: member.id,
-        name: getFullName(member),
-        email: normalizeEmail(member.email),
-        phone: normalizeString(member.phone),
-        payment_status: member.payment_status,
-        membership_status: member.membership_status,
-        status: member.status,
-        referral: getReferralDisplay(member),
-        created_at: member.created_at,
-      })),
-    });
-  } catch (error) {
-    console.error("Nightly new members email error:", error);
-
-    return sendJson(res, 500, {
-      success: false,
-      ok: false,
-      message:
-        error?.message || "Unable to send nightly new members email report.",
-    });
-  }
+  };
 }
+
+export default createNightlyNewMembersHandler();

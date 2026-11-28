@@ -1,0 +1,2122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+
+  <title>Founder Administration | Card Leo Rewards</title>
+
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080909;
+      --panel: #121414;
+      --line: #353025;
+      --gold: #f0ca76;
+      --ink: #f7f4eb;
+      --muted: #b6b7ae;
+      --green: #99e2bd;
+      --red: #ffb3b3;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(
+          ellipse at top right,
+          #292214 0,
+          transparent 45%
+        ),
+        var(--bg);
+      color: var(--ink);
+      font:
+        1rem/1.55 system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    button,
+    a,
+    input,
+    select {
+      touch-action: manipulation;
+    }
+
+    a {
+      color: var(--gold);
+      text-underline-offset: 4px;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: .5;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 4px;
+    }
+
+    .skip {
+      position: absolute;
+      top: -100px;
+      left: 1rem;
+      background: var(--gold);
+      color: #14120e;
+      padding: .8rem;
+      z-index: 5;
+    }
+
+    .skip:focus {
+      top: 1rem;
+    }
+
+    .shell {
+      max-width: 1480px;
+      margin: auto;
+      padding: 1.5rem;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1.2rem 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: .85rem;
+    }
+
+    .logo {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background:
+        linear-gradient(
+          135deg,
+          #ffe6a9,
+          #d4a34b
+        );
+      color: #16130c;
+      font-weight: 900;
+    }
+
+    .brand small {
+      display: block;
+      color: var(--muted);
+    }
+
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .6rem;
+    }
+
+    nav a,
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: .65rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #181a18;
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    nav a[aria-current] {
+      color: var(--gold);
+      border-color: var(--gold);
+    }
+
+    .primary {
+      background: var(--gold);
+      color: #15120c;
+      border-color: var(--gold);
+      font-weight: 800;
+    }
+
+    .eyebrow {
+      font-size: .85rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 2rem;
+      align-items: center;
+      padding: 2.5rem 0;
+    }
+
+    h1 {
+      font-size: clamp(2.2rem, 5vw, 4rem);
+      line-height: 1.07;
+      letter-spacing: -.04em;
+      margin: .6rem 0 1rem;
+    }
+
+    h2 {
+      font-size: 1.4rem;
+      margin: 0;
+    }
+
+    p {
+      margin: .5rem 0 1rem;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .terms,
+    .panel,
+    .metric {
+      background:
+        linear-gradient(
+          145deg,
+          #181a18,
+          #101211
+        );
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+
+    .terms {
+      padding: 1.5rem;
+    }
+
+    .terms strong {
+      display: block;
+      font-size: 2.2rem;
+      color: var(--gold);
+    }
+
+    .terms p:last-child {
+      margin: 0;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.3rem;
+    }
+
+    .metric {
+      padding: 1.2rem;
+    }
+
+    .metric span {
+      display: block;
+      color: var(--muted);
+    }
+
+    .metric strong {
+      display: block;
+      font-size: 2rem;
+      margin: .3rem 0;
+    }
+
+    .metric small {
+      color: var(--muted);
+    }
+
+    .panel {
+      padding: 1.3rem;
+      margin-bottom: 1.3rem;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+
+    .notice {
+      border: 1px solid var(--line);
+      background: #171a17;
+      border-radius: 12px;
+      padding: 1rem;
+      margin-bottom: 1.3rem;
+    }
+
+    .notice.error {
+      border-color: #965356;
+      color: var(--red);
+    }
+
+    .notice.success {
+      color: var(--green);
+    }
+
+    form {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+    }
+
+    label {
+      display: grid;
+      gap: .4rem;
+      font-size: .9rem;
+      color: var(--muted);
+    }
+
+    input,
+    select {
+      width: 100%;
+      min-height: 46px;
+      border: 1px solid #504c40;
+      border-radius: 10px;
+      background: #090b0a;
+      color: var(--ink);
+      padding: .6rem .75rem;
+    }
+
+    select {
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23f0ca76' stroke-width='2'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right .8rem center;
+      padding-right: 2.2rem;
+    }
+
+    .wide {
+      grid-column: span 2;
+    }
+
+    .actions {
+      display: flex;
+      align-items: end;
+      gap: .65rem;
+      flex-wrap: wrap;
+    }
+
+    .table-wrap {
+      overflow: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 850px;
+    }
+
+    caption {
+      text-align: left;
+      color: var(--muted);
+      padding-bottom: 1rem;
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: 1rem .7rem;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    th {
+      font-size: .9rem;
+      color: var(--gold);
+    }
+
+    td small {
+      display: block;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    .badge {
+      display: inline-block;
+      border: 1px solid #555047;
+      border-radius: 30px;
+      padding: .2rem .6rem;
+      font-size: .85rem;
+    }
+
+    .verified {
+      color: var(--green);
+      border-color: #426452;
+    }
+
+    .review {
+      color: var(--red);
+      border-color: #875353;
+    }
+
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+
+    .pagination .actions {
+      align-items: center;
+    }
+
+    .states {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: .65rem;
+    }
+
+    .state {
+      padding: .8rem;
+      text-align: left;
+      border: 1px solid var(--line);
+      background: #111411;
+      color: var(--ink);
+      border-radius: 12px;
+    }
+
+    .state strong {
+      color: var(--gold);
+    }
+
+    .state span {
+      display: block;
+      font-size: .85rem;
+      color: var(--muted);
+    }
+
+    .state[aria-pressed="true"] {
+      border-color: var(--gold);
+      background: #272216;
+    }
+
+    .rules {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+    }
+
+    .rules h3 {
+      font-size: 1rem;
+      color: var(--gold);
+      margin: 0 0 .4rem;
+    }
+
+    .rules p {
+      margin: 0;
+      color: var(--muted);
+    }
+
+    dialog {
+      background: #111411;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      max-width: 650px;
+      width: calc(100% - 2rem);
+      max-height: 85vh;
+      padding: 1.5rem;
+    }
+
+    dialog::backdrop {
+      background: #000b;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: 1fr 1.3fr;
+      gap: .8rem;
+    }
+
+    dt {
+      color: var(--muted);
+    }
+
+    dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 2rem;
+      color: var(--muted);
+    }
+
+    footer {
+      padding: 1rem 0 2rem;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    @media (max-width: 1050px) {
+      .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .hero {
+        grid-template-columns: 1fr;
+      }
+
+      .states {
+        grid-template-columns: repeat(4, 1fr);
+      }
+
+      form {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 650px) {
+      .shell {
+        padding: 1rem;
+      }
+
+      .metrics {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .states {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      form,
+      .rules {
+        grid-template-columns: 1fr;
+      }
+
+      .wide {
+        grid-column: auto;
+      }
+
+      .pagination {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      dl {
+        grid-template-columns: 1fr;
+      }
+
+      dd {
+        margin-bottom: .5rem;
+      }
+
+      .hero {
+        padding: 1.7rem 0;
+      }
+
+      .metric strong {
+        font-size: 1.7rem;
+      }
+    }
+  </style>
+</head>
+
+<body
+  data-founders-page-version="50"
+  data-founders-controller="inline"
+>
+  <a class="skip" href="#main">
+    Skip to founder records
+  </a>
+
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">CL</span>
+
+        <div>
+          <strong>Card Leo Rewards</strong>
+          <small>Founder administration</small>
+        </div>
+      </div>
+
+      <nav aria-label="Administration">
+        <a href="/admin/dashboard.html">Dashboard</a>
+        <a href="/admin/members.html">Members</a>
+
+        <a
+          href="/admin/founders.html"
+          aria-current="page"
+        >
+          Founders
+        </a>
+
+        <a href="/admin/payouts.html">Payouts</a>
+        <a href="/admin/index.html">Admin sign-in</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section
+        class="hero"
+        aria-labelledby="page-title"
+      >
+        <div>
+          <span class="eyebrow">
+            50 states. 100 founder seats each.
+          </span>
+
+          <h1 id="page-title">
+            The founding<br>
+            membership registry.
+          </h1>
+
+          <p class="muted">
+            Review permanent state assignments, reserved seats and
+            verified lifetime memberships in one place.
+          </p>
+        </div>
+
+        <aside
+          class="terms"
+          aria-label="Founder membership terms"
+        >
+          <span class="eyebrow">
+            Lifetime founder membership
+          </span>
+
+          <strong>$1,000 once</strong>
+
+          <p>
+            Replaces the founder’s own $25 enrollment and $20 monthly
+            charges. Founders may still recruit and earn qualifying
+            rewards.
+          </p>
+        </aside>
+      </section>
+
+      <div
+        id="notice"
+        class="notice"
+        role="status"
+        aria-live="polite"
+      >
+        Verifying administrator access…
+      </div>
+
+      <noscript>
+        <div class="notice error">
+          JavaScript is required to verify administrator access and
+          load founder records.
+        </div>
+      </noscript>
+
+      <div
+        id="login-help"
+        class="notice"
+        hidden
+      >
+        <a href="/admin/index.html">
+          Sign in with an administrator account
+        </a>.
+        Both member-management and rewards-management permissions
+        are required.
+      </div>
+
+      <section
+        class="metrics"
+        aria-label="All-state seat capacity"
+      >
+        <div class="metric">
+          <span>Founder seat limit</span>
+          <strong>5,000</strong>
+          <small>100 seats in each of 50 states</small>
+        </div>
+
+        <div class="metric">
+          <span>Paid seats recorded</span>
+          <strong id="paid-seats">—</strong>
+          <small>Seat occupancy, not active benefits</small>
+        </div>
+
+        <div class="metric">
+          <span>Reserved seats</span>
+          <strong id="reserved-seats">—</strong>
+          <small>Held and pending checkout records</small>
+        </div>
+
+        <div class="metric">
+          <span>Available seats</span>
+          <strong id="available-seats">—</strong>
+          <small>Across all 50 states</small>
+        </div>
+      </section>
+
+      <section
+        class="panel"
+        aria-labelledby="records-title"
+      >
+        <div class="section-head">
+          <div>
+            <h2 id="records-title">Founder records</h2>
+
+            <p id="checked-at" class="muted">
+              No verified records loaded.
+            </p>
+          </div>
+
+          <button
+            class="button"
+            id="refresh"
+            type="button"
+          >
+            Refresh records
+          </button>
+        </div>
+
+        <form id="filters">
+          <label>
+            Record type
+
+            <select id="view" name="view">
+              <option value="memberships">Memberships</option>
+              <option value="reservations">Reservations</option>
+            </select>
+          </label>
+
+          <label>
+            State
+
+            <select id="state" name="state">
+              <option value="">All states</option>
+            </select>
+          </label>
+
+          <label>
+            Status
+
+            <select id="status" name="status">
+              <option value="">All statuses</option>
+            </select>
+          </label>
+
+          <label>
+            Rows per page
+
+            <select id="limit" name="limit">
+              <option value="25">25</option>
+              <option value="50">50</option>
+              <option value="10">10</option>
+            </select>
+          </label>
+
+          <label class="wide">
+            Member ID (optional)
+
+            <input
+              id="member-id"
+              name="memberId"
+              placeholder="Exact member UUID"
+              maxlength="36"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="member-id-help"
+            >
+
+            <span id="member-id-help">
+              Use the member ID from the member directory.
+            </span>
+          </label>
+
+          <div class="actions wide">
+            <button
+              class="button primary"
+              type="submit"
+            >
+              Apply filters
+            </button>
+
+            <button
+              class="button"
+              id="reset"
+              type="button"
+            >
+              Reset filters
+            </button>
+          </div>
+        </form>
+
+        <div
+          class="table-wrap"
+          id="records"
+          aria-busy="true"
+        >
+          <table>
+            <caption id="table-caption">
+              Membership and reservation records are separate views.
+            </caption>
+
+            <thead>
+              <tr>
+                <th scope="col">Member</th>
+                <th scope="col">State / seat</th>
+                <th scope="col">Recorded status</th>
+                <th scope="col">Verification</th>
+                <th scope="col">Benefits</th>
+                <th scope="col">Record details</th>
+              </tr>
+            </thead>
+
+            <tbody id="rows">
+              <tr>
+                <td colspan="6" class="empty">
+                  Waiting for verified founder records…
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <span id="page-label" class="muted">
+            No page loaded.
+          </span>
+
+          <div class="actions">
+            <button
+              class="button"
+              type="button"
+              id="previous"
+              disabled
+            >
+              Previous page
+            </button>
+
+            <button
+              class="button"
+              type="button"
+              id="next"
+              disabled
+            >
+              Next page
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="panel"
+        aria-labelledby="capacity-title"
+      >
+        <div class="section-head">
+          <div>
+            <h2 id="capacity-title">
+              Seat availability by state
+            </h2>
+
+            <p class="muted">
+              Select a state to filter the record list.
+              These totals always cover all states.
+            </p>
+          </div>
+        </div>
+
+        <div id="states" class="states">
+          <p class="muted">
+            Availability has not been verified.
+          </p>
+        </div>
+      </section>
+
+      <section
+        class="panel rules"
+        aria-label="Founder program rules"
+      >
+        <div>
+          <h3>Permanent seat assignment</h3>
+
+          <p>
+            A founder keeps the state of enrollment. Paid seats remain
+            occupied even if access is suspended. An elapsed checkout
+            timer does not automatically free a seat.
+          </p>
+        </div>
+
+        <div>
+          <h3>One shared founder pool</h3>
+
+          <p>
+            $2 from each verified $20 monthly billing period goes to
+            the pool. Distribution periods are three months.
+            Enrollment and founder purchase fees do not contribute.
+          </p>
+        </div>
+
+        <div>
+          <h3>Separate payout verification</h3>
+
+          <p>
+            Founder membership alone is not payout approval.
+            Saved award, funding, 30-day hold and four qualifying
+            personal recruit checks still apply.
+            No projected income is shown.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      Administrator view • Records load from Card Leo’s protected API.
+      This page does not change membership status, release seats or
+      transfer money.
+    </footer>
+  </div>
+
+  <dialog
+    id="detail"
+    aria-labelledby="detail-title"
+  >
+    <div class="section-head">
+      <h2 id="detail-title">
+        Founder record details
+      </h2>
+
+      <button
+        class="button"
+        type="button"
+        id="close-detail"
+      >
+        Close
+      </button>
+    </div>
+
+    <dl id="detail-fields"></dl>
+
+    <p class="muted">
+      Payment identifiers are database references. This record view
+      does not verify a bank balance or approve a payout.
+    </p>
+  </dialog>
+
+  <script>
+    (() => {
+      "use strict";
+
+      if (window.CardLeoAdminFounders) {
+        return;
+      }
+
+      const VERSION = 50;
+
+      const UUID =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+      const STATES = {
+        AL: "Alabama",
+        AK: "Alaska",
+        AZ: "Arizona",
+        AR: "Arkansas",
+        CA: "California",
+        CO: "Colorado",
+        CT: "Connecticut",
+        DE: "Delaware",
+        FL: "Florida",
+        GA: "Georgia",
+        HI: "Hawaii",
+        ID: "Idaho",
+        IL: "Illinois",
+        IN: "Indiana",
+        IA: "Iowa",
+        KS: "Kansas",
+        KY: "Kentucky",
+        LA: "Louisiana",
+        ME: "Maine",
+        MD: "Maryland",
+        MA: "Massachusetts",
+        MI: "Michigan",
+        MN: "Minnesota",
+        MS: "Mississippi",
+        MO: "Missouri",
+        MT: "Montana",
+        NE: "Nebraska",
+        NV: "Nevada",
+        NH: "New Hampshire",
+        NJ: "New Jersey",
+        NM: "New Mexico",
+        NY: "New York",
+        NC: "North Carolina",
+        ND: "North Dakota",
+        OH: "Ohio",
+        OK: "Oklahoma",
+        OR: "Oregon",
+        PA: "Pennsylvania",
+        RI: "Rhode Island",
+        SC: "South Carolina",
+        SD: "South Dakota",
+        TN: "Tennessee",
+        TX: "Texas",
+        UT: "Utah",
+        VT: "Vermont",
+        VA: "Virginia",
+        WA: "Washington",
+        WV: "West Virginia",
+        WI: "Wisconsin",
+        WY: "Wyoming",
+      };
+
+      const $ = (id) =>
+        document.getElementById(id);
+
+      const ids = [
+        "notice",
+        "login-help",
+        "paid-seats",
+        "reserved-seats",
+        "available-seats",
+        "checked-at",
+        "refresh",
+        "filters",
+        "view",
+        "state",
+        "status",
+        "limit",
+        "member-id",
+        "reset",
+        "records",
+        "table-caption",
+        "rows",
+        "page-label",
+        "previous",
+        "next",
+        "states",
+        "detail",
+        "close-detail",
+        "detail-fields",
+      ];
+
+      const el = Object.fromEntries(
+        ids.map((id) => [id, $(id)])
+      );
+
+      let request = 0;
+      let controller = null;
+      let busy = false;
+      let payload = null;
+      let cursor = null;
+      let history = [];
+      let activeFilters = null;
+      let returnFocus = null;
+
+      const text = (value) =>
+        typeof value === "string" ? value : "";
+
+      const label = (value) =>
+        text(value)
+          .replace(/[_-]+/g, " ")
+          .replace(/\b\w/g, (character) =>
+            character.toUpperCase()
+          );
+
+      const date = (value) =>
+        value && Number.isFinite(Date.parse(value))
+          ? new Intl.DateTimeFormat("en-US", {
+              timeZone: "America/New_York",
+              dateStyle: "medium",
+              timeStyle: "short",
+            }).format(new Date(value)) + " ET"
+          : "Not verified";
+
+      const count = (value) =>
+        new Intl.NumberFormat("en-US").format(value);
+
+      function node(tag, content, className) {
+        const element =
+          document.createElement(tag);
+
+        if (content != null) {
+          element.textContent =
+            String(content);
+        }
+
+        if (className) {
+          element.className =
+            className;
+        }
+
+        return element;
+      }
+
+      function notice(message, error = false) {
+        el.notice.textContent =
+          message;
+
+        el.notice.className =
+          "notice" + (error ? " error" : "");
+      }
+
+      function token() {
+        for (
+          const name of [
+            "sessionStorage",
+            "localStorage",
+          ]
+        ) {
+          try {
+            const value =
+              window[name].getItem(
+                "cardleo_admin_access_token"
+              );
+
+            if (
+              typeof value === "string" &&
+              value.trim() &&
+              value.length <= 10000
+            ) {
+              return value.trim();
+            }
+          } catch {
+            // Try the other supported storage location.
+          }
+        }
+
+        return "";
+      }
+
+      function controls() {
+        el.records.setAttribute(
+          "aria-busy",
+          String(busy)
+        );
+
+        for (
+          const control of
+          el.filters.querySelectorAll(
+            "input,select,button"
+          )
+        ) {
+          control.disabled = busy;
+        }
+
+        el.refresh.disabled =
+          busy;
+
+        el.previous.disabled =
+          busy || !history.length || !payload;
+
+        el.next.disabled =
+          busy || !payload?.pagination.hasMore;
+
+        for (
+          const button of
+          el.states.querySelectorAll("button")
+        ) {
+          button.disabled = busy;
+        }
+      }
+
+      function empty(message) {
+        const row = node("tr");
+
+        const cell = node(
+          "td",
+          message,
+          "empty"
+        );
+
+        cell.colSpan = 6;
+
+        row.append(cell);
+
+        el.rows.replaceChildren(row);
+      }
+
+      function clear() {
+        payload = null;
+
+        empty(
+          "No verified founder records are displayed."
+        );
+
+        el["paid-seats"].textContent = "—";
+        el["reserved-seats"].textContent = "—";
+        el["available-seats"].textContent = "—";
+
+        el["checked-at"].textContent =
+          "No verified records loaded.";
+
+        el["page-label"].textContent =
+          "No page loaded.";
+
+        el.states.replaceChildren(
+          node(
+            "p",
+            "Availability has not been verified.",
+            "muted"
+          )
+        );
+
+        if (el.detail.open) {
+          el.detail.close();
+        }
+
+        el["detail-fields"].replaceChildren();
+      }
+
+      function populateStatuses() {
+        const statuses =
+          el.view.value === "memberships"
+            ? [
+                "active",
+                "suspended",
+                "revoked",
+              ]
+            : [
+                "held",
+                "checkout_created",
+                "payment_pending",
+                "paid",
+                "expired",
+                "failed",
+              ];
+
+        el.status.replaceChildren(
+          new Option("All statuses", ""),
+
+          ...statuses.map(
+            (value) =>
+              new Option(label(value), value)
+          )
+        );
+      }
+
+      function filters() {
+        const memberId =
+          el["member-id"].value
+            .trim()
+            .toLowerCase();
+
+        if (
+          memberId &&
+          !UUID.test(memberId)
+        ) {
+          throw new Error(
+            "Enter a valid member UUID or leave the member ID empty."
+          );
+        }
+
+        return {
+          view:
+            el.view.value,
+
+          state:
+            el.state.value || null,
+
+          status:
+            el.status.value || null,
+
+          memberId:
+            memberId || null,
+
+          limit:
+            Number(el.limit.value),
+        };
+      }
+
+      function validate(data, expected) {
+        if (
+          !data ||
+          typeof data.requiresReview !== "boolean" ||
+          !Number.isFinite(Date.parse(data.checkedAt)) ||
+          data.ok !== true ||
+          data.success !== true ||
+          data.ledgerSource !== "clr" ||
+          data.readOnly !== true ||
+          !Array.isArray(data.rows) ||
+          data.rows.length > expected.limit
+        ) {
+          throw new Error(
+            "The founder response could not be verified."
+          );
+        }
+
+        if (
+          !data.filters ||
+          Object.keys(expected).some(
+            (key) =>
+              data.filters[key] !== expected[key]
+          ) ||
+          data.filters.after !== cursor
+        ) {
+          throw new Error(
+            "The response does not match the requested filters."
+          );
+        }
+
+        const p = data.pagination;
+        const c = data.capacity;
+
+        if (
+          !p ||
+          p.limit !== expected.limit ||
+          typeof p.hasMore !== "boolean" ||
+          (
+            p.hasMore
+              ? !UUID.test(p.nextCursor || "")
+              : p.nextCursor !== null
+          )
+        ) {
+          throw new Error(
+            "Pagination could not be verified."
+          );
+        }
+
+        if (
+          !c ||
+          c.maximumSeats !== 5000 ||
+          !Array.isArray(c.states) ||
+          c.states.length !== 50 ||
+          c.basis !==
+            "occupied_reservations_not_active_entitlements"
+        ) {
+          throw new Error(
+            "Seat capacity could not be verified."
+          );
+        }
+
+        const seen = new Set();
+
+        let paid = 0;
+        let reserved = 0;
+        let available = 0;
+
+        for (const state of c.states) {
+          if (
+            !Object.hasOwn(STATES, state.stateCode) ||
+            seen.has(state.stateCode) ||
+            state.maximumFounders !== 100 ||
+            ![
+              state.paidSeats,
+              state.reservedSeats,
+              state.availableSpots,
+            ].every(
+              (value) =>
+                Number.isInteger(value) &&
+                value >= 0 &&
+                value <= 100
+            ) ||
+            state.paidSeats +
+              state.reservedSeats +
+              state.availableSpots !==
+              100
+          ) {
+            throw new Error(
+              "State seat counts could not be verified."
+            );
+          }
+
+          seen.add(state.stateCode);
+
+          paid += state.paidSeats;
+          reserved += state.reservedSeats;
+          available += state.availableSpots;
+        }
+
+        if (
+          paid !== c.paidSeats ||
+          reserved !== c.reservedSeats ||
+          available !== c.availableSpots
+        ) {
+          throw new Error(
+            "Total seat counts could not be verified."
+          );
+        }
+
+        const rowIds = new Set();
+
+        for (const row of data.rows) {
+          if (
+            !UUID.test(row.id || "") ||
+            !UUID.test(row.memberId || "") ||
+            rowIds.has(row.id) ||
+            !Object.hasOwn(STATES, row.stateCode) ||
+            !Number.isInteger(row.seatNumber) ||
+            row.seatNumber < 1 ||
+            row.seatNumber > 100 ||
+            row.member?.id !== row.memberId ||
+            ![
+              "verified_lifetime_founder",
+              "review_required",
+              "unavailable",
+            ].includes(row.verification) ||
+            typeof row.requiresReview !== "boolean"
+          ) {
+            throw new Error(
+              "A founder record could not be verified."
+            );
+          }
+
+          rowIds.add(row.id);
+
+          if (
+            expected.view === "memberships" &&
+            row.id !== row.memberId
+          ) {
+            throw new Error(
+              "The membership identity could not be verified."
+            );
+          }
+
+          const status =
+            expected.view === "memberships"
+              ? row.membershipStatus
+              : row.reservationStatus;
+
+          const statuses =
+            expected.view === "memberships"
+              ? [
+                  "active",
+                  "suspended",
+                  "revoked",
+                ]
+              : [
+                  "held",
+                  "checkout_created",
+                  "payment_pending",
+                  "paid",
+                  "expired",
+                  "failed",
+                ];
+
+          if (
+            !statuses.includes(status) ||
+            (
+              expected.state &&
+              row.stateCode !== expected.state
+            ) ||
+            (
+              expected.status &&
+              status !== expected.status
+            ) ||
+            (
+              expected.memberId &&
+              row.memberId !== expected.memberId
+            )
+          ) {
+            throw new Error(
+              "A record does not match the selected filters."
+            );
+          }
+
+          if (
+            row.access !== null &&
+            (
+              !row.access ||
+              [
+                "benefitsActive",
+                "recruitingAllowed",
+                "lifetimeFounderVerified",
+              ].some(
+                (key) =>
+                  typeof row.access[key] !== "boolean"
+              ) ||
+              row.access.payoutEligibilityVerified !== false
+            )
+          ) {
+            throw new Error(
+              "Access verification could not be read."
+            );
+          }
+
+          if (
+            row.access?.benefitsActive === true &&
+            row.verification !== "verified_lifetime_founder"
+          ) {
+            throw new Error(
+              "Benefits eligibility could not be verified."
+            );
+          }
+
+          if (
+            row.verification ===
+              "verified_lifetime_founder" &&
+            (
+              row.access?.lifetimeFounderVerified !== true ||
+              row.access.monthlyChargeCents !== 0 ||
+              row.requiresReview !== false
+            )
+          ) {
+            throw new Error(
+              "Lifetime membership could not be verified."
+            );
+          }
+        }
+
+        if (
+          p.hasMore &&
+          (
+            !data.rows.length ||
+            p.nextCursor !== data.rows.at(-1).id
+          )
+        ) {
+          throw new Error(
+            "The next page could not be verified."
+          );
+        }
+
+        return data;
+      }
+
+      function showDetail(row, button) {
+        returnFocus = button;
+
+        const values = {
+          "Member":
+            [
+              row.member?.firstName,
+              row.member?.lastName,
+            ]
+              .filter(Boolean)
+              .join(" ") ||
+            "Identity unavailable",
+
+          "Email":
+            row.member?.email || "Not verified",
+
+          "Member ID":
+            row.memberId,
+
+          "State":
+            `${STATES[row.stateCode]} (${row.stateCode})`,
+
+          "Seat":
+            `${row.seatNumber} of 100`,
+
+          "Recorded status":
+            label(
+              row.membershipStatus ||
+              row.reservationStatus
+            ),
+
+          "Verification":
+            label(row.verification),
+
+          "Benefits":
+            row.access
+              ? row.access.benefitsActive
+                ? "Active"
+                : "Inactive"
+              : "Not verified",
+
+          "Recruiting":
+            row.access
+              ? row.access.recruitingAllowed
+                ? "Allowed"
+                : "Not currently eligible"
+              : "Not verified",
+
+          "Monthly founder charge":
+            row.access?.monthlyChargeCents === 0
+              ? "$0 — lifetime founder verified"
+              : "Not verified",
+
+          "Created":
+            date(row.createdAt),
+
+          "Activated":
+            date(row.activatedAt),
+
+          "Paid":
+            date(row.paidAt),
+
+          "Reservation expires":
+            date(row.expiresAt),
+
+          "Reservation ID":
+            row.reservationId ||
+            (
+              activeFilters.view === "reservations"
+                ? row.id
+                : "Not available"
+            ),
+
+          "Payment record ID":
+            row.paymentId || "Not available",
+
+          "Payout approval":
+            "Not verified by this page",
+        };
+
+        el["detail-fields"].replaceChildren(
+          ...Object.entries(values).flatMap(
+            ([key, value]) => [
+              node("dt", key),
+              node("dd", value),
+            ]
+          )
+        );
+
+        el.detail.showModal();
+
+        el["close-detail"].focus();
+      }
+
+      function render(data) {
+        el["paid-seats"].textContent =
+          count(data.capacity.paidSeats);
+
+        el["reserved-seats"].textContent =
+          count(data.capacity.reservedSeats);
+
+        el["available-seats"].textContent =
+          count(data.capacity.availableSpots);
+
+        el["checked-at"].textContent =
+          `Checked ${date(data.checkedAt)}. ` +
+          "Counts and access checks are independent reads.";
+
+        el["table-caption"].textContent =
+          activeFilters.view === "memberships"
+            ? "Founder membership records. Recorded status and fresh access verification are shown separately."
+            : "Founder reservations. Paid and pending seats remain occupied until the verified workflow changes them.";
+
+        const rows = data.rows.map((row) => {
+          const tr = node("tr");
+
+          const identity = node("td");
+
+          identity.append(
+            node(
+              "strong",
+              [
+                row.member?.firstName,
+                row.member?.lastName,
+              ]
+                .filter(Boolean)
+                .join(" ") ||
+                "Identity unavailable"
+            ),
+
+            node(
+              "small",
+              row.member?.email ||
+                "Email not verified"
+            ),
+
+            node("small", row.memberId)
+          );
+
+          const state = node("td");
+
+          state.append(
+            node("strong", row.stateCode),
+
+            node(
+              "small",
+              `Seat ${row.seatNumber} of 100`
+            )
+          );
+
+          const recorded = node(
+            "td",
+            label(
+              row.membershipStatus ||
+              row.reservationStatus
+            )
+          );
+
+          const verification = node("td");
+
+          verification.append(
+            node(
+              "span",
+
+              row.verification ===
+                "verified_lifetime_founder"
+                ? "Lifetime verified"
+                : row.verification === "unavailable"
+                  ? "Unavailable"
+                  : "Review required",
+
+              "badge " +
+                (
+                  row.verification ===
+                    "verified_lifetime_founder"
+                    ? "verified"
+                    : "review"
+                )
+            )
+          );
+
+          const benefits = node(
+            "td",
+
+            row.access
+              ? row.access.benefitsActive
+                ? "Active"
+                : "Inactive"
+              : "Not verified"
+          );
+
+          const action = node("td");
+
+          const button = node(
+            "button",
+            "View details",
+            "button"
+          );
+
+          button.type = "button";
+
+          button.addEventListener(
+            "click",
+            () => showDetail(row, button)
+          );
+
+          action.append(button);
+
+          tr.append(
+            identity,
+            state,
+            recorded,
+            verification,
+            benefits,
+            action
+          );
+
+          return tr;
+        });
+
+        if (rows.length) {
+          el.rows.replaceChildren(...rows);
+        } else {
+          empty(
+            "No records match these filters."
+          );
+        }
+
+        el["page-label"].textContent =
+          `Page ${history.length + 1} · ` +
+          `${data.rows.length} records on this page` +
+          (
+            data.pagination.hasMore
+              ? " · more available"
+              : ""
+          );
+
+        el.states.replaceChildren(
+          ...[...data.capacity.states]
+            .sort(
+              (a, b) =>
+                STATES[a.stateCode].localeCompare(
+                  STATES[b.stateCode]
+                )
+            )
+            .map((state) => {
+              const button = node(
+                "button",
+                null,
+                "state"
+              );
+
+              button.type = "button";
+
+              button.setAttribute(
+                "aria-pressed",
+                String(
+                  activeFilters.state ===
+                    state.stateCode
+                )
+              );
+
+              button.append(
+                node(
+                  "strong",
+                  STATES[state.stateCode]
+                ),
+
+                node(
+                  "span",
+                  `${state.availableSpots} available / 100`
+                ),
+
+                node(
+                  "span",
+                  `${state.paidSeats} paid · ` +
+                  `${state.reservedSeats} reserved`
+                )
+              );
+
+              button.addEventListener(
+                "click",
+                () => {
+                  el.state.value =
+                    state.stateCode;
+
+                  start();
+                }
+              );
+
+              return button;
+            })
+        );
+      }
+
+      async function load() {
+        const serial = ++request;
+
+        controller?.abort();
+
+        controller =
+          new AbortController();
+
+        const activeController =
+          controller;
+
+        const signal =
+          activeController.signal;
+
+        busy = true;
+
+        clear();
+
+        empty(
+          "Loading verified records…"
+        );
+
+        el["login-help"].hidden = true;
+
+        notice(
+          "Verifying administrator access and founder records…"
+        );
+
+        controls();
+
+        let timer;
+
+        try {
+          const accessToken = token();
+
+          if (!accessToken) {
+            el["login-help"].hidden = false;
+
+            throw new Error(
+              "Sign in with your administrator account to load founder records."
+            );
+          }
+
+          const params =
+            new URLSearchParams();
+
+          for (
+            const [key, value] of
+            Object.entries(activeFilters)
+          ) {
+            if (value !== null) {
+              params.set(
+                key,
+                String(value)
+              );
+            }
+          }
+
+          if (cursor) {
+            params.set(
+              "after",
+              cursor
+            );
+          }
+
+          timer = setTimeout(
+            () => activeController.abort(),
+            30000
+          );
+
+          const response = await fetch(
+            `/api/admin/founders?${params}`,
+
+            {
+              method: "GET",
+
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`,
+
+                Accept:
+                  "application/json",
+              },
+
+              credentials:
+                "omit",
+
+              cache:
+                "no-store",
+
+              redirect:
+                "error",
+
+              signal,
+            }
+          );
+
+          if (serial !== request) {
+            return;
+          }
+
+          if (response.status === 401) {
+            el["login-help"].hidden = false;
+
+            throw new Error(
+              "Your administrator session needs sign-in. No founder records were loaded."
+            );
+          }
+
+          if (response.status === 403) {
+            throw new Error(
+              "This account needs both member-management and rewards-management permissions."
+            );
+          }
+
+          if (response.status === 429) {
+            throw new Error(
+              "Too many requests. Wait briefly, then refresh."
+            );
+          }
+
+          if (!response.ok) {
+            throw new Error(
+              "Founder records are unavailable. Try refreshing shortly."
+            );
+          }
+
+          const data =
+            await response.json();
+
+          if (serial !== request) {
+            return;
+          }
+
+          payload = validate(
+            data,
+            activeFilters
+          );
+
+          render(payload);
+
+          notice(
+            payload.requiresReview
+              ? "Records loaded. Some memberships or reservations require review; recorded status alone does not grant access."
+              : "Founder records verified. Seat counts do not represent current revenue or payout approval."
+          );
+        } catch (error) {
+          if (serial !== request) {
+            return;
+          }
+
+          clear();
+
+          empty(
+            "Records could not be loaded. No zero balances or memberships have been assumed."
+          );
+
+          notice(
+            error.name === "AbortError"
+              ? "The request timed out. Refresh to try again."
+              : error.message ||
+                "Founder records could not be verified.",
+
+            true
+          );
+        } finally {
+          clearTimeout(timer);
+
+          if (serial === request) {
+            busy = false;
+
+            controls();
+          }
+        }
+      }
+
+      function start() {
+        if (busy) {
+          return;
+        }
+
+        try {
+          activeFilters = filters();
+          cursor = null;
+          history = [];
+
+          load();
+        } catch (error) {
+          notice(
+            error.message,
+            true
+          );
+        }
+      }
+
+      for (
+        const [code, name] of
+        Object.entries(STATES).sort(
+          (a, b) => a[1].localeCompare(b[1])
+        )
+      ) {
+        el.state.add(
+          new Option(name, code)
+        );
+      }
+
+      populateStatuses();
+
+      el.view.addEventListener(
+        "change",
+        populateStatuses
+      );
+
+      el.filters.addEventListener(
+        "submit",
+        (event) => {
+          event.preventDefault();
+          start();
+        }
+      );
+
+      el.reset.addEventListener(
+        "click",
+        () => {
+          el.filters.reset();
+          populateStatuses();
+          start();
+        }
+      );
+
+      el.refresh.addEventListener(
+        "click",
+        () => {
+          if (!busy) {
+            start();
+          }
+        }
+      );
+
+      el.next.addEventListener(
+        "click",
+        () => {
+          if (
+            busy ||
+            !payload?.pagination.hasMore
+          ) {
+            return;
+          }
+
+          history.push(cursor);
+
+          cursor =
+            payload.pagination.nextCursor;
+
+          load();
+        }
+      );
+
+      el.previous.addEventListener(
+        "click",
+        () => {
+          if (
+            busy ||
+            !history.length ||
+            !payload
+          ) {
+            return;
+          }
+
+          cursor = history.pop();
+
+          load();
+        }
+      );
+
+      el["close-detail"].addEventListener(
+        "click",
+        () => el.detail.close()
+      );
+
+      el.detail.addEventListener(
+        "close",
+        () => {
+          if (
+            returnFocus?.isConnected
+          ) {
+            returnFocus.focus();
+          }
+        }
+      );
+
+      window.addEventListener(
+        "pagehide",
+        () => {
+          request += 1;
+
+          controller?.abort();
+
+          clear();
+        }
+      );
+
+      window.addEventListener(
+        "pageshow",
+        (event) => {
+          if (event.persisted) {
+            busy = false;
+            start();
+          }
+        }
+      );
+
+      window.CardLeoAdminFounders =
+        Object.freeze({
+          version: VERSION,
+
+          mode: "inline-50",
+
+          reload: () => {
+            if (!busy) {
+              start();
+            }
+          },
+        });
+
+      start();
+    })();
+  </script>
+</body>
+</html>

@@ -44,12 +44,33 @@
        HISTORICAL DISPLAY ELEMENTS
     ====================================================== */
 
-    const historicalFields = Object.freeze({
-      legacyHistoricalTotal: "totalCents",
-      legacyHistoricalDirect: "directCents",
-      legacyHistoricalTeam: "teamCents",
-      legacyHistoricalBalance: "storedRewardBalanceCents",
-    });
+    const historicalFields = Object.freeze([
+      {
+        elementId: "legacyHistoricalTotal",
+        field: "totalCents",
+        anchors: ["totalEarned", "lifetimeRewardsEarned"],
+      },
+      {
+        elementId: "legacyHistoricalDirect",
+        field: "directCents",
+        anchors: ["directEarnings"],
+      },
+      {
+        elementId: "legacyHistoricalTeam",
+        field: "teamCents",
+        anchors: ["teamEarnings"],
+      },
+      {
+        elementId: "legacyHistoricalBalance",
+        field: "storedRewardBalanceCents",
+        anchors: ["currentBalance"],
+      },
+      {
+        elementId: "legacyHistoricalReferralTotal",
+        field: "totalCents",
+        anchors: ["leaderboardTotal"],
+      },
+    ]);
 
     let controller = null;
     let serial = 0;
@@ -88,28 +109,51 @@
     ====================================================== */
 
     function updateHistoricalFields(earnings = null) {
-      for (const [elementId, field] of Object.entries(
-        historicalFields
-      )) {
-        const element = document.getElementById(
-          elementId
-        );
+      for (const {
+        elementId,
+        field,
+        anchors,
+      } of historicalFields) {
+        const amount = earnings?.[field];
+        const visible =
+          isValidMoney(amount) &&
+          amount > 0;
+
+        let element = document.getElementById(elementId);
+
+        // Older portal pages may lack an explicit placeholder.
+        // Create one beside the corresponding current total.
+        if (!element && visible) {
+          const anchor = anchors
+            .map((id) => document.getElementById(id))
+            .find(Boolean);
+
+          if (!anchor) {
+            continue;
+          }
+
+          element = document.createElement("small");
+          element.id = elementId;
+          element.setAttribute("aria-live", "polite");
+          anchor.after(element);
+        }
 
         if (!element) {
           continue;
         }
 
-        const amount = earnings?.[field];
-
-        const visible =
-          isValidMoney(amount) &&
-          amount > 0;
-
         element.hidden = !visible;
-
         element.textContent = visible
           ? "Historical: " + money(amount)
           : "";
+
+        Object.assign(element.style, {
+          color: "#edc86c",
+          fontSize: "0.8rem",
+          fontWeight: "600",
+          display: visible ? "block" : "none",
+          marginTop: "6px",
+        });
       }
     }
 

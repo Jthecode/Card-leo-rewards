@@ -26,7 +26,7 @@ import {
   logRequestError,
 } from "../../lib/logger.js";
 
-// File 30: original portal contracts retained; verified ledger is authoritative.
+// File 82: original portal contracts retained; verified ledger is authoritative.
 export function createPortalRewardsHandler({
   authenticate = verifyAuthenticatedMember,
   getClient = async () => (await import("../../lib/supabase-admin.js")).supabaseAdmin,
@@ -55,6 +55,52 @@ function verifiedMoney(value) {
   if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(cents) ||
       Math.abs(amount * 100 - cents) > 0.000001) throw rewardsUnavailable();
   return cents / 100;
+}
+
+// Historical opening balances come from File 80 and are scoped to the
+// authenticated signup. Keep them visible without authorizing a payout.
+function normalizeOpeningBalance(opening, memberId) {
+  const fallback = {
+    memberId,
+    status: opening?.memberId === memberId &&
+      opening.status === "not_recorded" ? "not_recorded" : "unavailable",
+    historicalOnly: true,
+    payoutEligible: null,
+  };
+
+  if (
+    !opening ||
+    opening.memberId !== memberId ||
+    opening.status !== "recorded" ||
+    opening.currency !== "USD" ||
+    opening.historicalOnly !== true ||
+    opening.mergedIntoCurrentLedger !== false ||
+    opening.payableCents !== null ||
+    !["pending_review", "reconciled"].includes(opening.reconciliationStatus) ||
+    ![opening.directCents, opening.teamCents, opening.totalCents].every(
+      value => Number.isSafeInteger(value) && value >= 0
+    ) ||
+    opening.directCents + opening.teamCents !== opening.totalCents
+  ) {
+    return fallback;
+  }
+
+  return {
+    memberId,
+    status: "recorded",
+    currency: "USD",
+    directCents: opening.directCents,
+    teamCents: opening.teamCents,
+    totalCents: opening.totalCents,
+    directEarnings: opening.directCents / 100,
+    teamEarnings: opening.teamCents / 100,
+    totalEarnings: opening.totalCents / 100,
+    reconciliationStatus: opening.reconciliationStatus,
+    historicalOnly: true,
+    mergedIntoCurrentLedger: false,
+    payableCents: null,
+    payoutEligible: null,
+  };
 }
 
 async function getCanonicalDashboard(member, limit) {
@@ -3145,6 +3191,11 @@ async function handler(
       getOptionalAllowanceTransactions(memberId, queryLimit),
     ]);
     const rewardAccountRaw = dashboard.account;
+    const historicalOpeningBalance = normalizeOpeningBalance(
+      rewardAccountRaw.historicalOpeningBalance,
+      memberId
+    );
+
     const rewardTransactionRows = dashboard.recentTransactions.map(row => ({ ...row,
       transaction_type: row.transactionType, transaction_status: row.transactionStatus,
       posted_at: row.postedAt, created_at: row.createdAt, currency_code: row.currencyCode,
@@ -3161,6 +3212,7 @@ async function handler(
     const rewardAccount =
       { ...normalizeRewardAccount(rewardAccountRaw, member),
         ledgerSource: "clr", legacyBalancesIncluded: false,
+        historicalOpeningBalance,
         totalRecruitmentBonusEarned: dashboard.account.totalRecruitmentBonusEarned,
         rewardTotalsCentsByStatus: { ...dashboard.account.rewardTotalsCentsByStatus },
         payoutVerificationRequired: true };
@@ -3255,6 +3307,18 @@ async function handler(
         member,
         dashboard,
       });
+
+    // Additional display fields. Available, held and paid totals continue
+    // to come from verified award and settlement records.
+    Object.assign(summary, {
+      historicalOpeningBalance,
+      historicalDirectEarnings:
+        historicalOpeningBalance.directEarnings ?? null,
+      historicalTeamEarnings:
+        historicalOpeningBalance.teamEarnings ?? null,
+      historicalTotalReferralEarnings:
+        historicalOpeningBalance.totalEarnings ?? null,
+    });
 
     /* ======================================================================
        MEMBER CARD
@@ -3381,6 +3445,7 @@ async function handler(
         isLifetimeFounder: safeMember.isLifetimeFounder,
         ledgerSource: "clr",
         legacyHistory,
+        historicalOpeningBalance,
         founderPool: {
           awarded: summary.founderPoolAwarded,
           pending: summary.founderPoolPending,

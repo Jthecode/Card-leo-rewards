@@ -1,734 +1,1037 @@
 // api/leaderboard/monthly.js
-import { supabaseAdmin } from "../../lib/supabase-admin.js";
+// File 84 — authenticated, read-only referral leaderboard.
+
+import {
+  getAuthenticatedMember,
+} from "../../lib/member-entitlements.js";
+
+import {
+  setNoStore,
+  sendJson,
+} from "../../lib/responses.js";
+
+/* =========================================================
+   PROGRAM CONSTANTS
+========================================================= */
 
 const DIRECT_REFERRAL_REWARD = 7;
+
 const TEAM_REFERRAL_REWARD = 1;
+
 const GROWTH_POOL_REWARD = 2;
 
-const ACTIVE_STATUSES = new Set([
-  "active",
-  "approved",
+const AWARD_STATUSES = new Set([
+  "held",
+  "available",
+  "reserved",
+  "processing",
   "paid",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
+  "reversed",
 ]);
 
-const EMPTY_RESPONSE = {
-  success: true,
-  ok: true,
-  authenticated: true,
-  message: "Monthly leaderboard loaded.",
-  leaderboard: [],
-  rows: [],
-  members: [],
-  topEarners: [],
-  top_earners: [],
-};
+/* =========================================================
+   ERROR HANDLING
+========================================================= */
 
-function sendJson(res, statusCode, payload) {
-  res.statusCode = statusCode;
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-
-  return res.end(JSON.stringify(payload));
-}
-
-function normalizeString(value) {
-  return String(value ?? "").trim();
-}
-
-function normalizeEmail(value) {
-  return normalizeString(value).toLowerCase();
-}
-
-function normalizeComparable(value) {
-  return normalizeString(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9@._-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function compactComparable(value) {
-  return normalizeComparable(value).replace(/[^a-z0-9@._-]/g, "");
-}
-
-function isValidEmail(value) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value));
-}
-
-function moneyAmount(value) {
-  const number = Number(value || 0);
-  return Number.isFinite(number) ? number : 0;
-}
-
-function formatName(member) {
-  const fullName = normalizeString(member?.full_name || member?.fullName);
-
-  if (fullName) return fullName;
-
-  const firstName = normalizeString(member?.first_name || member?.firstName);
-  const lastName = normalizeString(member?.last_name || member?.lastName);
-  const name = [firstName, lastName].filter(Boolean).join(" ");
-
-  return name || normalizeEmail(member?.email) || "Card Leo Member";
-}
-
-function getFirstName(member) {
-  return normalizeString(member?.first_name || member?.firstName);
-}
-
-function getLastName(member) {
-  return normalizeString(member?.last_name || member?.lastName);
-}
-
-function getInitials(member) {
-  const name = formatName(member);
-  const parts = name.split(/\s+/).filter(Boolean);
-
-  if (parts.length >= 2) {
-    return `${parts[0][0] || ""}${parts[1][0] || ""}`.toUpperCase();
-  }
-
-  if (parts[0]) return parts[0].slice(0, 2).toUpperCase();
-
-  return "CL";
-}
-
-function isApprovedMember(member) {
-  const status = normalizeString(member?.status).toLowerCase();
-  const paymentStatus = normalizeString(member?.payment_status).toLowerCase();
-  const membershipStatus = normalizeString(member?.membership_status).toLowerCase();
-  const approvalStatus = normalizeString(member?.approval_status).toLowerCase();
-
-  return (
-    ACTIVE_STATUSES.has(status) ||
-    ACTIVE_STATUSES.has(paymentStatus) ||
-    ACTIVE_STATUSES.has(membershipStatus) ||
-    ACTIVE_STATUSES.has(approvalStatus)
+function unavailable() {
+  return Object.assign(
+    new Error("Leaderboard records are unavailable."),
+    {
+      status: 503,
+      code: "LEADERBOARD_UNAVAILABLE",
+    }
   );
 }
 
-function getReferralEmail(member) {
-  return normalizeEmail(
-    member?.referral_email ||
-      member?.referralEmail ||
-      member?.sponsor_email ||
-      member?.sponsorEmail ||
-      ""
-  );
-}
+/* =========================================================
+   GENERAL HELPERS
+========================================================= */
 
-function getReferralName(member) {
-  return normalizeString(
-    member?.referral_name ||
-      member?.referralName ||
-      member?.sponsor_name ||
-      member?.sponsorName ||
-      ""
-  );
-}
-
-function getReferralCode(member) {
-  return normalizeString(
-    member?.referral_code ||
-      member?.referralCode ||
-      member?.sponsor_code ||
-      member?.sponsorCode ||
-      ""
-  );
-}
-
-function getMemberReferralCode(member) {
-  const saved = normalizeString(member?.referral_code || member?.referralCode);
-
-  if (saved) return compactComparable(saved);
-
-  const email = normalizeEmail(member?.email);
-  const emailPrefix = email.split("@")[0];
-
-  return compactComparable(emailPrefix || member?.id || "");
-}
-
-function getMemberAliases(member) {
-  const email = normalizeEmail(member?.email);
-  const emailPrefix = email ? email.split("@")[0] : "";
-  const firstName = getFirstName(member);
-  const lastName = getLastName(member);
-  const fullName = formatName(member);
-  const referralCode = getMemberReferralCode(member);
-  const id = normalizeString(member?.id);
-
-  const aliases = [
-    email,
-    emailPrefix,
-    firstName,
-    lastName,
-    fullName,
-    `${firstName} ${lastName}`,
-    `${lastName} ${firstName}`,
-    referralCode,
-    id,
-  ];
-
-  // Helpful alias for Maurece/Moe situation.
+function cents(value) {
   if (
-    normalizeComparable(firstName) === "maurece" ||
-    normalizeComparable(firstName) === "maurice" ||
-    normalizeComparable(fullName).includes("maurece") ||
-    normalizeComparable(fullName).includes("maurice")
+    typeof value !== "number" &&
+    !(typeof value === "string" && /^\d+$/.test(value))
   ) {
-    aliases.push("moe");
+    throw unavailable();
   }
 
-  return Array.from(
-    new Set(
-      aliases
-        .map((value) => normalizeString(value))
-        .filter(Boolean)
-    )
+  const n = Number(value);
+
+  if (!Number.isSafeInteger(n) || n < 0) {
+    throw unavailable();
+  }
+
+  return n;
+}
+
+function nameOf(row) {
+  return (
+    String(row.full_name || "").trim() ||
+    [row.first_name, row.last_name]
+      .filter(Boolean)
+      .join(" ")
+      .trim() ||
+    "Card Leo Member"
   );
 }
 
-function getReferralValues(member) {
-  const values = [
-    getReferralEmail(member),
-    getReferralName(member),
-    getReferralCode(member),
-    member?.sponsor,
-    member?.sponsor_id,
-    member?.sponsorId,
-    member?.referred_by,
-    member?.referredBy,
-    member?.referred_by_email,
-    member?.referredByEmail,
-    member?.upline_email,
-    member?.uplineEmail,
-  ];
+/* =========================================================
+   PAGINATED DATABASE READER
+========================================================= */
 
-  return Array.from(
-    new Set(
-      values
-        .map((value) => normalizeString(value))
-        .filter(Boolean)
-    )
-  );
-}
+async function readAll(build) {
+  const rows = [];
 
-function valuesMatch(value, alias) {
-  const cleanValue = normalizeComparable(value);
-  const cleanAlias = normalizeComparable(alias);
-  const compactValue = compactComparable(value);
-  const compactAlias = compactComparable(alias);
+  for (
+    let offset = 0;
+    offset <= 100000;
+    offset += 500
+  ) {
+    const result = await build()
+      .range(offset, offset + 499)
+      .abortSignal(AbortSignal.timeout(8000));
 
-  if (!cleanValue || !cleanAlias) return false;
+    if (
+      result.error ||
+      !Array.isArray(result.data)
+    ) {
+      throw unavailable();
+    }
 
-  if (cleanValue === cleanAlias) return true;
-  if (compactValue && compactAlias && compactValue === compactAlias) return true;
+    rows.push(...result.data);
 
-  return false;
-}
+    if (rows.length > 100000) {
+      throw unavailable();
+    }
 
-function matchesReferrer(member, referrer) {
-  if (!member || !referrer) return false;
-
-  const memberEmail = normalizeEmail(member.email);
-  const referrerEmail = normalizeEmail(referrer.email);
-
-  if (!memberEmail || !referrerEmail) return false;
-  if (memberEmail === referrerEmail) return false;
-
-  const referralValues = getReferralValues(member);
-  const referrerAliases = getMemberAliases(referrer);
-
-  for (const referralValue of referralValues) {
-    for (const alias of referrerAliases) {
-      if (valuesMatch(referralValue, alias)) {
-        return true;
-      }
+    if (result.data.length < 500) {
+      return rows;
     }
   }
 
-  return false;
+  throw unavailable();
 }
 
-function uniqueMembersByIdOrEmail(members) {
+/* =========================================================
+   HISTORICAL OPENING BALANCES
+========================================================= */
+
+async function readHistory(client) {
+  try {
+    const rows = await readAll(() =>
+      client
+        .from("clr_legacy_opening_balances")
+        .select(
+          "signup_id,direct_cents,team_cents,total_cents,currency,reconciliation_status,source"
+        )
+        .order("signup_id")
+    );
+
+    const balances = new Map();
+
+    for (const row of rows) {
+      const direct = cents(row.direct_cents);
+
+      const team = cents(row.team_cents);
+
+      const total = cents(row.total_cents);
+
+      if (
+        !row.signup_id ||
+        balances.has(row.signup_id) ||
+        row.currency !== "usd" ||
+        row.source !== "legacy_signup_records" ||
+        ![
+          "pending_review",
+          "reconciled",
+        ].includes(row.reconciliation_status) ||
+        cents(direct + team) !== total
+      ) {
+        throw unavailable();
+      }
+
+      balances.set(row.signup_id, {
+        historicalDirectEarnings:
+          direct / 100,
+
+        historicalTeamEarnings:
+          team / 100,
+
+        historicalTotalReferralEarnings:
+          total / 100,
+
+        reconciliationStatus:
+          row.reconciliation_status,
+
+        historicalStatus:
+          "recorded",
+      });
+    }
+
+    return {
+      status: "available",
+      balances,
+    };
+
+  } catch {
+    return {
+      status: "unavailable",
+      balances: new Map(),
+    };
+  }
+}
+
+function historicalFields(history, id) {
+  return {
+    historicalOnly: true,
+
+    ...(
+      history.balances.get(id) || {
+        historicalDirectEarnings: null,
+
+        historicalTeamEarnings: null,
+
+        historicalTotalReferralEarnings: null,
+
+        reconciliationStatus: null,
+
+        historicalStatus:
+          history.status === "available"
+            ? "not_recorded"
+            : "unavailable",
+      }
+    ),
+  };
+}
+
+/* =========================================================
+   LOAD LEADERBOARD DATABASE RECORDS
+========================================================= */
+
+async function loadLeaderboard(client) {
+  const [
+    members,
+    links,
+    qualifications,
+    awards,
+    history,
+  ] = await Promise.all([
+
+    readAll(() =>
+      client
+        .from("signups")
+        .select(
+          "id,first_name,last_name,full_name,status,payment_status,membership_status"
+        )
+        .order("id")
+    ),
+
+    readAll(() =>
+      client
+        .from("clr_referral_links")
+        .select(
+          "referrer_signup_id,recruited_signup_id"
+        )
+        .order("recruited_signup_id")
+    ),
+
+    readAll(() =>
+      client
+        .from("clr_recruit_qualifications")
+        .select(
+          "referrer_signup_id,recruited_signup_id,status"
+        )
+        .eq("status", "qualified")
+        .order("recruited_signup_id")
+    ),
+
+    readAll(() =>
+      client
+        .from("clr_reward_awards")
+        .select(
+          "id,recipient_signup_id,award_kind,status,currency,amount_cents"
+        )
+        .in("award_kind", [
+          "direct",
+          "second_level",
+        ])
+        .order("id")
+    ),
+
+    readHistory(client),
+  ]);
+
+  /* =======================================================
+     MEMBER DIRECTORY
+  ======================================================= */
+
+  const membersById = new Map();
+
+  const groups = new Map();
+
+  for (const member of members) {
+    if (
+      !member.id ||
+      membersById.has(member.id)
+    ) {
+      throw unavailable();
+    }
+
+    membersById.set(
+      member.id,
+      member
+    );
+  }
+
+  function group(id) {
+    if (!membersById.has(id)) {
+      throw unavailable();
+    }
+
+    if (!groups.has(id)) {
+      groups.set(id, {
+        id,
+
+        direct: 0,
+
+        team: 0,
+
+        qualifiedDirect: 0,
+
+        qualifiedTeam: 0,
+
+        directCents: 0,
+
+        teamCents: 0,
+      });
+    }
+
+    return groups.get(id);
+  }
+
+  /* =======================================================
+     INCLUDE EXISTING ACTIVE MEMBERS
+  ======================================================= */
+
+  for (const member of members) {
+    if (
+      ["active", "approved"].includes(
+        member.status
+      ) ||
+      member.membership_status === "active"
+    ) {
+      group(member.id);
+    }
+  }
+
+  /* Include members with saved historical earnings. */
+
+  for (const id of history.balances.keys()) {
+    group(id);
+  }
+
+  /* =======================================================
+     DIRECT REFERRAL RELATIONSHIPS
+  ======================================================= */
+
+  const parents = new Map();
+
+  for (const link of links) {
+    const sponsor =
+      link.referrer_signup_id;
+
+    const recruit =
+      link.recruited_signup_id;
+
+    if (
+      !membersById.has(recruit) ||
+      sponsor === recruit ||
+      parents.has(recruit)
+    ) {
+      throw unavailable();
+    }
+
+    parents.set(
+      recruit,
+      sponsor
+    );
+
+    group(sponsor).direct += 1;
+  }
+
+  /* =======================================================
+     SECOND-LEVEL REFERRAL RELATIONSHIPS
+  ======================================================= */
+
+  for (const [recruit, sponsor] of parents) {
+    const grandparent =
+      parents.get(sponsor);
+
+    if (grandparent) {
+      if (grandparent === recruit) {
+        throw unavailable();
+      }
+
+      group(grandparent).team += 1;
+    }
+  }
+
+  /* =======================================================
+     VERIFIED RECRUIT QUALIFICATIONS
+  ======================================================= */
+
+  const qualified = new Set();
+
+  for (const row of qualifications) {
+    const {
+      recruited_signup_id: recruit,
+      referrer_signup_id: sponsor,
+    } = row;
+
+    if (
+      row.status !== "qualified" ||
+
+      parents.get(recruit) !== sponsor ||
+
+      qualified.has(recruit)
+    ) {
+      throw unavailable();
+    }
+
+    qualified.add(recruit);
+
+    group(sponsor).qualifiedDirect += 1;
+
+    const grandparent =
+      parents.get(sponsor);
+
+    if (grandparent) {
+      group(grandparent).qualifiedTeam += 1;
+    }
+  }
+
+  /* =======================================================
+     CURRENT VERIFIED REWARD AWARDS
+  ======================================================= */
+
   const seen = new Set();
 
-  return members.filter((member) => {
-    const key = normalizeString(member?.id) || normalizeEmail(member?.email);
+  for (const award of awards) {
+    if (
+      !award.id ||
 
-    if (!key || seen.has(key)) return false;
+      seen.has(award.id) ||
 
-    seen.add(key);
-    return true;
-  });
-}
+      award.currency !== "usd" ||
 
-async function getAllMembers() {
-  const { data, error } = await supabaseAdmin
-    .from("signups")
-    .select("*")
-    .order("created_at", { ascending: true });
+      !AWARD_STATUSES.has(award.status) ||
 
-  if (error) throw error;
+      ![
+        "direct",
+        "second_level",
+      ].includes(award.award_kind)
+    ) {
+      throw unavailable();
+    }
 
-  return Array.isArray(data) ? data : [];
-}
+    const amount =
+      cents(award.amount_cents);
 
-function buildMemberBreakdown(member, allMembers) {
-  const memberEmail = normalizeEmail(member?.email);
+    const expectedAmount =
+      award.award_kind === "direct"
+        ? 700
+        : 100;
 
-  if (!memberEmail || !isValidEmail(memberEmail)) {
-    return {
-      directReferrals: [],
-      approvedDirectReferrals: [],
-      teamReferrals: [],
-      approvedTeamReferrals: [],
-      directEarnings: 0,
-      teamEarnings: 0,
-      growthPoolCredit: 0,
-      totalEarned: 0,
-    };
-  }
+    if (amount !== expectedAmount) {
+      throw unavailable();
+    }
 
-  const directReferrals = uniqueMembersByIdOrEmail(
-    allMembers.filter((possibleDirect) => {
-      const possibleEmail = normalizeEmail(possibleDirect?.email);
+    seen.add(award.id);
 
-      if (!possibleEmail || possibleEmail === memberEmail) return false;
+    if (award.status === "reversed") {
+      continue;
+    }
 
-      return matchesReferrer(possibleDirect, member);
-    })
-  );
-
-  const approvedDirectReferrals = directReferrals.filter(isApprovedMember);
-
-  const teamReferrals = uniqueMembersByIdOrEmail(
-    allMembers.filter((possibleTeamMember) => {
-      const teamEmail = normalizeEmail(possibleTeamMember?.email);
-
-      if (!teamEmail || teamEmail === memberEmail) return false;
-
-      return approvedDirectReferrals.some((directMember) => {
-        const directEmail = normalizeEmail(directMember?.email);
-
-        if (!directEmail || teamEmail === directEmail) return false;
-
-        return matchesReferrer(possibleTeamMember, directMember);
-      });
-    })
-  );
-
-  const approvedTeamReferrals = teamReferrals.filter(isApprovedMember);
-
-  const directEarnings = approvedDirectReferrals.length * DIRECT_REFERRAL_REWARD;
-  const teamEarnings = approvedTeamReferrals.length * TEAM_REFERRAL_REWARD;
-  const growthPoolCredit = approvedTeamReferrals.length * GROWTH_POOL_REWARD;
-  const totalEarned = directEarnings + teamEarnings;
-
-  return {
-    directReferrals,
-    approvedDirectReferrals,
-    teamReferrals,
-    approvedTeamReferrals,
-    directEarnings,
-    teamEarnings,
-    growthPoolCredit,
-    totalEarned,
-  };
-}
-
-function getTopTeamReferralExamples(member, breakdown) {
-  return breakdown.approvedTeamReferrals.slice(0, 10).map((teamMember) => {
-    const through = breakdown.approvedDirectReferrals.find((directMember) =>
-      matchesReferrer(teamMember, directMember)
+    const entry = group(
+      award.recipient_signup_id
     );
 
-    return {
-      member_b: through
-        ? {
-            id: normalizeString(through.id),
-            name: formatName(through),
-            email: normalizeEmail(through.email),
-          }
-        : null,
-      member_c: {
-        id: normalizeString(teamMember.id),
-        name: formatName(teamMember),
-        email: normalizeEmail(teamMember.email),
-      },
-      label: "Member B referred Member C",
-      amount: TEAM_REFERRAL_REWARD,
-      note: through
-        ? `${formatName(through)} referred ${formatName(teamMember)}`
-        : `A direct referral referred ${formatName(teamMember)}`,
-    };
-  });
-}
+    const field =
+      award.award_kind === "direct"
+        ? "directCents"
+        : "teamCents";
 
-function getDirectReferralExamples(breakdown) {
-  return breakdown.approvedDirectReferrals.slice(0, 10).map((directMember) => ({
-    member_b: {
-      id: normalizeString(directMember.id),
-      name: formatName(directMember),
-      email: normalizeEmail(directMember.email),
-    },
-    label: "Member A referred Member B",
-    amount: DIRECT_REFERRAL_REWARD,
-    note: `Direct referral: ${formatName(directMember)}`,
-  }));
-}
+    entry[field] = cents(
+      entry[field] + amount
+    );
+  }
 
-function buildLeaderboardRow(member, breakdown) {
-  const approvedDirectCount = breakdown.approvedDirectReferrals.length;
-  const approvedTeamCount = breakdown.approvedTeamReferrals.length;
-  const approvedCount = approvedDirectCount + approvedTeamCount;
+  /* =======================================================
+     CONSTRUCT LEADERBOARD ROWS
+  ======================================================= */
+
+  const rows = [...groups.values()]
+    .map(entry => {
+      const member =
+        membersById.get(entry.id);
+
+      const name =
+        nameOf(member);
+
+      const total = cents(
+        entry.directCents +
+        entry.teamCents
+      ) / 100;
+
+      const approved =
+        entry.qualifiedDirect +
+        entry.qualifiedTeam;
+
+      return {
+        id: entry.id,
+
+        member_id:
+          entry.id,
+
+        name,
+
+        referralName:
+          name,
+
+        memberName:
+          name,
+
+        member_name:
+          name,
+
+        full_name:
+          name,
+
+        initials: name
+          .split(/\s+/)
+          .slice(0, 2)
+          .map(part => part[0])
+          .join("")
+          .toUpperCase(),
+
+        /* Referral relationships */
+
+        directReferrals:
+          entry.direct,
+
+        direct_referrals:
+          entry.direct,
+
+        teamReferrals:
+          entry.team,
+
+        team_referrals:
+          entry.team,
+
+        totalReferrals:
+          entry.direct +
+          entry.team,
+
+        /* Verified qualification counts */
+
+        approvedReferrals:
+          approved,
+
+        approved_referrals:
+          approved,
+
+        approvedDirectReferrals:
+          entry.qualifiedDirect,
+
+        approved_direct_referrals:
+          entry.qualifiedDirect,
+
+        approvedTeamReferrals:
+          entry.qualifiedTeam,
+
+        approved_team_referrals:
+          entry.qualifiedTeam,
+
+        pendingReferrals: Math.max(
+          0,
+          entry.direct +
+          entry.team -
+          approved
+        ),
+
+        /* Current recorded earnings */
+
+        directEarnings:
+          entry.directCents / 100,
+
+        direct_earnings:
+          entry.directCents / 100,
+
+        teamEarnings:
+          entry.teamCents / 100,
+
+        team_earnings:
+          entry.teamCents / 100,
+
+        earnedAmount:
+          total,
+
+        earned_amount:
+          total,
+
+        totalEarned:
+          total,
+
+        total_earned:
+          total,
+
+        /* Growth pool accounting is handled separately. */
+
+        growthPoolCredit:
+          null,
+
+        growth_pool_credit:
+          null,
+
+        /* Historical earnings */
+
+        ...historicalFields(
+          history,
+          entry.id
+        ),
+
+        earningsIncludeHeldAwards:
+          true,
+
+        payoutEligible:
+          null,
+      };
+    });
 
   return {
-    rank: 0,
-
-    id: normalizeString(member.id),
-    member_id: normalizeString(member.id),
-
-    name: formatName(member),
-    memberName: formatName(member),
-    member_name: formatName(member),
-    full_name: formatName(member),
-    initials: getInitials(member),
-
-    email: normalizeEmail(member.email),
-    status: normalizeString(member.status),
-    payment_status: normalizeString(member.payment_status),
-    membership_status: normalizeString(member.membership_status),
-    approval_status: normalizeString(member.approval_status),
-
-    approvedReferrals: approvedCount,
-    approved_referrals: approvedCount,
-
-    directReferrals: breakdown.directReferrals.length,
-    direct_referrals: breakdown.directReferrals.length,
-    approvedDirectReferrals: approvedDirectCount,
-    approved_direct_referrals: approvedDirectCount,
-
-    teamReferrals: breakdown.teamReferrals.length,
-    team_referrals: breakdown.teamReferrals.length,
-    approvedTeamReferrals: approvedTeamCount,
-    approved_team_referrals: approvedTeamCount,
-
-    directEarnings: breakdown.directEarnings,
-    direct_earnings: breakdown.directEarnings,
-
-    teamEarnings: breakdown.teamEarnings,
-    team_earnings: breakdown.teamEarnings,
-
-    growthPoolCredit: breakdown.growthPoolCredit,
-    growth_pool_credit: breakdown.growthPoolCredit,
-
-    earnedAmount: breakdown.totalEarned,
-    earned_amount: breakdown.totalEarned,
-    totalEarned: breakdown.totalEarned,
-    total_earned: breakdown.totalEarned,
-
-    allowanceBalance: breakdown.totalEarned,
-    allowance_balance: breakdown.totalEarned,
-    rewardBalance: breakdown.totalEarned,
-    reward_balance: breakdown.totalEarned,
-
-    payout_status: normalizeString(member.payout_status || "not_requested"),
-
-    direct_referral_examples: getDirectReferralExamples(breakdown),
-    team_referral_examples: getTopTeamReferralExamples(member, breakdown),
-    referral_examples: [
-      ...getDirectReferralExamples(breakdown),
-      ...getTopTeamReferralExamples(member, breakdown),
-    ],
-
-    labels: {
-      direct: "Member A referred Member B",
-      team: "Member B referred Member C",
-      direct_amount: DIRECT_REFERRAL_REWARD,
-      team_amount: TEAM_REFERRAL_REWARD,
-      growth_pool_amount: GROWTH_POOL_REWARD,
-    },
+    rows,
+    history,
   };
 }
 
-function isMissingColumnError(error) {
-  const code = String(error?.code || "");
-  const message = String(error?.message || "").toLowerCase();
-  const details = String(error?.details || "").toLowerCase();
+/* =========================================================
+   FINANCIAL SUMMARY TOTALS
+========================================================= */
+
+function totals(rows, field) {
+  return rows.reduce(
+    (sum, row) =>
+      cents(
+        sum + Math.round(row[field] * 100)
+      ),
+    0
+  ) / 100;
+}
+
+/* =========================================================
+   REQUEST LIMIT VALIDATION
+========================================================= */
+
+function parseLimit(value) {
+  if (value === undefined) {
+    return 50;
+  }
+
+  if (
+    typeof value !== "string" &&
+    typeof value !== "number"
+  ) {
+    return null;
+  }
+
+  if (!/^\d+$/.test(String(value))) {
+    return null;
+  }
+
+  const n = Number(value);
 
   return (
-    code === "42703" ||
-    code === "PGRST204" ||
-    message.includes("column") ||
-    message.includes("schema cache") ||
-    message.includes("could not find") ||
-    details.includes("column") ||
-    details.includes("schema cache") ||
-    details.includes("could not find")
-  );
+    Number.isSafeInteger(n) &&
+    n >= 1 &&
+    n <= 100
+  )
+    ? n
+    : null;
 }
 
-async function saveLeaderboardTotals(row) {
-  const fullPayload = {
-    direct_referral_earnings: row.directEarnings,
-    team_referral_earnings: row.teamEarnings,
-    account_credit: row.teamEarnings,
-    growth_pool_credit: row.growthPoolCredit,
-    total_referral_earnings: row.totalEarned,
-    allowance_balance: row.totalEarned,
-    reward_balance: row.totalEarned,
-    updated_at: new Date().toISOString(),
-  };
+/* =========================================================
+   LEADERBOARD API HANDLER
+========================================================= */
 
-  let result = await supabaseAdmin
-    .from("signups")
-    .update(fullPayload)
-    .eq("id", row.id);
+export function createMonthlyLeaderboardHandler({
+  authenticate = getAuthenticatedMember,
 
-  if (!result.error) return;
+  getClient = async () =>
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
 
-  if (!isMissingColumnError(result.error)) {
-    console.error("Leaderboard totals save failed:", {
-      email: row.email,
-      error: result.error,
-    });
+  now = () => new Date(),
+} = {}) {
 
-    return;
-  }
+  return async function handler(req, res) {
 
-  const fallbackPayload = {
-    updated_at: new Date().toISOString(),
-  };
+    /* Prevent caching of member data. */
 
-  result = await supabaseAdmin
-    .from("signups")
-    .update(fallbackPayload)
-    .eq("id", row.id);
+    setNoStore(res);
 
-  if (result.error) {
-    console.error("Leaderboard fallback save failed:", {
-      email: row.email,
-      error: result.error,
-    });
-  }
-}
-
-function sortLeaderboardRows(rows) {
-  return rows.sort((a, b) => {
-    if (b.totalEarned !== a.totalEarned) {
-      return b.totalEarned - a.totalEarned;
-    }
-
-    if (b.approvedReferrals !== a.approvedReferrals) {
-      return b.approvedReferrals - a.approvedReferrals;
-    }
-
-    if (b.approvedDirectReferrals !== a.approvedDirectReferrals) {
-      return b.approvedDirectReferrals - a.approvedDirectReferrals;
-    }
-
-    return a.name.localeCompare(b.name);
-  });
-}
-
-function getMonthKey(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function getMonthLabel(date = new Date()) {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    year: "numeric",
-  }).format(date);
-}
-
-function buildDebugChain(allMembers) {
-  const targetEmails = [
-    "maurecewilliams@yahoo.com",
-    "marethiaa@yahoo.com",
-    "monicawilliams10@gmail.com",
-  ];
-
-  return allMembers
-    .filter((member) => targetEmails.includes(normalizeEmail(member.email)))
-    .map((member) => ({
-      email: normalizeEmail(member.email),
-      name: formatName(member),
-      status: normalizeString(member.status),
-      payment_status: normalizeString(member.payment_status),
-      membership_status: normalizeString(member.membership_status),
-      approval_status: normalizeString(member.approval_status),
-      referral_email: getReferralEmail(member),
-      referral_name: getReferralName(member),
-      referral_code: getReferralCode(member),
-      approved: isApprovedMember(member),
-    }));
-}
-
-export default async function handler(req, res) {
-  if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
-
-    return sendJson(res, 405, {
-      success: false,
-      ok: false,
-      message: "Method not allowed. Use GET.",
-    });
-  }
-
-  try {
-    const limit = Math.max(
-      1,
-      Math.min(100, Number(req.query?.limit || req.query?.per_page || 50))
+    res.setHeader(
+      "Vary",
+      "Cookie, Authorization"
     );
 
-    const includeZero =
-      String(req.query?.include_zero ?? "true").toLowerCase() !== "false";
+    res.setHeader(
+      "CDN-Cache-Control",
+      "no-store"
+    );
 
-    const debug =
-      String(req.query?.debug ?? "").toLowerCase() === "true" ||
-      String(req.query?.debug ?? "") === "1";
+    res.setHeader(
+      "Vercel-CDN-Cache-Control",
+      "no-store"
+    );
 
-    const allMembers = await getAllMembers();
+    /* Only allow GET requests. */
 
-    if (!allMembers.length) {
-      return sendJson(res, 200, {
-        ...EMPTY_RESPONSE,
-        month_key: getMonthKey(),
-        month_label: getMonthLabel(),
-        summary: {
-          totalMembers: 0,
-          total_members: 0,
-          totalLeaderboardMembers: 0,
-          total_leaderboard_members: 0,
-          totalDirectEarnings: 0,
-          total_direct_earnings: 0,
-          totalTeamEarnings: 0,
-          total_team_earnings: 0,
-          totalGrowthPoolCredit: 0,
-          total_growth_pool_credit: 0,
-          totalLeaderboardEarnings: 0,
-          total_leaderboard_earnings: 0,
-        },
+    if (req.method !== "GET") {
+      res.setHeader(
+        "Allow",
+        "GET"
+      );
+
+      return sendJson(res, 405, {
+        ok: false,
+
+        success: false,
+
+        message:
+          "Method not allowed. Use GET.",
       });
     }
 
-    const approvedMembers = allMembers.filter((member) => {
-      const email = normalizeEmail(member.email);
+    try {
 
-      return email && isValidEmail(email) && isApprovedMember(member);
-    });
+      /* ===================================================
+         AUTHENTICATION
+      =================================================== */
 
-    const calculatedRows = approvedMembers.map((member) => {
-      const breakdown = buildMemberBreakdown(member, allMembers);
-      return buildLeaderboardRow(member, breakdown);
-    });
+      const context =
+        await authenticate(req);
 
-    const filteredRows = includeZero
-      ? calculatedRows
-      : calculatedRows.filter((row) => row.totalEarned > 0);
+      if (!context?.member?.id) {
+        return sendJson(res, 401, {
+          ok: false,
 
-    const leaderboardRows = sortLeaderboardRows(filteredRows).map((row, index) => ({
-      ...row,
-      rank: index + 1,
-    }));
+          success: false,
 
-    await Promise.allSettled(
-      leaderboardRows.slice(0, limit).map((row) => saveLeaderboardTotals(row))
-    );
+          message:
+            "Please sign in.",
+        });
+      }
 
-    const visibleRows = leaderboardRows.slice(0, limit);
+      if (
+        context.entitlements?.canAccessPortal !== true
+      ) {
+        return sendJson(res, 403, {
+          ok: false,
 
-    const totalDirectEarnings = leaderboardRows.reduce(
-      (sum, row) => sum + moneyAmount(row.directEarnings),
-      0
-    );
+          success: false,
 
-    const totalTeamEarnings = leaderboardRows.reduce(
-      (sum, row) => sum + moneyAmount(row.teamEarnings),
-      0
-    );
+          message:
+            "Portal access is unavailable.",
+        });
+      }
 
-    const totalGrowthPoolCredit = leaderboardRows.reduce(
-      (sum, row) => sum + moneyAmount(row.growthPoolCredit),
-      0
-    );
+      /* ===================================================
+         REQUEST PARAMETERS
+      =================================================== */
 
-    const totalLeaderboardEarnings = leaderboardRows.reduce(
-      (sum, row) => sum + moneyAmount(row.totalEarned),
-      0
-    );
+      const limit = parseLimit(
+        req.query?.limit ??
+        req.query?.per_page
+      );
 
-    return sendJson(res, 200, {
-      success: true,
-      ok: true,
-      authenticated: true,
-      message: "Monthly leaderboard loaded.",
-      month_key: getMonthKey(),
-      month_label: getMonthLabel(),
+      const includeZero =
+        String(
+          req.query?.include_zero ?? "true"
+        ).toLowerCase() !== "false";
 
-      reward_rules: {
-        direct_referral_label: "Member A referred Member B",
-        direct_referral_amount: DIRECT_REFERRAL_REWARD,
-        team_referral_label: "Member B referred Member C",
-        team_referral_amount: TEAM_REFERRAL_REWARD,
-        growth_pool_amount: GROWTH_POOL_REWARD,
-        leaderboard_total_formula:
-          "approved direct referrals × 7 + approved team referrals × 1",
-      },
+      if (limit === null) {
+        return sendJson(res, 400, {
+          ok: false,
 
-      summary: {
-        totalMembers: approvedMembers.length,
-        total_members: approvedMembers.length,
+          success: false,
 
-        totalLeaderboardMembers: leaderboardRows.length,
-        total_leaderboard_members: leaderboardRows.length,
+          message:
+            "Limit must be an integer from 1 to 100.",
+        });
+      }
 
-        totalDirectEarnings,
-        total_direct_earnings: totalDirectEarnings,
+      /* ===================================================
+         LOAD LEADERBOARD
+      =================================================== */
 
-        totalTeamEarnings,
-        total_team_earnings: totalTeamEarnings,
+      const {
+        rows,
+        history,
+      } = await loadLeaderboard(
+        await getClient()
+      );
 
-        totalGrowthPoolCredit,
-        total_growth_pool_credit: totalGrowthPoolCredit,
+      /* ===================================================
+         CURRENT VERIFIED LEADERBOARD
+      =================================================== */
 
-        totalLeaderboardEarnings,
-        total_leaderboard_earnings: totalLeaderboardEarnings,
-      },
+      const ranked = rows
+        .filter(
+          row =>
+            includeZero ||
+            row.totalEarned > 0
+        )
+        .sort(
+          (a, b) =>
+            b.totalEarned -
+            a.totalEarned ||
 
-      leaderboard: visibleRows,
-      rows: visibleRows,
-      members: visibleRows,
-      topEarners: visibleRows,
-      top_earners: visibleRows,
+            b.approvedReferrals -
+            a.approvedReferrals ||
 
-      debug: debug
-        ? {
-            chain: buildDebugChain(allMembers),
-            expected_current_chain_without_micah: {
-              maurece_or_moe:
-                "Marethia direct referral = $7, Monica second-level referral through Marethia = $1, total = $8.",
-              marethia:
-                "Monica direct referral = $7, total = $7 until Micah creates an approved account.",
-              monica:
-                "No approved referrals yet until Micah creates an approved account.",
-            },
-          }
-        : undefined,
-    });
-  } catch (error) {
-    console.error("Card Leo leaderboard/monthly error:", error);
+            a.id.localeCompare(b.id)
+        )
+        .map((row, index) => ({
+          ...row,
 
-    return sendJson(res, 500, {
-      success: false,
-      ok: false,
-      message: error?.message || "Unable to load monthly leaderboard right now.",
-    });
-  }
+          rank: index + 1,
+        }));
+
+      /* ===================================================
+         HISTORICAL EARNINGS LEADERBOARD
+      =================================================== */
+
+      const historicalLeaderboard = rows
+        .filter(
+          row =>
+            row.historicalTotalReferralEarnings > 0
+        )
+        .sort(
+          (a, b) =>
+            b.historicalTotalReferralEarnings -
+            a.historicalTotalReferralEarnings ||
+
+            a.id.localeCompare(b.id)
+        )
+        .slice(0, limit)
+        .map((row, index) => ({
+          rank: index + 1,
+
+          name:
+            row.name,
+
+          referralName:
+            row.referralName,
+
+          ...historicalFields(
+            history,
+            row.id
+          ),
+
+          payoutEligible:
+            null,
+        }));
+
+      /* ===================================================
+         LEADERBOARD TOTALS
+      =================================================== */
+
+      const visible =
+        ranked.slice(0, limit);
+
+      const direct =
+        totals(
+          ranked,
+          "directEarnings"
+        );
+
+      const team =
+        totals(
+          ranked,
+          "teamEarnings"
+        );
+
+      const total =
+        totals(
+          ranked,
+          "totalEarned"
+        );
+
+      const date =
+        now();
+
+      /* ===================================================
+         SUCCESS RESPONSE
+      =================================================== */
+
+      return sendJson(res, 200, {
+        ok: true,
+
+        success: true,
+
+        authenticated: true,
+
+        message:
+          "Referral leaderboard loaded.",
+
+        month_key:
+          date.toISOString().slice(0, 7),
+
+        month_label:
+          new Intl.DateTimeFormat(
+            "en-US",
+            {
+              month: "long",
+
+              year: "numeric",
+
+              timeZone: "UTC",
+            }
+          ).format(date),
+
+        earningsPeriod:
+          "lifetime",
+
+        leaderboardBasis:
+          "recorded_direct_and_second_level_awards",
+
+        historicalLeaderboardBasis:
+          "legacy_opening_balance_total",
+
+        historicalLeaderboardStatus:
+          history.status,
+
+        historicalLeaderboard,
+
+        /* =================================================
+           PROGRAM REWARD RULES
+        ================================================= */
+
+        reward_rules: {
+          direct_referral_label:
+            "Member A referred Member B",
+
+          direct_referral_amount:
+            DIRECT_REFERRAL_REWARD,
+
+          team_referral_label:
+            "Member B referred Member C",
+
+          team_referral_amount:
+            TEAM_REFERRAL_REWARD,
+
+          growth_pool_amount:
+            GROWTH_POOL_REWARD,
+
+          leaderboard_total_formula:
+            "Sum of recorded direct and second-level awards",
+        },
+
+        /* =================================================
+           LEADERBOARD SUMMARY
+        ================================================= */
+
+        summary: {
+          totalMembers:
+            rows.length,
+
+          total_members:
+            rows.length,
+
+          totalLeaderboardMembers:
+            ranked.length,
+
+          total_leaderboard_members:
+            ranked.length,
+
+          totalDirectEarnings:
+            direct,
+
+          total_direct_earnings:
+            direct,
+
+          totalTeamEarnings:
+            team,
+
+          total_team_earnings:
+            team,
+
+          totalGrowthPoolCredit:
+            null,
+
+          total_growth_pool_credit:
+            null,
+
+          totalLeaderboardEarnings:
+            total,
+
+          total_leaderboard_earnings:
+            total,
+        },
+
+        /* Existing response aliases preserved. */
+
+        leaderboard:
+          visible,
+
+        rows:
+          visible,
+
+        members:
+          visible,
+
+        topEarners:
+          visible,
+
+        top_earners:
+          visible,
+      });
+
+    } catch (error) {
+
+      /* ===================================================
+         SAFE ERROR RESPONSE
+      =================================================== */
+
+      const status = [
+        401,
+        403,
+        503,
+      ].includes(error?.status)
+        ? error.status
+        : 503;
+
+      return sendJson(res, status, {
+        ok: false,
+
+        success: false,
+
+        message:
+          status === 401
+            ? "Please sign in."
+            : status === 403
+              ? "Portal access is unavailable."
+              : "Unable to load the leaderboard right now. Please try again.",
+      });
+    }
+  };
 }
+
+/* =========================================================
+   DEFAULT VERCEL EXPORT
+========================================================= */
+
+export default createMonthlyLeaderboardHandler();

@@ -1091,9 +1091,9 @@
     }
   </style>
 
-  <!-- File 24 is the only signup/payment controller. -->
+  <!-- File 91 is the regular membership signup and checkout controller. -->
   <script
-    src="/assets/js/signup.js?v=founders-v2"
+    src="/assets/js/signup.js?v=91"
     defer
   ></script>
 </head>
@@ -1360,8 +1360,9 @@
                 role="status"
               >
                 Secure signup is loading.
-                If this message remains, reload the page
-                or use Member Login.
+                If this message remains, reload the page.
+                Existing members can use Member Login or resume
+                their existing checkout once signup loads.
                 Checkout has not started.
               </div>
 
@@ -1385,7 +1386,7 @@
                 id="signupForm"
                 data-signup-form
                 data-signup-version="2"
-                aria-describedby="signup-billing-help"
+                aria-describedby="signup-billing-help signupErrorSummary"
                 action="/api/signup"
                 method="post"
               >
@@ -1939,7 +1940,7 @@
 
   <!--
     Display utilities only.
-    Signup and payment requests are handled by File 24.
+    Regular signup and payment requests are handled by File 91.
   -->
   <script>
     (() => {

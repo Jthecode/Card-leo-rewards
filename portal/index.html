@@ -1165,6 +1165,7 @@
     </aside>
 
     <main class="main">
+      <section id="legacyHistoryPanel" hidden aria-live="polite" aria-label="Historical earnings and referrals"></section>
       <section class="top-grid">
         <div class="welcome-block">
           <p>Welcome back,</p>
@@ -1247,6 +1248,7 @@
             <div>
               <span class="panel-label">Available Rewards</span>
               <strong id="currentBalance">—</strong>
+                <small id="legacyHistoricalBalance" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
               <p
                 class="balance-help"
                 id="rewardsStatus"
@@ -1447,11 +1449,13 @@
               <div class="breakdown-box">
                 <span>Direct</span>
                 <strong class="green-money" id="directEarnings">—</strong>
+                <small id="legacyHistoricalDirect" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
               </div>
 
               <div class="breakdown-box">
                 <span>Team</span>
                 <strong class="blue-money" id="teamEarnings">—</strong>
+                <small id="legacyHistoricalTeam" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
               </div>
 
               <div class="breakdown-box">
@@ -1519,6 +1523,7 @@
               <div class="panel-inner">
                 <div class="stat-icon">$</div>
                 <div class="stat-number" id="totalEarned">—</div>
+                <small id="legacyHistoricalTotal" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
                 <div class="stat-label">Lifetime Rewards Earned</div>
               </div>
             </article>
@@ -3735,5 +3740,6 @@
       refreshDashboard();
     })();
   </script>
+  <script src="/assets/js/portal-legacy-history.js" defer></script>
 </body>
 </html>

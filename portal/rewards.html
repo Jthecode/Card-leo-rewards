@@ -1206,6 +1206,7 @@
     </aside>
 
     <main class="main">
+      <section id="legacyHistoryPanel" hidden aria-live="polite" aria-label="Historical earnings and referrals"></section>
       <div
         id="statusBanner"
         class="status-banner"
@@ -1380,6 +1381,7 @@
             <div class="summary-row">
               <span>Lifetime Rewards Earned</span>
               <strong id="lifetimeRewardsEarned">—</strong>
+              <small id="legacyHistoricalTotal" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
             </div>
 
             <div class="summary-row">
@@ -1495,6 +1497,7 @@
               <div class="stat-icon">↗</div>
               <div class="stat-label">Direct Earnings</div>
               <div class="stat-number" id="directEarnings">—</div>
+              <small id="legacyHistoricalDirect" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
 
               <div class="stat-note">
                 $7 from each qualifying personal recruit's verified $20 payment.
@@ -1507,6 +1510,7 @@
               <div class="stat-icon">♜</div>
               <div class="stat-label">Team Earnings</div>
               <div class="stat-number" id="teamEarnings">—</div>
+              <small id="legacyHistoricalTeam" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
 
               <div class="stat-note">
                 $1 from each qualifying second-level recruit's verified $20 payment.
@@ -3455,5 +3459,6 @@
       loadRewards();
     })();
   </script>
+  <script src="/assets/js/portal-legacy-history.js" defer></script>
 </body>
 </html>

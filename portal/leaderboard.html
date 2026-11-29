@@ -997,6 +997,7 @@
       </aside>
 
       <main class="main">
+        <section id="legacyHistoryPanel" hidden aria-live="polite" aria-label="Historical earnings and referrals"></section>
         <section class="top-grid">
           <article class="panel">
             <div class="panel-inner">
@@ -1061,11 +1062,13 @@
                 <div class="breakdown-box">
                   <span>Direct</span>
                   <strong class="green-money" id="directEarnings">$0.00</strong>
+                  <small id="legacyHistoricalDirect" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
                 </div>
 
                 <div class="breakdown-box">
                   <span>Team</span>
                   <strong class="blue-money" id="teamEarnings">$0.00</strong>
+                  <small id="legacyHistoricalTeam" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
                 </div>
 
                 <div class="breakdown-box">
@@ -1141,6 +1144,7 @@
                   <div>
                     <div class="stat-icon">$</div>
                     <div class="stat-number" id="totalEarned">$0</div>
+                  <small id="legacyHistoricalTotal" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
                     <div class="stat-label">Leaderboard Total</div>
                   </div>
                 </div>
@@ -1966,5 +1970,6 @@
         loadLeaderboard();
       })();
     </script>
+    <script src="/assets/js/portal-legacy-history.js" defer></script>
   </body>
 </html>

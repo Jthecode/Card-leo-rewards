@@ -1,5 +1,5 @@
 /**
- * Card Leo Rewards — File 18: regular membership checkout.
+ * Card Leo Rewards — File 90: regular membership checkout and production diagnostics.
  * $25 enrollment now; $20/month begins on the next eligible 10th, 14:00 UTC.
  * No activation, Access provisioning, commissions or pool credits happen here.
  * File 19 must verify provider payments through File 7.
@@ -231,7 +231,7 @@ function redirect(raw, fallback, origin, success = false) {
   try {
     const value = text(raw);
 
-    if (/[\\\r\n]/.test(value)) {
+    if (/[\\\\r\n]/.test(value)) {
       throw new Error();
     }
 
@@ -864,7 +864,16 @@ export function createRegularCheckoutHandler({
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
 
+    let stage = "request";
+
     function fail(error) {
+      // Log only application codes and fixed stage names. No customer details,
+      // request bodies, credentials, notes, or raw provider errors.
+      console.warn("cardleo_regular_checkout_failed", {
+        stage,
+        code: error.code,
+        status: error.status,
+      });
       return res.status(error.status).json({
         success: false,
         ok: false,
@@ -890,6 +899,7 @@ export function createRegularCheckoutHandler({
     }
 
     try {
+      stage = "rate_limit";
       const limit = await bounded(rateLimit(req, res));
 
       if (res.writableEnded) {
@@ -904,8 +914,10 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      stage = "request_validation";
       const body = parseBody(req);
       const client = await bounded(getClient());
+      stage = "account_verification";
       const context = await ownerContext(req, body, client);
       const owner = context.member.id;
 
@@ -920,9 +932,11 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      stage = "signup_record";
       let row = await load(client, owner);
       let container = notesDocument(row);
 
+      stage = "founder_reservation";
       const founder = await read(
         client
           .from("clr_founder_reservations")
@@ -944,6 +958,7 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      stage = "program_configuration";
       const c = await read(
         client
           .from("clr_program_configuration")
@@ -984,6 +999,7 @@ export function createRegularCheckoutHandler({
 
       checkOrigin(req, origin);
 
+      stage = "payment_history";
       const enrollments = await read(
         client
           .from("clr_payments")
@@ -1022,6 +1038,7 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      stage = "stripe_initialization";
       const stripe = await bounded(getStripe(key));
 
       const activationId = text(
@@ -1044,6 +1061,7 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      stage = "stripe_prices";
       const prices = await Promise.allSettled([
         bounded(stripe.prices.retrieve(activationId)),
         bounded(stripe.prices.retrieve(monthlyId)),
@@ -1067,6 +1085,7 @@ export function createRegularCheckoutHandler({
         c.expected_stripe_livemode
       );
 
+      stage = "stored_checkout";
       let attempt = validatedAttempt(
         container.document,
         owner
@@ -1098,6 +1117,7 @@ export function createRegularCheckoutHandler({
       }
 
       // Preserve existing saved hosted sessions before considering a new one.
+      stage = "existing_checkout";
       const existingId =
         attempt?.sessionId ||
         text(row.stripe_checkout_session_id);
@@ -1158,6 +1178,7 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      stage = "checkout_attempt";
       if (!attempt) {
         const attemptId = makeId();
 
@@ -1244,6 +1265,7 @@ export function createRegularCheckoutHandler({
         throw review();
       }
 
+      stage = "stripe_customer";
       customerId =
         attempt.customerId ||
         text(row.stripe_customer_id) ||
@@ -1353,6 +1375,7 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      stage = "stripe_checkout_session";
       const metadata = metadataFor(owner, attempt);
 
       const session = attempt.sessionId
@@ -1413,6 +1436,7 @@ export function createRegularCheckoutHandler({
           )
         );
 
+      stage = "stripe_checkout_verification";
       assertSession(
         session,
         owner,
@@ -1424,6 +1448,7 @@ export function createRegularCheckoutHandler({
         throw review();
       }
 
+      stage = "checkout_persistence";
       attempt = {
         ...attempt,
         sessionId: session.id,

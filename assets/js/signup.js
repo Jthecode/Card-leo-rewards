@@ -1,5 +1,5 @@
 /**
- * File 24 — Card Leo Rewards regular signup and checkout.
+ * File 91 — Card Leo Rewards regular signup and live checkout.
  *
  * Requires:
  * - signup.html — File 23
@@ -193,17 +193,30 @@
       }
     }
 
-    function report(error) {
+    function report(error, stage = "validation") {
       const text =
         error instanceof SignupFlowError
           ? error.message
           : "Unable to complete this request. Keep the same account and try again.";
 
-      summary.textContent = text;
+      const code = error instanceof SignupFlowError &&
+        /^[A-Z][A-Z0-9_]{1,79}$/.test(error.code)
+        ? error.code
+        : "SIGNUP_REQUEST_FAILED";
+
+      const http = Number.isInteger(error?.status) && error.status >= 100 &&
+        error.status <= 599 ? ` · HTTP ${error.status}` : "";
+
+      const step = stage === "signup" ? "Account creation" :
+        stage === "checkout" ? "Regular Stripe checkout" : "Signup validation";
+
+      const detail = `${text} (Reference: ${code}${http} · ${step})`;
+
+      summary.textContent = detail;
       summary.hidden = false;
       summary.focus();
 
-      message(text, "error");
+      message(detail, "error");
     }
 
     function paint() {
@@ -645,7 +658,8 @@
         } catch {
           throw fail(
             "UNREADABLE_RESPONSE",
-            "The request result could not be confirmed. Retry with the same account details."
+            "The server returned an unreadable response. Retry with the same account details.",
+            response.status
           );
         }
 
@@ -655,7 +669,8 @@
           data?.ok === false
         ) {
           const code =
-            typeof data?.code === "string"
+            typeof data?.code === "string" &&
+              /^[A-Z][A-Z0-9_]{1,79}$/.test(data.code)
               ? data.code
               : `HTTP_${response.status}`;
 
@@ -691,7 +706,37 @@
               "A subscription already exists. Sign in and use Billing instead of opening another subscription.",
 
             CHECKOUT_DISABLED:
-              "Membership checkout is not enabled yet. Your signup can be retained until payment testing is configured.",
+              "Membership checkout is not enabled yet. Support must enable regular membership checkout.",
+
+            STRIPE_MODE_MISMATCH:
+              "The Stripe secret key and database payment mode do not match.",
+
+            STRIPE_PRICE_NOT_CONFIGURED:
+              "Support must configure the $25 enrollment and $20 monthly Stripe prices.",
+
+            MEMBERSHIP_PRICE_MISMATCH:
+              "The configured Stripe prices do not match the regular membership charges.",
+
+            REGULAR_CHECKOUT_RECONCILIATION_REQUIRED:
+              "An earlier checkout needs review before another payment can be started. Keep the same account.",
+
+            REGULAR_CHECKOUT_UNAVAILABLE:
+              "Stripe checkout is temporarily unavailable. Support must review the checkout stage in the server logs.",
+
+            CHECKOUT_SCHEMA_UPDATE_REQUIRED:
+              "The billing database schema requires an update before checkout can continue.",
+
+            SIGNUP_SCHEMA_UPDATE_REQUIRED:
+              "The signup database schema requires an update before account setup can continue.",
+
+            SIGNUP_REFERRAL_SETUP_INCOMPLETE:
+              "Your account was saved. Retry the same signup details to finish referral setup.",
+
+            SIGNUP_UNAVAILABLE:
+              "Account creation could not be confirmed. Retry with the same account details.",
+
+            ORIGIN_NOT_ALLOWED:
+              "Open the regular signup page on the configured Card Leo Rewards website.",
 
             SIGNUP_SETUP_INCOMPLETE:
               "Signup setup is incomplete. Retry the same signup details before starting checkout.",
@@ -1021,7 +1066,7 @@
           frozen = null;
         }
 
-        report(error);
+        report(error, stage);
       } finally {
         busy = false;
         paint();

@@ -1,5 +1,5 @@
 // assets/js/portal-referral-tower.js
-// File 40: verified referral tower and recorded direct-reward leaderboard.
+// File 86: verified referral tower, recorded rewards, and historical earnings.
 
 (function bootReferralTower() {
   "use strict";
@@ -13,9 +13,9 @@
     return;
   }
 
-  if (window.CardLeoReferralTower?.version === "40") return;
+  if (window.CardLeoReferralTower?.version === "86") return;
 
-  // Files 34 and 37 already control the dashboard tower.
+  // Files 34 and 85 control the dashboard tower.
   // This controller preserves the original data-referral-* widget.
   const dashboardOwnsTower =
     document.body.dataset.dashboardVersion === "34" ||
@@ -29,7 +29,7 @@
     !document.querySelector("[data-referral-tower-floors]")
   ) {
     window.CardLeoReferralTower = Object.freeze({
-      version: "40",
+      version: "86",
       mode: dashboardOwnsTower
         ? "dashboard-owned"
         : "no-widget",
@@ -384,6 +384,151 @@
     }
   }
 
+  function historicalBreakdown(row) {
+    if (!isObject(row)) return null;
+
+    try {
+      const direct = recordedAmount(row.historicalDirectEarnings);
+      const team = recordedAmount(row.historicalTeamEarnings);
+      const total = recordedAmount(row.historicalTotalReferralEarnings);
+
+      const directCents = Math.round(direct * 100);
+      const teamCents = Math.round(team * 100);
+      const totalCents = Math.round(total * 100);
+
+      if (
+        !Number.isSafeInteger(directCents + teamCents) ||
+        directCents + teamCents !== totalCents
+      ) return null;
+
+      return { direct, team, total };
+    } catch {
+      return null;
+    }
+  }
+
+  function normalizeHistoricalData(payload) {
+    const opening = payload.summary?.historicalOpeningBalance;
+    const own = historicalBreakdown(payload.summary);
+
+    const validOwn =
+      own &&
+      opening?.status === "recorded" &&
+      opening.memberId === payload.member.id &&
+      opening.historicalOnly === true &&
+      opening.mergedIntoCurrentLedger === false &&
+      opening.payoutEligible === null &&
+      opening.payableCents === null &&
+      opening.currency === "USD" &&
+      opening.directCents === Math.round(own.direct * 100) &&
+      opening.teamCents === Math.round(own.team * 100) &&
+      opening.totalCents === Math.round(own.total * 100) &&
+      ["pending_review", "reconciled"].includes(opening.reconciliationStatus);
+
+    const personal = validOwn
+      ? { ...own, reconciliationStatus: opening.reconciliationStatus }
+      : null;
+
+    const result = {
+      personal,
+      personalStatus: personal ? "recorded" :
+        opening?.status === "not_recorded" ? "not_recorded" : "unavailable",
+      status: "unavailable",
+      rows: [],
+    };
+
+    if (
+      payload.historicalLeaderboardBasis !== "legacy_opening_balance_total" ||
+      payload.historicalLeaderboardStatus !== "available" ||
+      !Array.isArray(payload.historicalLeaderboard) ||
+      payload.historicalLeaderboard.length > 10
+    ) return result;
+
+    const ranks = new Set();
+    const rows = [];
+
+    for (const row of payload.historicalLeaderboard) {
+      const breakdown = historicalBreakdown(row);
+
+      if (
+        !breakdown ||
+        row.historicalOnly !== true ||
+        row.payoutEligible !== null ||
+        !["pending_review", "reconciled"].includes(row.reconciliationStatus) ||
+        !Number.isSafeInteger(row.rank) ||
+        row.rank < 1 ||
+        ranks.has(row.rank)
+      ) return result;
+
+      ranks.add(row.rank);
+      rows.push({
+        ...breakdown,
+        rank: row.rank,
+        name: normalizeText(row.referralName, "Member"),
+        reconciliationStatus: row.reconciliationStatus,
+      });
+    }
+
+    return {
+      ...result,
+      status: "available",
+      rows: rows.sort((a, b) => a.rank - b.rank),
+    };
+  }
+
+  function historyStatusLabel(status) {
+    return status === "reconciled" ? "Reconciled" : "Pending review";
+  }
+
+  function renderHistoricalSummary(history) {
+    const own = history?.personal;
+
+    setText("[data-referral-historical-direct]", money(own?.direct));
+    setText("[data-referral-historical-team]", money(own?.team));
+    setText("[data-referral-historical-total]", money(own?.total));
+    setText("[data-referral-historical-status]",
+      own ? historyStatusLabel(own.reconciliationStatus) :
+        history?.personalStatus === "not_recorded" ? "No saved opening balance" :
+        "Historical earnings unavailable");
+  }
+
+  function historicalLeaderboardMarkup(history) {
+    const personal = history?.personal;
+    const personalMarkup = personal ? `
+      <div class="tower-empty">
+        <strong>Your historical referral earnings</strong><br>
+        Direct: ${escapeHtml(money(personal.direct))} ·
+        Team: ${escapeHtml(money(personal.team))} ·
+        Total: ${escapeHtml(money(personal.total))}<br>
+        ${escapeHtml(historyStatusLabel(personal.reconciliationStatus))}
+      </div>` : "";
+
+    const rows = history?.rows || [];
+    const board = history?.status !== "available"
+      ? '<div class="tower-empty">Historical leaderboard is temporarily unavailable.</div>'
+      : rows.length ? rows.map(row => `
+        <div class="leaderboard-row">
+          <div class="leaderboard-rank">#${escapeHtml(row.rank)}</div>
+          <div class="leaderboard-member">
+            <strong>${escapeHtml(row.name)}</strong>
+            <span>Direct: ${escapeHtml(money(row.direct))} · Team: ${escapeHtml(money(row.team))}</span>
+            <span>${escapeHtml(historyStatusLabel(row.reconciliationStatus))}</span>
+          </div>
+          <div class="leaderboard-money">${escapeHtml(money(row.total))}</div>
+        </div>`).join("")
+      : '<div class="tower-empty">No historical earnings recorded.</div>';
+
+    return `
+      <section style="margin-top:18px" aria-label="Historical referral earnings">
+        <div class="tower-empty">
+          <strong>Historical Referral Earnings</strong><br>
+          Saved earnings before the ledger transition.
+        </div>
+        ${personalMarkup}
+        ${board}
+      </section>`;
+  }
+
   function validatePayload(payload) {
     const e = readEntitlements(payload);
 
@@ -552,6 +697,7 @@
       referrals: payload.referrals,
       leaderboard: payload.leaderboard,
       leaderboardBasis: payload.leaderboardBasis,
+      historical: normalizeHistoricalData(payload),
     };
 
     verifiedPayloads.add(safe);
@@ -594,6 +740,8 @@
 
   function renderSummary(payload) {
     const summary = payload.summary;
+
+    renderHistoricalSummary(payload.historical);
 
     setText(
       "[data-referral-member-name]",
@@ -708,9 +856,7 @@
             class="${getFloorClass(floor)}"
             title="${escapeHtml(floor.label || "Open floor")}"
           >
-            <span class="tower-floor-number">
-              ${escapeHtml(floor.floor)}
-            </span>
+            <span class="tower-floor-number">${escapeHtml(floor.floor)}</span>
 
             <span class="tower-floor-name">
               ${escapeHtml(floor.label || "Open floor")}
@@ -777,6 +923,8 @@
             No recorded leaderboard activity yet.
           </div>
         `;
+
+    container.innerHTML += historicalLeaderboardMarkup(payload.historical);
   }
 
   function renderRecentReferrals(payload) {
@@ -841,6 +989,8 @@
       "Referral information could not be verified. Please refresh."
   ) {
     state.payload = null;
+
+    renderHistoricalSummary(null);
 
     setText(
       "[data-referral-total], [data-referral-approved], [data-referral-pending], [data-referral-earned], [data-referral-pending-money], [data-referral-team-earned], [data-referral-bonus-earned], [data-referral-rank]",
@@ -1471,7 +1621,7 @@
   }
 
   window.CardLeoReferralTower = Object.freeze({
-    version: "40",
+    version: "86",
     mode: "external",
 
     init,

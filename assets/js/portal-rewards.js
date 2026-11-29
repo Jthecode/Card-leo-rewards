@@ -1,4 +1,5 @@
 // assets/js/portal-rewards.js
+// File 88 — verified rewards and historical opening balance.
 
 (function bootRewards() {
   "use strict";
@@ -8,7 +9,7 @@
     return;
   }
 
-  if (window.CardLeoPortalRewards?.version === "38") return;
+  if (window.CardLeoPortalRewards?.version === "88") return;
 
   // File 35 already owns its rewards UI. Do not attach a second controller.
   if (
@@ -16,7 +17,7 @@
     document.body.dataset.rewardsController !== "external"
   ) {
     window.CardLeoPortalRewards = Object.freeze({
-      version: "38",
+      version: "88",
       mode: "inline-35",
     });
     return;
@@ -888,6 +889,50 @@
       color: "#f8f3e8",
       border: "1px solid rgba(255,255,255,0.10)",
     };
+  }
+
+  function renderHistoricalOpeningBalance(data, memberId) {
+    const target = document.getElementById("recordedOpeningBalance");
+    if (!target) return;
+
+    target.hidden = true;
+    target.textContent = "";
+
+    const opening = data?.summary?.historicalOpeningBalance;
+    if (
+      !memberId ||
+      data?.member?.id !== memberId ||
+      data.summary?.ledgerSource !== "clr" ||
+      opening?.status !== "recorded" ||
+      opening.memberId !== memberId ||
+      opening.currency !== "USD" ||
+      opening.historicalOnly !== true ||
+      opening.mergedIntoCurrentLedger !== false ||
+      opening.payoutEligible !== null ||
+      opening.payableCents !== null ||
+      !["pending_review", "reconciled"].includes(opening.reconciliationStatus) ||
+      ![opening.directCents, opening.teamCents, opening.totalCents].every(
+        amount => Number.isSafeInteger(amount) && amount >= 0
+      ) ||
+      !Number.isSafeInteger(opening.directCents + opening.teamCents) ||
+      opening.directCents + opening.teamCents !== opening.totalCents
+    ) return;
+
+    const format = cents => new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+    }).format(cents / 100);
+
+    const status = opening.reconciliationStatus === "pending_review"
+      ? "Pending reconciliation"
+      : "Reconciled opening record";
+
+    target.textContent =
+      "Historical opening balance: " + format(opening.totalCents) +
+      " · Direct: " + format(opening.directCents) +
+      " · Team: " + format(opening.teamCents) +
+      " · " + status + ". Payout eligibility is checked separately.";
+    target.hidden = false;
   }
 
   function inferRewardsPayload(payload) {
@@ -1786,6 +1831,7 @@
     renderNotices(parsed.notices);
     renderCycles();
     renderRecordedHistory(parsed.raw);
+    renderHistoricalOpeningBalance(parsed.raw, state.member?.id);
 
     setHidden("[data-rewards-ready]", false);
 
@@ -1796,6 +1842,7 @@
     message =
       "Reward information could not be verified. Please refresh."
   ) {
+    renderHistoricalOpeningBalance(null, null);
     state.summary = null;
     state.rewardAccount = null;
     state.rewards = [];
@@ -2536,6 +2583,8 @@
     return loadRewards();
   }
 
+  window.addEventListener("pagehide", () => renderHistoricalOpeningBalance(null, null));
+
   // Events are refresh hints, never authentication or balance evidence.
   window.addEventListener(
     "cardleo:auth-ready",
@@ -2559,7 +2608,7 @@
   );
 
   window.CardLeoPortalRewards = Object.freeze({
-    version: "38",
+    version: "88",
     mode: "external",
 
     init,

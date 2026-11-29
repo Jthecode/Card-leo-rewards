@@ -1006,10 +1006,9 @@
               <h1 class="hero-title">Climb the <span>leaderboard.</span></h1>
 
               <p class="hero-text">
-                Track approved direct referrals, team referrals, and monthly
-                allowance rewards. <strong>Member A referred Member B earns $7.</strong>
-                When <strong>Member B referred Member C</strong>, Member A can
-                receive a <strong>$1 team referral reward</strong>.
+                Track lifetime recorded referral earnings and your saved team.
+                Direct rewards are <strong>$7 per qualifying $20 payment</strong>.
+                Second-level rewards are <strong>$1 per qualifying $20 payment</strong>.
               </p>
 
               <div class="hero-actions">
@@ -1043,7 +1042,7 @@
 
             <div class="allowance-card-bottom">
               <span id="cardMemberStatus">Referral Tower</span>
-              <span id="cardRewardSnapshot">$0.00 Earned</span>
+              <span id="cardRewardSnapshot">Checking rewards…</span>
             </div>
           </aside>
         </section>
@@ -1054,31 +1053,31 @@
               <h2 class="tower-title">Referral Tower</h2>
 
               <p class="tower-copy">
-                <strong>Member A referred Member B +$7.00</strong><br />
-                <strong>Member B referred Member C +$1.00</strong>
+                <strong>Direct reward: $7 per qualifying $20 payment</strong><br />
+                <strong>Second-level reward: $1 per qualifying $20 payment</strong>
               </p>
 
               <div class="tower-breakdown">
                 <div class="breakdown-box">
                   <span>Direct</span>
-                  <strong class="green-money" id="directEarnings">$0.00</strong>
+                  <strong class="green-money" id="directEarnings">—</strong>
                   <small id="legacyHistoricalDirect" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
                 </div>
 
                 <div class="breakdown-box">
                   <span>Team</span>
-                  <strong class="blue-money" id="teamEarnings">$0.00</strong>
+                  <strong class="blue-money" id="teamEarnings">—</strong>
                   <small id="legacyHistoricalTeam" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
                 </div>
 
                 <div class="breakdown-box">
-                  <span>Growth Pool</span>
-                  <strong id="growthPoolCredit">$0.00</strong>
+                  <span>Awarded Founder Pool</span>
+                  <strong id="growthPoolCredit">—</strong>
                 </div>
 
                 <div class="breakdown-box">
                   <span>Total</span>
-                  <strong class="green-money" id="leaderboardTotal">$0.00</strong>
+                  <strong class="green-money" id="leaderboardTotal">—</strong>
                 </div>
               </div>
 
@@ -1099,8 +1098,8 @@
                 <div class="tower-base"></div>
 
                 <div class="legend">
-                  <span><i class="dot gold"></i> Direct = $7</span>
-                  <span><i class="dot blue"></i> Team = $1</span>
+                  <span><i class="dot gold"></i> Direct relationship</span>
+                  <span><i class="dot blue"></i> Second-level relationship</span>
                   <span><i class="dot dark"></i> Pending / Locked</span>
                 </div>
               </div>
@@ -1113,7 +1112,7 @@
                 <div class="panel-inner">
                   <div>
                     <div class="stat-icon">♚</div>
-                    <div class="stat-number" id="totalReferrals">0</div>
+                    <div class="stat-number" id="totalReferrals">—</div>
                     <div class="stat-label">Total Referrals</div>
                   </div>
                 </div>
@@ -1123,7 +1122,7 @@
                 <div class="panel-inner">
                   <div>
                     <div class="stat-icon">✓</div>
-                    <div class="stat-number" id="directReferrals">0</div>
+                    <div class="stat-number" id="directReferrals">—</div>
                     <div class="stat-label">Direct</div>
                   </div>
                 </div>
@@ -1133,7 +1132,7 @@
                 <div class="panel-inner">
                   <div>
                     <div class="stat-icon">↳</div>
-                    <div class="stat-number" id="teamReferrals">0</div>
+                    <div class="stat-number" id="teamReferrals">—</div>
                     <div class="stat-label">Team</div>
                   </div>
                 </div>
@@ -1143,7 +1142,7 @@
                 <div class="panel-inner">
                   <div>
                     <div class="stat-icon">$</div>
-                    <div class="stat-number" id="totalEarned">$0</div>
+                    <div class="stat-number" id="totalEarned">—</div>
                   <small id="legacyHistoricalTotal" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
                     <div class="stat-label">Leaderboard Total</div>
                   </div>
@@ -1154,7 +1153,7 @@
             <section class="panel">
               <div class="panel-inner">
                 <div class="section-title-row">
-                  <h2>Top Earners Leaderboard</h2>
+                  <h2>Recorded Rewards Leaderboard</h2>
                   <a href="/portal/rewards.html">Rewards</a>
                 </div>
 
@@ -1162,11 +1161,24 @@
                   <div class="table-row header">
                     <span>Rank</span>
                     <span>Member</span>
-                    <span>Approved</span>
-                    <span>Earnings</span>
+                    <span>Qualified</span>
+                    <span>Recorded earnings</span>
                   </div>
 
                   <div class="empty-box">Loading leaderboard...</div>
+                </div>
+                <p class="tower-copy" style="margin-top:12px">Lifetime recorded direct and second-level awards, including held rewards.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-inner">
+                <div class="section-title-row">
+                  <h2>Historical Referral Earnings</h2>
+                </div>
+                <p class="tower-copy">Saved earnings from before the ledger transition. Reconciliation status appears beside each total.</p>
+                <div class="table-wrap" id="historicalLeaderboardTable" aria-live="polite">
+                  <div class="empty-box">Loading historical earnings...</div>
                 </div>
               </div>
             </section>
@@ -1183,7 +1195,7 @@
                     <span>Type</span>
                     <span>Member</span>
                     <span>Status</span>
-                    <span>Amount</span>
+                    <span>Recorded reward</span>
                   </div>
 
                   <div class="empty-box">Loading referral activity...</div>
@@ -1198,8 +1210,8 @@
                 <div>
                   <h3>The more you refer, the higher you rise.</h3>
                   <p>
-                    Allowances are dispersed on the 1st and 3rd of every month.
-                    Keep referring, stay active, and build your tower.
+                    Recorded rewards require a 30-day hold, four qualifying personal recruits,
+                    and payout verification. Keep referring, stay active, and build your tower.
                   </p>
                 </div>
 
@@ -1215,6 +1227,8 @@
 
     <script>
       (() => {
+        "use strict";
+
         const API = {
           me: "/api/auth/me",
           leaderboard: "/api/leaderboard/monthly",
@@ -1222,750 +1236,426 @@
           logout: "/api/auth/logout",
         };
 
-        const els = {
-          logoutButton: document.getElementById("logoutButton"),
-          copyReferralButton: document.getElementById("copyReferralButton"),
-          towerStatus: document.getElementById("towerStatus"),
-
-          cardMemberName: document.getElementById("cardMemberName"),
-          cardMemberTier: document.getElementById("cardMemberTier"),
-          cardMemberStatus: document.getElementById("cardMemberStatus"),
-          cardRewardSnapshot: document.getElementById("cardRewardSnapshot"),
-
-          towerFloors: document.getElementById("towerFloors"),
-
-          totalReferrals: document.getElementById("totalReferrals"),
-          directReferrals: document.getElementById("directReferrals"),
-          teamReferrals: document.getElementById("teamReferrals"),
-          totalEarned: document.getElementById("totalEarned"),
-
-          directEarnings: document.getElementById("directEarnings"),
-          teamEarnings: document.getElementById("teamEarnings"),
-          growthPoolCredit: document.getElementById("growthPoolCredit"),
-          leaderboardTotal: document.getElementById("leaderboardTotal"),
-
-          leaderboardTable: document.getElementById("leaderboardTable"),
-          recentReferralsTable: document.getElementById("recentReferralsTable"),
-        };
+        const els = Object.fromEntries([
+          "logoutButton", "copyReferralButton", "towerStatus",
+          "cardMemberName", "cardMemberTier", "cardMemberStatus",
+          "cardRewardSnapshot", "towerFloors", "totalReferrals",
+          "directReferrals", "teamReferrals", "totalEarned", "directEarnings",
+          "teamEarnings", "growthPoolCredit", "leaderboardTotal",
+          "leaderboardTable", "historicalLeaderboardTable", "recentReferralsTable",
+        ].map(id => [id, document.getElementById(id)]));
 
         let currentMember = null;
         let currentReferralLink = "";
+        let generation = 0;
+        let activeController = null;
+        let loading = null;
 
-        function money(value) {
-          const number = Number(value || 0);
+        const escapeHtml = value => String(value ?? "")
+          .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+          .replaceAll("'", "&#39;");
 
-          return new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: "USD",
-          }).format(Number.isFinite(number) ? number : 0);
+        const validCount = value => Number.isSafeInteger(value) && value >= 0;
+        const validMoney = value => typeof value === "number" &&
+          Number.isFinite(value) && value >= 0 &&
+          Number.isSafeInteger(Math.round(value * 100)) &&
+          Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+
+        const money = value => validMoney(value)
+          ? new Intl.NumberFormat("en-US", {
+              style: "currency", currency: "USD",
+            }).format(value)
+          : "—";
+
+        function nameOf(member) {
+          return String(member?.name || member?.full_name || member?.fullName ||
+            [member?.first_name, member?.last_name].filter(Boolean).join(" ") ||
+            "Card Leo Member").trim();
         }
 
-        function escapeHtml(value) {
-          return String(value ?? "")
-            .replaceAll("&", "&amp;")
-            .replaceAll("<", "&lt;")
-            .replaceAll(">", "&gt;")
-            .replaceAll('"', "&quot;")
-            .replaceAll("'", "&#39;");
-        }
-
-        function isObject(value) {
-          return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-        }
-
-        function unwrap(payload) {
-          if (!isObject(payload)) return {};
-          return isObject(payload.data) ? payload.data : payload;
-        }
-
-        function normalizeText(value, fallback = "") {
-          const text = String(value ?? "").trim();
-          return text || fallback;
-        }
-
-        function normalizeEmail(value) {
-          return normalizeText(value).toLowerCase();
-        }
-
-        function titleCase(value) {
-          return String(value || "")
-            .replace(/[_-]+/g, " ")
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-            .join(" ");
-        }
-
-        function formatDate(value) {
-          if (!value) return "—";
-
-          const date = new Date(value);
-
-          if (Number.isNaN(date.getTime())) return "—";
-
-          return new Intl.DateTimeFormat("en-US", {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          }).format(date);
-        }
-
-        function getPortalOrigin() {
-          return window.location.origin || "https://www.cardleorewards.com";
-        }
-
-        async function fetchJson(url, options = {}) {
-          const response = await fetch(url, {
-            method: options.method || "GET",
-            credentials: "include",
-            headers: {
-              Accept: "application/json",
-              ...(options.body ? { "Content-Type": "application/json" } : {}),
-              ...(options.headers || {}),
-            },
-            ...options,
-          });
-
-          const payload = await response.json().catch(() => ({}));
-
-          if (response.status === 401) {
-            window.location.href =
-              "/login.html?next=" +
-              encodeURIComponent(window.location.pathname + window.location.search);
-            return null;
-          }
-
-          if (!response.ok || payload?.success === false || payload?.ok === false) {
-            const error = new Error(
-              payload?.message || payload?.error || "Request failed."
-            );
-            error.status = response.status;
-            error.payload = payload;
-            throw error;
-          }
-
-          return unwrap(payload);
+        function initials(name) {
+          return name.split(/\s+/).slice(0, 2)
+            .map(part => part[0] || "").join("").toUpperCase() || "CL";
         }
 
         function showTowerStatus(message, type = "") {
-          if (!els.towerStatus) return;
-
-          if (!message) {
-            els.towerStatus.hidden = true;
-            els.towerStatus.className = "status-box";
-            els.towerStatus.textContent = "";
-            return;
-          }
-
-          els.towerStatus.hidden = false;
+          els.towerStatus.hidden = !message;
           els.towerStatus.className = "status-box";
-
-          if (type === "success") els.towerStatus.classList.add("success");
-          if (type === "error") els.towerStatus.classList.add("error");
-
+          if (type) els.towerStatus.classList.add(type);
           els.towerStatus.textContent = message;
         }
 
-        function getFullName(member) {
-          const full =
-            normalizeText(member?.fullName) ||
-            normalizeText(member?.full_name) ||
-            normalizeText(member?.name);
+        async function fetchJson(url, signal, method = "GET") {
+          const response = await fetch(url, {
+            method,
+            credentials: "same-origin",
+            cache: "no-store",
+            redirect: "error",
+            signal,
+            headers: { Accept: "application/json" },
+          });
 
-          if (full) return full;
-
-          const first = normalizeText(member?.firstName || member?.first_name);
-          const last = normalizeText(member?.lastName || member?.last_name);
-
-          return [first, last].filter(Boolean).join(" ") || "Card Leo Member";
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result || result.ok === false || result.success === false) {
+            throw Object.assign(new Error("Request could not be verified."), {
+              status: response.status,
+            });
+          }
+          return result.data ?? result;
         }
 
-        function getStatus(member) {
-          return normalizeText(
-            member?.membership_status ||
-              member?.membershipStatus ||
-              member?.status ||
-              member?.member_status ||
-              "active"
-          ).toLowerCase();
-        }
-
-        function getPaymentStatus(member) {
-          return normalizeText(
-            member?.payment_status || member?.paymentStatus || "paid"
-          ).toLowerCase();
-        }
-
-        function isPaidActive(member) {
-          const status = getStatus(member);
-          const paymentStatus = getPaymentStatus(member);
-
-          return (
-            ["active", "approved", "auto_approved", "paid", "current"].includes(status) ||
-            ["paid", "active", "current", "succeeded", "complete"].includes(paymentStatus)
-          );
-        }
-
-        function cleanReferralCode(value) {
-          return normalizeText(value)
-            .toLowerCase()
-            .replace(/[^a-z0-9._@-]/g, "")
-            .slice(0, 100);
-        }
-
-        function getReferralCode(member) {
-          const existingCode = cleanReferralCode(
-            member?.referral_code ||
-              member?.referralCode ||
-              member?.referral_id ||
-              member?.referralId ||
-              member?.username ||
-              member?.email ||
-              member?.id
-          );
-
-          if (existingCode) return existingCode;
-
-          return "member";
-        }
-
-        function getReferralLink(member) {
-          const savedLink = normalizeText(
-            member?.referral_link ||
-              member?.referralLink ||
-              member?.portal_referral_link ||
-              member?.portalReferralLink
-          );
-
-          if (savedLink) return savedLink;
-
-          const code = getReferralCode(member);
-          const url = new URL("/signup.html", getPortalOrigin());
-          url.searchParams.set("ref", code);
-
-          return url.toString();
-        }
-
-        function renderMember(member) {
-          currentMember = member || {};
-          currentReferralLink = getReferralLink(currentMember);
-
-          const fullName = getFullName(currentMember);
-          const paid = isPaidActive(currentMember);
-
-          els.cardMemberName.textContent = fullName;
-          els.cardMemberTier.textContent = "Allowance Card";
-          els.cardMemberStatus.textContent = paid ? "Referral Active" : "Payment Required";
-
-          if (!paid) {
-            showTowerStatus(
-              "Membership payment is required before full referral rewards are unlocked.",
-              "error"
+        function accessReady(entitlements) {
+          return entitlements?.canAccessPortal === true &&
+            entitlements.canRecruit === true &&
+            entitlements.membershipActive === true &&
+            (
+              entitlements.membershipType === "regular" ||
+              (entitlements.membershipType === "founder" &&
+                entitlements.isLifetimeFounder === true)
             );
-          }
         }
 
-        function getSummaryNumber(summary, keys, fallback = 0) {
-          for (const key of keys) {
-            const value = summary?.[key];
-
-            if (value !== undefined && value !== null && value !== "") {
-              const number = Number(value);
-              return Number.isFinite(number) ? number : fallback;
-            }
-          }
-
-          return fallback;
-        }
-
-        function normalizeSummary(payload = {}) {
-          const summary = payload.summary || payload.stats || {};
-
-          const directReferrals = getSummaryNumber(summary, [
-            "approvedDirectReferrals",
-            "approved_direct_referrals",
-            "directReferrals",
-            "direct_referrals",
-          ]);
-
-          const teamReferrals = getSummaryNumber(summary, [
-            "approvedTeamReferrals",
-            "approved_team_referrals",
-            "teamReferrals",
-            "team_referrals",
-          ]);
-
-          const totalReferrals = getSummaryNumber(summary, [
-            "totalReferrals",
-            "total_referrals",
-          ], directReferrals + teamReferrals);
-
-          const pendingReferrals = getSummaryNumber(summary, [
-            "pendingReferrals",
-            "pending_referrals",
-            "pending",
-          ]);
-
-          const directEarnings = getSummaryNumber(summary, [
-            "directEarnings",
-            "direct_earnings",
-          ], directReferrals * 7);
-
-          const teamEarnings = getSummaryNumber(summary, [
-            "teamEarnings",
-            "team_earnings",
-          ], teamReferrals * 1);
-
-          const growthPoolCredit = getSummaryNumber(summary, [
-            "growthPoolCredit",
-            "growth_pool_credit",
-          ], teamReferrals * 2);
-
-          const totalEarned = getSummaryNumber(summary, [
-            "totalEarned",
-            "total_earned",
-            "allowanceBalance",
-            "allowance_balance",
-            "rewardBalance",
-            "reward_balance",
-          ], directEarnings + teamEarnings);
-
-          return {
-            totalReferrals,
-            directReferrals,
-            teamReferrals,
-            pendingReferrals,
-            directEarnings,
-            teamEarnings,
-            growthPoolCredit,
-            totalEarned,
-          };
-        }
-
-        function renderStats(summary) {
-          els.totalReferrals.textContent = String(summary.totalReferrals);
-          els.directReferrals.textContent = String(summary.directReferrals);
-          els.teamReferrals.textContent = String(summary.teamReferrals);
-          els.totalEarned.textContent = money(summary.totalEarned);
-
-          els.directEarnings.textContent = money(summary.directEarnings);
-          els.teamEarnings.textContent = money(summary.teamEarnings);
-          els.growthPoolCredit.textContent = money(summary.growthPoolCredit);
-          els.leaderboardTotal.textContent = money(summary.totalEarned);
-
-          els.cardRewardSnapshot.textContent = `${money(summary.totalEarned)} Earned`;
-        }
-
-        function normalizeLeaderboard(payload = {}) {
-          const rows =
-            payload.leaderboard ||
-            payload.rows ||
-            payload.members ||
-            payload.topEarners ||
-            payload.top_earners ||
-            [];
-
-          return Array.isArray(rows) ? rows : [];
-        }
-
-        function normalizeReferrals(payload = {}) {
-          const rows =
-            payload.referrals ||
-            payload.recentReferrals ||
-            payload.recent_referrals ||
-            payload.rows ||
-            [];
-
-          return Array.isArray(rows) ? rows : [];
-        }
-
-        function getInitials(value) {
-          const text = normalizeText(value);
-
-          if (!text) return "CL";
-
-          const clean = text.includes("@") ? text.split("@")[0] : text;
-          const parts = clean.split(/\s+/).filter(Boolean);
-
-          if (parts.length >= 2) {
-            return `${parts[0][0] || ""}${parts[1][0] || ""}`.toUpperCase();
-          }
-
-          return clean.slice(0, 2).toUpperCase();
-        }
-
-        function renderLeaderboard(rows = []) {
-          const safeRows = rows.slice(0, 10);
-
-          const header = `
-            <div class="table-row header">
-              <span>Rank</span>
-              <span>Member</span>
-              <span>Approved</span>
-              <span>Earnings</span>
-            </div>
-          `;
-
-          if (!safeRows.length) {
-            els.leaderboardTable.innerHTML =
-              header + `<div class="empty-box">No leaderboard activity yet.</div>`;
-            return;
-          }
-
-          els.leaderboardTable.innerHTML =
-            header +
-            safeRows
-              .map((row, index) => {
-                const rank = row.rank || index + 1;
-                const name =
-                  row.referralName ||
-                  row.name ||
-                  row.memberName ||
-                  row.member_name ||
-                  row.full_name ||
-                  `Member #${rank}`;
-                const email = normalizeEmail(row.email);
-                const approved =
-                  row.approvedReferrals ||
-                  row.approved_referrals ||
-                  row.approved ||
-                  0;
-                const earned =
-                  row.earnedAmount ||
-                  row.earned_amount ||
-                  row.totalEarned ||
-                  row.total_earned ||
-                  row.allowanceBalance ||
-                  row.allowance_balance ||
-                  0;
-
-                return `
-                  <div class="table-row">
-                    <span><span class="rank-medal">${escapeHtml(rank)}</span></span>
-                    <span class="member-cell">
-                      <span class="avatar">${escapeHtml(getInitials(name || email))}</span>
-                      <span class="member-name">
-                        ${escapeHtml(name)}
-                        ${email ? `<span class="member-email">${escapeHtml(email)}</span>` : ""}
-                      </span>
-                    </span>
-                    <span>${escapeHtml(approved)}</span>
-                    <span class="green-money">${escapeHtml(money(earned))}</span>
-                  </div>
-                `;
-              })
-              .join("");
-        }
-
-        function renderRecentReferrals(rows = []) {
-          const safeRows = rows.slice(0, 10);
-
-          const header = `
-            <div class="table-row header">
-              <span>Type</span>
-              <span>Member</span>
-              <span>Status</span>
-              <span>Amount</span>
-            </div>
-          `;
-
-          if (!safeRows.length) {
-            els.recentReferralsTable.innerHTML =
-              header + `<div class="empty-box">No referral activity yet.</div>`;
-            return;
-          }
-
-          els.recentReferralsTable.innerHTML =
-            header +
-            safeRows
-              .map((referral) => {
-                const name = referral.name || referral.full_name || referral.email || "New Member";
-                const email = normalizeEmail(referral.email);
-                const type = normalizeText(referral.level || referral.type || "direct").toLowerCase();
-                const label = type === "team" ? "Member B → C" : "Member A → B";
-                const statusRaw = normalizeText(referral.statusLabel || referral.status, "Pending");
-                const approved = statusRaw.toLowerCase().includes("approved");
-                const status = approved ? "approved" : "pending";
-                const amount = Number(referral.amount || referral.reward_amount || referral.earned || 0);
-                const amountClass = type === "team" ? "blue-money" : "green-money";
-
-                return `
-                  <div class="table-row">
-                    <span>${escapeHtml(label)}</span>
-                    <span class="member-cell">
-                      <span class="avatar">${escapeHtml(getInitials(name || email))}</span>
-                      <span class="member-name">
-                        ${escapeHtml(name)}
-                        ${email ? `<span class="member-email">${escapeHtml(email)}</span>` : ""}
-                      </span>
-                    </span>
-                    <span>
-                      <span class="status-tag ${status}">
-                        ${escapeHtml(titleCase(statusRaw))}
-                      </span>
-                    </span>
-                    <span class="${amountClass}">
-                      ${approved ? "+ " + escapeHtml(money(amount)) : "Pending"}
-                    </span>
-                  </div>
-                `;
-              })
-              .join("");
-        }
-
-        function floorClass(floor) {
-          const type = normalizeText(floor.type || floor.level).toLowerCase();
-          const status = normalizeText(floor.status || floor.state).toLowerCase();
-
-          if (type === "team") return "tower-floor team";
-          if (type === "direct") return "tower-floor direct";
-
-          if (status === "earned" || status === "approved") return "tower-floor direct";
-          if (status === "pending") return "tower-floor pending";
-
-          return "tower-floor locked";
-        }
-
-        function getDefaultFloors(summary = {}) {
-          const floors = [];
-          let floor = 1;
-
-          for (let i = 0; i < summary.directReferrals; i += 1) {
-            floors.push({
-              floor,
-              label: "Member A referred Member B",
-              status: "approved",
-              type: "direct",
-              amount: 7,
-            });
-            floor += 1;
-          }
-
-          for (let i = 0; i < summary.teamReferrals; i += 1) {
-            floors.push({
-              floor,
-              label: "Member B referred Member C",
-              status: "approved",
-              type: "team",
-              amount: 1,
-            });
-            floor += 1;
-          }
-
-          while (floors.length < 12) {
-            floors.push({
-              floor,
-              label: "Open Floor",
-              status: "locked",
-              type: "locked",
-              amount: 0,
-            });
-            floor += 1;
-          }
-
-          return floors.slice(0, 12);
-        }
-
-        function renderFloors(payload = {}, summary = {}) {
-          const apiFloors = Array.isArray(payload?.tower?.floors)
-            ? payload.tower.floors
-            : Array.isArray(payload?.floors)
-              ? payload.floors
-              : [];
-
-          const floors = apiFloors.length ? apiFloors : getDefaultFloors(summary);
-
-          const sorted = [...floors].sort(
-            (a, b) => Number(b.floor || 0) - Number(a.floor || 0)
-          );
-
-          els.towerFloors.innerHTML = sorted
-            .map((floor) => {
-              const amount = Number(floor.amount || 0);
-              const status = normalizeText(floor.status || floor.state || "locked");
-              const type = normalizeText(floor.type || floor.level || "").toLowerCase();
-
-              let label = normalizeText(floor.label) || normalizeText(floor.name);
-
-              if (!label && type === "team") label = "Member B referred Member C";
-              if (!label && type === "direct") label = "Member A referred Member B";
-              if (!label) label = status === "pending" ? "Pending Referral" : "Open Floor";
-
-              const moneyText =
-                amount > 0 ? `+${money(amount)}` : titleCase(status || "Locked");
-
-              return `
-                <div class="${floorClass(floor)}">
-                  <span class="floor-number">${escapeHtml(floor.floor || "")}</span>
-                  <span class="floor-name">${escapeHtml(label)}</span>
-                  <span class="floor-money">${escapeHtml(moneyText)}</span>
-                </div>
-              `;
-            })
-            .join("");
-        }
-
-        async function loadSession() {
-          const data = await fetchJson(API.me);
-          if (!data) return null;
-
-          if (data.authenticated === false) {
-            window.location.href =
-              "/login.html?next=" +
-              encodeURIComponent(window.location.pathname + window.location.search);
-            return null;
-          }
-
-          const member = data.member || data.profile || data.user || null;
-
-          if (member) renderMember(member);
-
-          return member;
-        }
-
-        async function loadLeaderboard() {
-          showTowerStatus("Loading referral tower...");
+        function referralLink(member) {
+          const code = typeof member.referralCode === "string"
+            ? member.referralCode.trim() : "";
+          if (!code) return "";
 
           try {
-            await loadSession();
-
-            const [referralsResult, leaderboardResult] = await Promise.allSettled([
-              fetchJson(API.referrals),
-              fetchJson(API.leaderboard),
-            ]);
-
-            const referralsData =
-              referralsResult.status === "fulfilled" && referralsResult.value
-                ? referralsResult.value
-                : {};
-
-            const leaderboardData =
-              leaderboardResult.status === "fulfilled" && leaderboardResult.value
-                ? leaderboardResult.value
-                : {};
-
-            const merged = {
-              ...leaderboardData,
-              ...referralsData,
-              summary: {
-                ...(leaderboardData.summary || {}),
-                ...(referralsData.summary || referralsData.stats || {}),
-              },
-            };
-
-            const summary = normalizeSummary(merged);
-
-            renderStats(summary);
-            renderFloors(merged, summary);
-            renderLeaderboard(normalizeLeaderboard(leaderboardData));
-            renderRecentReferrals(normalizeReferrals(referralsData));
-
-            showTowerStatus("Referral tower updated.", "success");
-          } catch (error) {
-            console.error("[portal/leaderboard] load error:", error);
-
-            const fallbackSummary = {
-              totalReferrals: 0,
-              directReferrals: 0,
-              teamReferrals: 0,
-              pendingReferrals: 0,
-              directEarnings: 0,
-              teamEarnings: 0,
-              growthPoolCredit: 0,
-              totalEarned: 0,
-            };
-
-            renderStats(fallbackSummary);
-            renderFloors({}, fallbackSummary);
-            renderLeaderboard([]);
-            renderRecentReferrals([]);
-
-            showTowerStatus(
-              error?.message || "Unable to load referral tower right now.",
-              "error"
-            );
+            const url = new URL(member.referralLink);
+            return url.origin === window.location.origin &&
+              url.pathname === "/signup.html" &&
+              url.searchParams.get("ref") === code
+              ? url.toString() : "";
+          } catch {
+            return "";
           }
+        }
+
+        function renderMember(member, entitlements) {
+          els.cardMemberName.textContent = nameOf(member);
+          els.cardMemberTier.textContent = entitlements.membershipType === "founder" &&
+            entitlements.isLifetimeFounder === true ? "Lifetime Founder" : "Allowance Card";
+          els.cardMemberStatus.textContent = accessReady(entitlements)
+            ? "Referral Active" : "Membership Review";
+        }
+
+        function renderStats(summary = {}) {
+          for (const id of ["totalReferrals", "directReferrals", "teamReferrals"]) {
+            els[id].textContent = validCount(summary[id]) ? String(summary[id]) : "—";
+          }
+
+          for (const id of ["directEarnings", "teamEarnings", "growthPoolCredit", "totalEarned"]) {
+            els[id].textContent = money(summary[id]);
+          }
+
+          els.leaderboardTotal.textContent = money(summary.totalEarned);
+          els.cardRewardSnapshot.textContent = validMoney(summary.totalEarned)
+            ? money(summary.totalEarned) + " Recorded" : "Rewards unavailable";
+        }
+
+        function validateReferrals(payload, session) {
+          const summary = payload?.summary;
+          if (
+            payload?.authenticated !== true ||
+            payload.member?.id !== session.member.id ||
+            !accessReady(payload.entitlements) ||
+            payload.entitlements.membershipType !== session.entitlements.membershipType ||
+            summary?.ledgerSource !== "clr" ||
+            summary.periodBasis !== "lifetime" ||
+            summary.approvalIsDisplayOnly !== true ||
+            summary.earningsIncludeHeldAwards !== true ||
+            summary.growthPoolCreditIsAwardedFounderShare !== true ||
+            !["totalReferrals", "directReferrals", "teamReferrals"].every(key =>
+              validCount(summary[key])) ||
+            summary.directReferrals + summary.teamReferrals !== summary.totalReferrals ||
+            !["directEarnings", "teamEarnings", "totalEarned", "growthPoolCredit"].every(key =>
+              validMoney(summary[key])) ||
+            Math.round(summary.directEarnings * 100) + Math.round(summary.teamEarnings * 100) !==
+              Math.round(summary.totalEarned * 100) ||
+            !Array.isArray(payload.referrals) ||
+            payload.referrals.length !== summary.totalReferrals ||
+            !Array.isArray(payload.tower?.floors) ||
+            payload.tower.floors.length !== 12
+          ) throw new Error("Referral totals unavailable.");
+
+          const ranks = new Set();
+          for (const floor of payload.tower.floors) {
+            if (!Number.isSafeInteger(floor.floor) || floor.floor < 1 ||
+                floor.floor > 12 || ranks.has(floor.floor)) {
+              throw new Error("Referral tower unavailable.");
+            }
+            ranks.add(floor.floor);
+          }
+          return payload;
+        }
+
+        function renderFloors(floors) {
+          els.towerFloors.innerHTML = [...floors]
+            .sort((a, b) => b.floor - a.floor)
+            .map(floor => {
+              const status = floor.status === "approved" ? "Registered" :
+                floor.status === "pending" ? "Pending" : "Locked";
+              const type = status === "Pending" ? "pending" :
+                status === "Registered" && floor.type === "team" ? "team" :
+                status === "Registered" && floor.type === "direct" ? "direct" : "locked";
+              const amount = floor.earningsVerifiedForThisFloor === true &&
+                validMoney(floor.amount) && floor.amount > 0
+                ? "+" + money(floor.amount) : status;
+              return `<div class="tower-floor ${type}">
+                <span class="floor-number">${escapeHtml(floor.floor)}</span>
+                <span class="floor-name">${escapeHtml(floor.label || "Open Floor")}</span>
+                <span class="floor-money">${escapeHtml(amount)}</span>
+              </div>`;
+            }).join("");
+        }
+
+        const currentHeader = `<div class="table-row header">
+          <span>Rank</span><span>Member</span><span>Qualified</span><span>Recorded earnings</span>
+        </div>`;
+        const historyHeader = `<div class="table-row header">
+          <span>Rank</span><span>Member</span><span>Direct / Team</span><span>Historical total</span>
+        </div>`;
+        const activityHeader = `<div class="table-row header">
+          <span>Type</span><span>Member</span><span>Status</span><span>Recorded reward</span>
+        </div>`;
+        const empty = message => `<div class="empty-box">${escapeHtml(message)}</div>`;
+        const memberCell = name => `<span class="member-cell">
+          <span class="avatar">${escapeHtml(initials(name))}</span>
+          <span class="member-name">${escapeHtml(name)}</span></span>`;
+
+        function renderLeaderboard(payload) {
+          if (
+            payload?.authenticated !== true ||
+            payload.leaderboardBasis !== "recorded_direct_and_second_level_awards" ||
+            payload.earningsPeriod !== "lifetime" ||
+            !Array.isArray(payload.leaderboard)
+          ) throw new Error("Leaderboard unavailable.");
+
+          const rows = payload.leaderboard.slice(0, 10);
+          if (rows.some(row => !validCount(row.rank) || row.rank < 1 ||
+            !validCount(row.approvedReferrals) || !validMoney(row.earnedAmount) ||
+            row.earningsIncludeHeldAwards !== true)) {
+            throw new Error("Leaderboard unavailable.");
+          }
+
+          els.leaderboardTable.innerHTML = currentHeader + (
+            rows.length ? rows.map(row => `<div class="table-row">
+              <span><span class="rank-medal">${escapeHtml(row.rank)}</span></span>
+              ${memberCell(nameOf(row))}
+              <span>${escapeHtml(row.approvedReferrals)}</span>
+              <span class="green-money">${escapeHtml(money(row.earnedAmount))}</span>
+            </div>`).join("") : empty("No recorded leaderboard activity yet.")
+          );
+        }
+
+        function renderHistoricalLeaderboard(payload) {
+          const rows = payload?.historicalLeaderboard;
+          if (
+            payload?.authenticated !== true ||
+            payload.historicalLeaderboardBasis !== "legacy_opening_balance_total" ||
+            payload.historicalLeaderboardStatus !== "available" ||
+            !Array.isArray(rows) || rows.length > 100 ||
+            rows.some(row => !validCount(row.rank) || row.rank < 1 ||
+              row.historicalOnly !== true || row.payoutEligible !== null ||
+              !["pending_review", "reconciled"].includes(row.reconciliationStatus) ||
+              !validMoney(row.historicalDirectEarnings) ||
+              !validMoney(row.historicalTeamEarnings) ||
+              !validMoney(row.historicalTotalReferralEarnings) ||
+              Math.round(row.historicalDirectEarnings * 100) +
+                Math.round(row.historicalTeamEarnings * 100) !==
+                Math.round(row.historicalTotalReferralEarnings * 100))
+          ) {
+            els.historicalLeaderboardTable.innerHTML = historyHeader +
+              empty("Historical leaderboard is temporarily unavailable.");
+            return;
+          }
+
+          els.historicalLeaderboardTable.innerHTML = historyHeader + (
+            rows.length ? rows.slice(0, 10).map(row => `<div class="table-row">
+              <span><span class="rank-medal">${escapeHtml(row.rank)}</span></span>
+              ${memberCell(nameOf(row))}
+              <span>${escapeHtml(money(row.historicalDirectEarnings))} /
+                ${escapeHtml(money(row.historicalTeamEarnings))}</span>
+              <span class="green-money">
+                ${escapeHtml(money(row.historicalTotalReferralEarnings))}
+                <small style="display:block;color:#edc86c">
+                  ${row.reconciliationStatus === "pending_review" ? "Pending review" : "Reconciled"}
+                </small>
+              </span>
+            </div>`).join("") : empty("No historical earnings recorded.")
+          );
+        }
+
+        function renderRecentReferrals(rows) {
+          els.recentReferralsTable.innerHTML = activityHeader + (
+            rows.length ? rows.slice(0, 10).map(row => {
+              const team = row.level === "team";
+              const approved = row.status === "approved";
+              const amount = row.rewardAmountAvailable === true && validMoney(row.amount)
+                ? money(row.amount) : "Not itemized";
+              return `<div class="table-row">
+                <span>${team ? "Team" : "Direct"}</span>
+                ${memberCell(nameOf(row))}
+                <span><span class="status-tag ${approved ? "approved" : "pending"}">
+                  ${approved ? "Registered" : "Pending"}
+                </span></span>
+                <span class="${team ? "blue-money" : "green-money"}">${escapeHtml(amount)}</span>
+              </div>`;
+            }).join("") : empty("No referral activity yet.")
+          );
+        }
+
+        function clearReferralDisplay(message) {
+          currentReferralLink = "";
+          els.copyReferralButton.disabled = true;
+          renderStats();
+          els.towerFloors.textContent = message;
+          els.recentReferralsTable.innerHTML = activityHeader + empty(message);
+        }
+
+        function clearAll(message) {
+          currentMember = null;
+          clearReferralDisplay(message);
+          els.cardMemberName.textContent = "Card Leo Member";
+          els.cardMemberTier.textContent = "Allowance Card";
+          els.cardMemberStatus.textContent = "Verification required";
+          els.leaderboardTable.innerHTML = currentHeader + empty(message);
+          els.historicalLeaderboardTable.innerHTML = historyHeader + empty(message);
+        }
+
+        function cancel() {
+          generation += 1;
+          activeController?.abort();
+          loading = null;
+          clearAll("Verification required.");
+        }
+
+        function loadLeaderboard() {
+          if (loading) return loading;
+          clearAll("Checking saved records…");
+          showTowerStatus("Loading referral tower…");
+          const requestGeneration = ++generation;
+          const controller = new AbortController();
+          activeController = controller;
+          const timer = setTimeout(() => controller.abort(), 25000);
+          const current = () => requestGeneration === generation;
+
+          loading = (async () => {
+            try {
+              const session = await fetchJson(API.me, controller.signal);
+              if (!current()) return;
+              if (!session.member?.id || !session.entitlements) {
+                throw new Error("Membership unavailable.");
+              }
+              currentMember = session.member;
+              renderMember(currentMember, session.entitlements);
+
+              if (session.authenticated !== true || !accessReady(session.entitlements)) {
+                showTowerStatus("Membership review required. Your saved referral team is preserved.", "error");
+                return;
+              }
+
+              const [referrals, board] = await Promise.allSettled([
+                fetchJson(API.referrals, controller.signal),
+                fetchJson(API.leaderboard, controller.signal),
+              ]);
+              if (!current()) return;
+              let referralOk = false;
+              let boardOk = false;
+
+              try {
+                if (referrals.status !== "fulfilled") throw referrals.reason;
+                const payload = validateReferrals(referrals.value, session);
+                currentReferralLink = referralLink(payload.member);
+                els.copyReferralButton.disabled = !currentReferralLink;
+                renderStats(payload.summary);
+                renderFloors(payload.tower.floors);
+                renderRecentReferrals(payload.referrals);
+                referralOk = true;
+              } catch {
+                clearReferralDisplay("Referral data is temporarily unavailable.");
+              }
+
+              if (board.status === "fulfilled") {
+                try {
+                  renderLeaderboard(board.value);
+                  boardOk = true;
+                } catch {
+                  els.leaderboardTable.innerHTML = currentHeader + empty("Leaderboard data is temporarily unavailable.");
+                }
+                renderHistoricalLeaderboard(board.value);
+              } else {
+                els.leaderboardTable.innerHTML = currentHeader + empty("Leaderboard data is temporarily unavailable.");
+                renderHistoricalLeaderboard(null);
+              }
+
+              showTowerStatus(referralOk && boardOk
+                ? "Referral tower updated."
+                : "Some referral records could not be verified. Please refresh.",
+                referralOk && boardOk ? "success" : "error");
+            } catch (error) {
+              if (!current()) return;
+              clearAll("Referral data is temporarily unavailable.");
+              showTowerStatus("Unable to verify your membership. Please refresh.", "error");
+              if (error.status === 401) {
+                window.location.href = "/login.html?next=" +
+                  encodeURIComponent(window.location.pathname + window.location.search);
+              }
+            } finally {
+              clearTimeout(timer);
+              if (current()) loading = null;
+            }
+          })();
+          return loading;
         }
 
         async function copyReferralLink() {
-          if (!currentReferralLink && currentMember) {
-            currentReferralLink = getReferralLink(currentMember);
-          }
-
           if (!currentReferralLink) {
-            showTowerStatus("Referral link is not available yet.", "error");
+            showTowerStatus("Referral link is unavailable.", "error");
             return;
           }
-
           try {
             await navigator.clipboard.writeText(currentReferralLink);
-            showTowerStatus(`Referral link copied: ${currentReferralLink}`, "success");
+            showTowerStatus("Referral link copied.", "success");
           } catch {
-            const temp = document.createElement("input");
-            temp.value = currentReferralLink;
-            document.body.appendChild(temp);
-            temp.select();
-            document.execCommand("copy");
-            temp.remove();
-            showTowerStatus(`Referral link copied: ${currentReferralLink}`, "success");
+            const input = document.createElement("input");
+            input.value = currentReferralLink;
+            document.body.appendChild(input);
+            input.select();
+            const copied = document.execCommand("copy");
+            input.remove();
+            showTowerStatus(copied ? "Referral link copied." : "Unable to copy referral link.",
+              copied ? "success" : "error");
           }
         }
 
         async function handleLogout() {
-          if (!els.logoutButton) return;
-
-          const originalText = els.logoutButton.textContent;
+          cancel();
           els.logoutButton.disabled = true;
-          els.logoutButton.textContent = "Logging out...";
-
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 12000);
           try {
-            await fetch(API.logout, {
-              method: "POST",
-              credentials: "include",
-              headers: {
-                Accept: "application/json",
-              },
-            });
-
+            await fetchJson(API.logout, controller.signal, "POST");
             window.location.href = "/login.html";
-          } catch (error) {
-            console.error("[portal/leaderboard] logout error:", error);
+          } catch {
             els.logoutButton.disabled = false;
-            els.logoutButton.textContent = originalText;
-            alert("We couldn't log you out right now. Please try again.");
+            showTowerStatus("Unable to sign out. Please try again.", "error");
+          } finally {
+            clearTimeout(timer);
           }
         }
 
-        els.copyReferralButton?.addEventListener("click", copyReferralLink);
-        els.logoutButton?.addEventListener("click", handleLogout);
-
-        window.addEventListener("cardleo:auth-ready", (event) => {
-          const member = event?.detail?.member;
-
-          if (member && !currentMember) {
-            renderMember(member);
-          }
+        els.copyReferralButton.addEventListener("click", copyReferralLink);
+        els.logoutButton.addEventListener("click", handleLogout);
+        window.addEventListener("cardleo:auth-ready", () => {
+          if (!currentMember && !loading) loadLeaderboard();
         });
-
-        window.addEventListener("cardleo:auth-failed", () => {
-          window.location.href =
-            "/login.html?next=" +
-            encodeURIComponent(window.location.pathname + window.location.search);
+        window.addEventListener("cardleo:auth-failed", cancel);
+        window.addEventListener("pagehide", cancel);
+        window.addEventListener("pageshow", event => {
+          if (event.persisted) loadLeaderboard();
         });
-
-        renderFloors(
-          {},
-          {
-            totalReferrals: 0,
-            directReferrals: 0,
-            teamReferrals: 0,
-            pendingReferrals: 0,
-            directEarnings: 0,
-            teamEarnings: 0,
-            growthPoolCredit: 0,
-            totalEarned: 0,
-          }
-        );
 
         loadLeaderboard();
       })();

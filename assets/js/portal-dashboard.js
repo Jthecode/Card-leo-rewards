@@ -1,5 +1,5 @@
 // assets/js/portal-dashboard.js
-// File 37 — verified dashboard controller and File 34 compatibility.
+// File 85 — verified dashboard and historical leaderboard.
 // File 34 already owns an inline controller. Do not bind a second controller there.
 // For an intentional external-only template, remove that inline controller and
 // set data-dashboard-controller="external" before loading this file once.
@@ -7,8 +7,144 @@
 (() => {
   "use strict";
 
+  function historicalLeaderboardMarkup(payload) {
+    if (
+      payload?.historicalLeaderboardBasis !== "legacy_opening_balance_total" ||
+      payload.historicalLeaderboardStatus !== "available" ||
+      !Array.isArray(payload.historicalLeaderboard)
+    ) {
+      return '<p class="referral-helper">Historical leaderboard is temporarily unavailable.</p>';
+    }
+
+    const validAmount = value =>
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      Number.isSafeInteger(Math.round(value * 100)) &&
+      Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+
+    const format = value => new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+    }).format(value);
+
+    const escape = value => String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+
+    const validBreakdown = row =>
+      row &&
+      validAmount(row.historicalDirectEarnings) &&
+      validAmount(row.historicalTeamEarnings) &&
+      validAmount(row.historicalTotalReferralEarnings) &&
+      Math.round(row.historicalDirectEarnings * 100) +
+        Math.round(row.historicalTeamEarnings * 100) ===
+        Math.round(row.historicalTotalReferralEarnings * 100);
+
+    const rows = payload.historicalLeaderboard.slice(0, 10);
+    if (rows.some(row => !validBreakdown(row) ||
+        row.historicalOnly !== true ||
+        !["pending_review", "reconciled"].includes(row.reconciliationStatus) ||
+        !Number.isSafeInteger(row.rank) || row.rank < 1)) {
+      return '<p class="referral-helper">Historical leaderboard is temporarily unavailable.</p>';
+    }
+
+    const summary = payload.summary;
+    const own = validBreakdown(summary)
+      ? `<p class="referral-helper">Your historical earnings:
+          Direct ${escape(format(summary.historicalDirectEarnings))} ·
+          Team ${escape(format(summary.historicalTeamEarnings))} ·
+          Total ${escape(format(summary.historicalTotalReferralEarnings))}</p>`
+      : "";
+
+    return `
+      <div style="margin-top:18px">
+        <h3 style="color:#edc86c;margin-bottom:8px">Historical Referral Earnings</h3>
+        <p class="referral-helper">Saved earnings before the ledger transition. Pending reconciliation where indicated.</p>
+        ${own}
+        <div class="table-wrap">
+          <div class="table-row header">
+            <span>Rank</span><span>Member</span><span>Direct / Team</span><span>Historical total</span>
+          </div>
+          ${rows.length ? rows.map(row => `
+            <div class="table-row">
+              <span><span class="rank-medal">${escape(row.rank)}</span></span>
+              <span class="member-name">${escape(row.referralName || "Card Leo Member")}</span>
+              <span>${escape(format(row.historicalDirectEarnings))} / ${escape(format(row.historicalTeamEarnings))}</span>
+              <span class="green-money">${escape(format(row.historicalTotalReferralEarnings))}
+                <small style="display:block;color:#edc86c">${row.reconciliationStatus === "pending_review" ? "Pending review" : "Reconciled"}</small>
+              </span>
+            </div>`).join("") : '<div class="empty-box">No historical earnings recorded.</div>'}
+        </div>
+      </div>`;
+  }
+
+  function bindInlineHistory() {
+    const target = document.getElementById("historicalLeaderboardTable");
+    if (target?.dataset?.historicalDashboard !== "85") return;
+
+    let controller;
+    let generation = 0;
+
+    function clear() {
+      generation += 1;
+      controller?.abort();
+      target.textContent = "";
+    }
+
+    async function refresh() {
+      clear();
+      const requestGeneration = generation;
+      controller = new AbortController();
+      const requestController = controller;
+      const timer = setTimeout(() => requestController.abort(), 12000);
+      try {
+        const response = await fetch("/api/portal/referral-tower", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          signal: requestController.signal,
+          headers: { Accept: "application/json" },
+        });
+        const result = await response.json();
+        const payload = result?.data ?? result;
+        if (
+          !response.ok || result?.success === false || result?.ok === false ||
+          payload?.authenticated !== true ||
+          payload.entitlements?.canAccessPortal !== true ||
+          payload.entitlements?.canRecruit !== true ||
+          payload.leaderboardBasis !== "recorded_direct_referral_awards"
+        ) throw new Error("Leaderboard unavailable");
+
+        if (requestGeneration === generation) {
+          target.innerHTML = historicalLeaderboardMarkup(payload);
+        }
+      } catch {
+        if (requestGeneration === generation) {
+          target.textContent = "Historical leaderboard is temporarily unavailable.";
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    document.getElementById("refreshDashboardButton")?.addEventListener("click", refresh);
+    document.getElementById("logoutButton")?.addEventListener("click", clear, { capture: true });
+    window.addEventListener("cardleo:auth-ready", refresh);
+    window.addEventListener("cardleo:auth-failed", clear);
+    window.addEventListener("pagehide", clear);
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) refresh();
+    });
+    refresh();
+  }
+
   function bootDashboard() {
-    if (window.CardLeoDashboard?.version === "37") return;
+    if (window.CardLeoDashboard?.version === "85") return;
 
     const body = document.body;
 
@@ -17,10 +153,11 @@
       body.dataset.dashboardController !== "external"
     ) {
       window.CardLeoDashboard = Object.freeze({
-        version: "37",
+        version: "85",
         mode: "inline-34"
       });
 
+      bindInlineHistory();
       return;
     }
 
@@ -842,8 +979,8 @@
       } catch {}
 
       return raw
-        .replace(/^https?:\/\/[^?]+\/signup(?:\.html)?\?ref=/i, "")
-        .replace(/^https?:\/\/[^?]+\/join(?:\.html)?\?ref=/i, "")
+        .replace(/^https?:\/\/[^?]+\/&#x73;ignup(?:\.&#x68;tml)?\?&#x72;ef=/i, "")
+        .replace(/^https?:\/\/[^?]+\/&#x6A;oin(?:\.&#x68;tml)?\?&#x72;ef=/i, "")
         .replace(/^ref=/i, "")
         .replace(/^referral=/i, "")
         .replace(/^referral_code=/i, "")
@@ -1593,6 +1730,9 @@
           </div>
         `;
 
+        if (payload.historicalLeaderboardBasis === "legacy_opening_balance_total") {
+          els.leaderboardTable.innerHTML += historicalLeaderboardMarkup(payload);
+        }
         return;
       }
 
@@ -1657,6 +1797,10 @@
           `;
         }
       ).join("");
+
+      if (payload.historicalLeaderboardBasis === "legacy_opening_balance_total") {
+        els.leaderboardTable.innerHTML += historicalLeaderboardMarkup(payload);
+      }
     }
 
     function renderRecentReferrals(payload = {}) {
@@ -2444,7 +2588,7 @@
     }
 
     window.CardLeoDashboard = Object.freeze({
-      version: "37",
+      version: "85",
       mode: "external",
       refresh: refreshDashboard
     });

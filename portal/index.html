@@ -1570,13 +1570,22 @@
           <section class="panel">
             <div class="panel-inner">
               <div class="section-title-row">
-                <h2>Direct Rewards Leaderboard</h2>
+                <h2>Referral Rewards Leaderboard</h2>
                 <span class="referral-helper">
                   Lifetime recorded awards, including held rewards
                 </span>
                 <a href="/portal/leaderboard.html">View All</a>
               </div>
 
+              <div style="margin-bottom:20px">
+                <h3 style="color:#edc86c;margin:0 0 8px">Historical Referral Leaderboard</h3>
+                <p class="referral-helper">Saved referral earnings before the ledger transition.</p>
+                <div class="table-wrap" id="historicalLeaderboardTable" aria-live="polite">
+                  <div class="empty-box">Loading historical leaderboard...</div>
+                </div>
+              </div>
+
+              <h3 style="margin:0 0 8px">Recorded Direct Rewards</h3>
               <div class="table-wrap" id="leaderboardTable">
                 <div class="table-row header">
                   <span>Rank</span>
@@ -2935,6 +2944,76 @@
         return clean.slice(0, 2).toUpperCase();
       }
 
+      function renderHistoricalLeaderboard(payload) {
+        const target = document.getElementById("historicalLeaderboardTable");
+        if (!target) return;
+
+        const validMoney = value =>
+          typeof value === "number" &&
+          Number.isFinite(value) &&
+          value >= 0 &&
+          Number.isSafeInteger(Math.round(value * 100)) &&
+          Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+
+        const rows = payload?.historicalLeaderboard;
+
+        if (
+          payload?.historicalLeaderboardBasis !== "legacy_opening_balance_total" ||
+          payload.historicalLeaderboardStatus !== "available" ||
+          !Array.isArray(rows) ||
+          rows.length > 10 ||
+          rows.some(row =>
+            !Number.isSafeInteger(row.rank) ||
+            row.rank < 1 ||
+            row.historicalOnly !== true ||
+            row.payoutEligible !== null ||
+            !["pending_review", "reconciled"].includes(row.reconciliationStatus) ||
+            !validMoney(row.historicalDirectEarnings) ||
+            !validMoney(row.historicalTeamEarnings) ||
+            !validMoney(row.historicalTotalReferralEarnings) ||
+            Math.round(row.historicalDirectEarnings * 100) +
+              Math.round(row.historicalTeamEarnings * 100) !==
+              Math.round(row.historicalTotalReferralEarnings * 100)
+          ) ||
+          new Set(rows.map(row => row.rank)).size !== rows.length
+        ) {
+          target.textContent = "Historical leaderboard is temporarily unavailable.";
+          return;
+        }
+
+        const header = `
+          <div class="table-row header">
+            <span>Rank</span>
+            <span>Member</span>
+            <span>Direct / Team</span>
+            <span>Historical total</span>
+          </div>`;
+
+        target.innerHTML = header + (
+          rows.length
+            ? rows.slice(0, 10).map(row => {
+              const name = row.referralName || "Card Leo Member";
+              return `
+                <div class="table-row">
+                  <span><span class="rank-medal">${escapeHtml(row.rank)}</span></span>
+                  <span class="member-cell">
+                    <span class="avatar">${escapeHtml(getInitials(name))}</span>
+                    <span class="member-name">${escapeHtml(name)}</span>
+                  </span>
+                  <span>${escapeHtml(money(row.historicalDirectEarnings))} /
+                    ${escapeHtml(money(row.historicalTeamEarnings))}</span>
+                  <span class="green-money">
+                    ${escapeHtml(money(row.historicalTotalReferralEarnings))}
+                    <small style="display:block;color:#edc86c">
+                      ${row.reconciliationStatus === "pending_review" ? "Pending review" : "Reconciled"}
+                    </small>
+                  </span>
+                </div>`;
+            }).join("")
+            : '<div class="empty-box">No historical earnings recorded.</div>'
+        );
+      }
+
       function renderLeaderboard(payload = {}) {
         if (!els.leaderboardTable) {
           return;
@@ -3343,8 +3422,10 @@
           state.leaderboardPayload = payload;
 
           renderLeaderboard(payload);
+          renderHistoricalLeaderboard(payload);
         } catch {
           state.leaderboardPayload = null;
+          renderHistoricalLeaderboard(null);
 
           if (els.leaderboardTable) {
             els.leaderboardTable.textContent =
@@ -3599,6 +3680,8 @@
             els.leaderboardTable.textContent =
               "Checking leaderboard…";
           }
+          const historicalTable = document.getElementById("historicalLeaderboardTable");
+          if (historicalTable) historicalTable.textContent = "Checking historical leaderboard…";
 
           setMoney(els.myCardAvailableBalance, null);
 
@@ -3733,6 +3816,11 @@
           }
         }
       );
+
+      window.addEventListener("pagehide", () => {
+        const historicalTable = document.getElementById("historicalLeaderboardTable");
+        if (historicalTable) historicalTable.textContent = "";
+      });
 
       renderStats({});
       renderMembership();

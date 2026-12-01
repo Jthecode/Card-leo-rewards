@@ -1,226 +1,83 @@
 // api/access/offer.js
-//
-// Card Leo Rewards — Individual Access offer details.
-//
+// Card Leo Rewards — File 95: Individual Access offer details.
 // GET /api/access/offer?offer_key=...
-//
-// Also accepts:
-//   ?offerKey=...
-//   ?id=...
-//
-// Stage Offers endpoint confirmed by Access Development:
-// https://offer.adcrws-stage.com/v1/offers
-//
-// Required:
-// ACCESS_OFFERS_API_TOKEN
-//
-// Stage configuration:
-// ACCESS_ENVIRONMENT=stage
-// ACCESS_OFFERS_API_BASE_URL=https://offer.adcrws-stage.com
-// ACCESS_OFFERS_ENDPOINT_PATH=/v1/offers
-//
-// Uses an exact offer_key filter on the Offers search endpoint.
-// Does not redeem offers or generate redemption credentials.
+// Uses the exact offer_key filter on the approved Access Offers endpoint.
 
-import {
-  supabaseAdmin,
-} from "../../lib/supabase-admin.js";
-
-import {
-  clearAuthCookies,
-  getSessionCookieName,
-  safeJsonParse,
-} from "../../lib/cookies.js";
-
-// Shared mapping keeps catalog and detail fields consistent.
 import {
   normalizeAccessOffer,
   sanitizeAccessOfferForPortal,
 } from "../../lib/access-offers.js";
 
-// -----------------------------------------------------------------------------
-// Configuration
-// -----------------------------------------------------------------------------
+import {
+  getAuthenticatedMember,
+} from "../../lib/member-entitlements.js";
 
-const DEFAULT_STAGE_BASE_URL =
-  "https://offer.adcrws-stage.com";
-
-const DEFAULT_PRODUCTION_BASE_URL =
-  "https://offer.adcrws.com";
-
-const DEFAULT_OFFERS_ENDPOINT_PATH = "/v1/offers";
-
+const BENEFITS_PAGE = "/portal/benefits.html";
+const REDEEM_ENDPOINT = "/api/access/redeem-offer";
 const REQUEST_TIMEOUT_MS = 20000;
 
-const DEFAULT_LOGIN_URL = "/login.html";
-const DEFAULT_BENEFITS_URL = "/portal/benefits.html";
+// ============================================================================
+// GENERAL HELPERS
+// ============================================================================
 
-const SESSION_COOKIE_NAMES = [
-  "cardleo_session",
-  "cardleo_auth",
-  "cardleo_portal_session",
-  "card_leo_session",
-  "member_session",
-  "portal_session",
-  "session",
-];
-
-const ACTIVE_MEMBER_STATUSES = new Set([
-  "active",
-  "approved",
-  "paid",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
-  "auto_approved",
-  "invited",
-]);
-
-const ACTIVE_PAYMENT_STATUSES = new Set([
-  "paid",
-  "active",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
-]);
-
-const ACTIVE_MEMBERSHIP_STATUSES = new Set([
-  "active",
-  "activated",
-  "approved",
-  "paid",
-  "current",
-]);
-
-const ACTIVE_APPROVAL_STATUSES = new Set([
-  "active",
-  "approved",
-  "complete",
-  "completed",
-  "auto_approved",
-]);
-
-const INACTIVE_STATUSES = new Set([
-  "inactive",
-  "disabled",
-  "suspended",
-  "paused",
-  "denied",
-  "closed",
-  "cancelled",
-  "canceled",
-  "unpaid",
-  "past_due",
-  "payment_failed",
-]);
-
-// -----------------------------------------------------------------------------
-// General helpers
-// -----------------------------------------------------------------------------
-
-function normalizeString(value) {
-  return String(value ?? "").trim();
+function text(value) {
+  return typeof value === "string" ||
+    typeof value === "number"
+    ? String(value).trim()
+    : "";
 }
 
-function normalizeEmail(value) {
-  return normalizeString(value).toLowerCase();
-}
-
-function normalizeStatus(value) {
-  return normalizeString(value).toLowerCase();
+function status(value) {
+  return text(value).toLowerCase();
 }
 
 function isObject(value) {
   return (
-    Boolean(value) &&
+    value !== null &&
     typeof value === "object" &&
     !Array.isArray(value)
   );
 }
 
-function firstValue(value) {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function getEnv(name, fallback = "") {
-  return normalizeString(process.env[name] ?? fallback);
-}
-
-function createError(message, code, status = 500) {
-  const error = new Error(message);
-  error.code = code;
-  error.status = status;
-
-  return error;
-}
-
-function safeDate(value) {
-  if (!value) {
-    return null;
-  }
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime())
-    ? null
-    : date.toISOString();
-}
-
-function safeText(value) {
-  if (
-    typeof value !== "string" &&
-    typeof value !== "number"
-  ) {
-    return "";
-  }
-
-  return normalizeString(value);
+function validOfferKey(value) {
+  return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value);
 }
 
 function safeHttpsUrl(value) {
-  const text = safeText(value);
-
-  if (!text) {
-    return "";
-  }
-
   try {
-    const url = new URL(text);
+    const url = new URL(text(value));
 
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password
-    ) {
-      return "";
-    }
-
-    return url.toString();
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password
+    )
+      ? url.toString()
+      : "";
   } catch {
     return "";
   }
 }
 
-// -----------------------------------------------------------------------------
-// Responses
-// -----------------------------------------------------------------------------
-
-function applyPrivateHeaders(res) {
-  res.setHeader(
-    "Cache-Control",
-    "private, no-store, no-cache, must-revalidate"
-  );
-
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
-  res.setHeader("Vary", "Cookie");
-  res.setHeader("X-Content-Type-Options", "nosniff");
+function failure(
+  httpStatus,
+  code,
+  message,
+  providerStatus = null
+) {
+  return Object.assign(new Error(message), {
+    httpStatus,
+    code,
+    providerStatus,
+  });
 }
 
-function sendJson(res, status, payload) {
-  res.statusCode = status;
+// ============================================================================
+// API RESPONSES
+// ============================================================================
+
+function sendJson(res, httpStatus, payload) {
+  res.statusCode = httpStatus;
 
   res.setHeader(
     "Content-Type",
@@ -232,508 +89,87 @@ function sendJson(res, status, payload) {
 
 function sendFailure(
   res,
-  status,
-  message,
+  httpStatus,
   code,
+  message,
   extra = {}
 ) {
-  return sendJson(res, status, {
+  return sendJson(res, httpStatus, {
     success: false,
     ok: false,
-    message,
     code,
+    message,
     ...extra,
   });
 }
 
-function unauthorized(res, message) {
-  return sendFailure(
-    res,
-    401,
-    message || "Please sign in to continue.",
-    "CARDLEO_AUTH_REQUIRED",
-    {
-      authenticated: false,
-      login: DEFAULT_LOGIN_URL,
-    }
-  );
-}
-
-function forbidden(res, message, code, extra = {}) {
-  return sendFailure(
-    res,
-    403,
-    message,
-    code,
-    {
-      authenticated: true,
-      benefitsPage: DEFAULT_BENEFITS_URL,
-      ...extra,
-    }
-  );
-}
-
-function safelyClearAuthCookies(res) {
-  try {
-    clearAuthCookies(res);
-  } catch {
-    // Best effort only.
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Existing cookie and session handling
-// -----------------------------------------------------------------------------
-
-function parseCookies(req) {
-  if (
-    req?.cookies &&
-    typeof req.cookies === "object"
-  ) {
-    return req.cookies;
-  }
-
-  const header = req?.headers?.cookie || "";
-
-  return String(header)
-    .split(";")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .reduce((output, part) => {
-      const separator = part.indexOf("=");
-
-      if (separator === -1) {
-        return output;
-      }
-
-      const name = part.slice(0, separator).trim();
-      const rawValue = part.slice(separator + 1).trim();
-
-      if (!name) {
-        return output;
-      }
-
-      try {
-        output[name] = decodeURIComponent(rawValue);
-      } catch {
-        output[name] = rawValue;
-      }
-
-      return output;
-    }, {});
-}
-
-function parseSessionValue(value) {
-  if (isObject(value)) {
-    return value;
-  }
-
-  const raw = normalizeString(value);
-
-  if (!raw) {
-    return null;
-  }
-
-  const direct = safeJsonParse(raw, null);
-
-  if (isObject(direct)) {
-    return direct;
-  }
-
-  for (const encoding of ["base64", "base64url"]) {
-    try {
-      const decoded = Buffer.from(
-        raw,
-        encoding
-      ).toString("utf8");
-
-      const parsed = safeJsonParse(decoded, null);
-
-      if (isObject(parsed)) {
-        return parsed;
-      }
-    } catch {
-      // Try the next existing encoding.
-    }
-  }
-
-  return null;
-}
-
-function readSessionCookie(req) {
-  const cookies = parseCookies(req);
-
-  const configuredName =
-    typeof getSessionCookieName === "function"
-      ? normalizeString(getSessionCookieName())
-      : "";
-
-  const names = Array.from(
-    new Set(
-      [
-        configuredName,
-        ...SESSION_COOKIE_NAMES,
-      ].filter(Boolean)
-    )
+function applyPrivateHeaders(res) {
+  res.setHeader(
+    "Cache-Control",
+    "private, no-store, no-cache, must-revalidate"
   );
 
-  for (const name of names) {
-    const raw = cookies[name];
-
-    if (!raw) {
-      continue;
-    }
-
-    const data = parseSessionValue(raw);
-
-    if (isObject(data)) {
-      return {
-        name,
-        raw,
-        data,
-      };
-    }
-  }
-
-  return null;
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  res.setHeader("Vary", "Cookie, Authorization");
+  res.setHeader("X-Content-Type-Options", "nosniff");
 }
 
-function getSessionMemberId(sessionMeta) {
-  const session = sessionMeta?.data || {};
+// ============================================================================
+// ACCESS ENVIRONMENT CONFIGURATION
+// ============================================================================
 
-  const member = isObject(session.member)
-    ? session.member
-    : {};
+function configuration(env) {
+  const mode =
+    status(env.ACCESS_ENVIRONMENT) || "stage";
 
-  const profile = isObject(session.profile)
-    ? session.profile
-    : {};
+  const production = [
+    "production",
+    "prod",
+    "live",
+  ].includes(mode);
 
-  const user = isObject(session.user)
-    ? session.user
-    : {};
+  const stage = [
+    "stage",
+    "staging",
+    "test",
+    "sandbox",
+  ].includes(mode);
 
-  return normalizeString(
-    member.id ||
-    member.member_id ||
-    member.memberId ||
-    member.signup_id ||
-    member.signupId ||
-    profile.id ||
-    profile.member_id ||
-    profile.memberId ||
-    profile.signup_id ||
-    profile.signupId ||
-    user.id ||
-    session.id ||
-    session.member_id ||
-    session.memberId ||
-    session.signup_id ||
-    session.signupId
-  );
-}
+  const environment = production
+    ? "production"
+    : "stage";
 
-function getSessionEmail(sessionMeta) {
-  const session = sessionMeta?.data || {};
+  const host = production
+    ? "offer.adcrws.com"
+    : "offer.adcrws-stage.com";
 
-  return normalizeEmail(
-    session.member?.email ||
-    session.profile?.email ||
-    session.user?.email ||
-    session.email ||
-    session.userEmail
-  );
-}
+  const path =
+    text(env.ACCESS_OFFERS_ENDPOINT_PATH) ||
+    "/v1/offers";
 
-function getSessionExpiresAt(sessionMeta) {
-  const session = sessionMeta?.data || {};
+  const token =
+    text(env.ACCESS_OFFERS_API_TOKEN);
 
-  const candidates = [
-    session.expires_at,
-    session.expiresAt,
-    session.exp,
-    session.session?.expires_at,
-    session.session?.expiresAt,
-  ];
-
-  for (const value of candidates) {
-    const numeric = Number(value);
-
-    if (
-      Number.isFinite(numeric) &&
-      numeric > 0
-    ) {
-      return numeric;
-    }
-  }
-
-  return 0;
-}
-
-function isSessionExpired(sessionMeta) {
-  const expiresAt = getSessionExpiresAt(sessionMeta);
-
-  if (!expiresAt) {
-    return false;
-  }
-
-  return expiresAt <= Math.floor(Date.now() / 1000);
-}
-
-// -----------------------------------------------------------------------------
-// Existing membership rules
-// -----------------------------------------------------------------------------
-
-function isMemberActive(member) {
-  if (!member) {
-    return false;
-  }
-
-  const status = normalizeStatus(member.status);
-
-  const paymentStatus = normalizeStatus(
-    member.payment_status
-  );
-
-  const membershipStatus = normalizeStatus(
-    member.membership_status
-  );
-
-  const approvalStatus = normalizeStatus(
-    member.approval_status
-  );
-
-  if (
-    INACTIVE_STATUSES.has(status) ||
-    INACTIVE_STATUSES.has(paymentStatus) ||
-    INACTIVE_STATUSES.has(membershipStatus) ||
-    INACTIVE_STATUSES.has(approvalStatus)
-  ) {
-    return false;
-  }
-
-  const paid = ACTIVE_PAYMENT_STATUSES.has(
-    paymentStatus
-  );
-
-  const active =
-    ACTIVE_MEMBER_STATUSES.has(status) ||
-    ACTIVE_MEMBERSHIP_STATUSES.has(membershipStatus) ||
-    ACTIVE_APPROVAL_STATUSES.has(approvalStatus);
-
-  return paid && active;
-}
-
-function isAccessMemberReady(member) {
-  // Historical enrollment metadata only.
-  // This does not gate the live offer request.
-  if (
-    typeof member?.access_perks_ready === "boolean"
-  ) {
-    return member.access_perks_ready;
-  }
-
-  return (
-    normalizeString(
-      member?.access_member_status
-    ).toUpperCase() === "OPEN"
-  );
-}
-
-// -----------------------------------------------------------------------------
-// Member lookup
-// -----------------------------------------------------------------------------
-
-async function findMember({ memberId, email }) {
-  let query = supabaseAdmin
-    .from("signups")
-    .select("*")
-    .limit(1);
-
-  if (memberId) {
-    query = query.eq("id", memberId);
-  } else if (email) {
-    query = query.ilike("email", email);
-  } else {
-    return null;
-  }
-
-  const { data, error } = await query.maybeSingle();
-
-  if (error) {
-    throw createError(
-      "Unable to load your Card Leo membership.",
-      "CARDLEO_MEMBER_LOOKUP_FAILED",
-      503
-    );
-  }
-
-  return data || null;
-}
-
-async function authenticateMember(req, res) {
-  const session = readSessionCookie(req);
-
-  if (!session?.data) {
-    return {
-      member: null,
-
-      response: unauthorized(
-        res,
-        "Please sign in before viewing this offer."
-      ),
-    };
-  }
-
-  if (isSessionExpired(session)) {
-    safelyClearAuthCookies(res);
-
-    return {
-      member: null,
-
-      response: unauthorized(
-        res,
-        "Your Card Leo session expired. Please sign in again."
-      ),
-    };
-  }
-
-  const memberId = getSessionMemberId(session);
-  const email = getSessionEmail(session);
-
-  if (!memberId && !email) {
-    safelyClearAuthCookies(res);
-
-    return {
-      member: null,
-
-      response: unauthorized(
-        res,
-        "Member information is missing from your login session."
-      ),
-    };
-  }
-
-  let member = null;
-
-  if (memberId) {
-    member = await findMember({
-      memberId,
-      email: "",
-    });
-  }
-
-  if (!member?.id && email) {
-    member = await findMember({
-      memberId: "",
-      email,
-    });
-  }
-
-  if (!member?.id) {
-    safelyClearAuthCookies(res);
-
-    return {
-      member: null,
-
-      response: unauthorized(
-        res,
-        "Your Card Leo member record could not be found."
-      ),
-    };
-  }
-
-  if (!isMemberActive(member)) {
-    return {
-      member: null,
-
-      response: forbidden(
-        res,
-        "Your Card Leo membership must be active and paid before offers can be viewed.",
-        "CARDLEO_MEMBERSHIP_NOT_ELIGIBLE",
-        {
-          requiresPayment: true,
-          requires_payment: true,
-
-          redirectTo:
-            "/login.html?payment_required=1&next=%2Fportal%2Fbenefits.html",
-        }
-      ),
-    };
-  }
-
-  return {
-    member,
-    response: null,
-  };
-}
-
-// -----------------------------------------------------------------------------
-// Access configuration
-// -----------------------------------------------------------------------------
-
-function getAccessEnvironment() {
-  const environment = (
-    getEnv("ACCESS_ENVIRONMENT") || "stage"
-  ).toLowerCase();
-
-  if (
-    ["production", "prod", "live"].includes(environment)
-  ) {
-    return "production";
-  }
-
-  if (
-    ["stage", "staging", "test", "sandbox"].includes(environment)
-  ) {
-    return "stage";
-  }
-
-  throw createError(
-    "Access environment must be stage or production.",
-    "ACCESS_OFFERS_CONFIGURATION_REQUIRED",
-    503
-  );
-}
-
-function getOffersConfiguration() {
-  const environment = getAccessEnvironment();
-
-  const expectedHost =
-    environment === "production"
-      ? "offer.adcrws.com"
-      : "offer.adcrws-stage.com";
-
-  const baseUrl =
-    getEnv("ACCESS_OFFERS_API_BASE_URL") ||
-    getEnv("ACCESS_OFFERS_BASE_URL") ||
-    (
-      environment === "production"
-        ? DEFAULT_PRODUCTION_BASE_URL
-        : DEFAULT_STAGE_BASE_URL
-    );
-
-  const endpointPath =
-    getEnv("ACCESS_OFFERS_ENDPOINT_PATH") ||
-    DEFAULT_OFFERS_ENDPOINT_PATH;
+  const base =
+    text(env.ACCESS_OFFERS_API_BASE_URL) ||
+    text(env.ACCESS_OFFERS_BASE_URL) ||
+    `https://${host}`;
 
   let url;
 
   try {
-    url = new URL(baseUrl);
+    url = new URL(base);
   } catch {
-    throw createError(
-      "Access Offers base URL is invalid.",
-      "ACCESS_OFFERS_CONFIGURATION_REQUIRED",
-      503
-    );
+    // Invalid configuration is handled below.
   }
 
-  // Keep credentials restricted to Access's approved host
-  // for the selected environment.
   if (
+    (!production && !stage) ||
+    !token ||
+    !url ||
     url.protocol !== "https:" ||
-    url.hostname !== expectedHost ||
+    url.hostname !== host ||
     url.port ||
     url.username ||
     url.password ||
@@ -746,75 +182,105 @@ function getOffersConfiguration() {
       "/v1/offers",
       "/v1/offers/",
     ].includes(url.pathname) ||
-    !/^\/(?!\/)[a-zA-Z0-9/_-]+$/.test(endpointPath) ||
-    endpointPath
-      .split("/")
-      .some((part) => part === "." || part === "..")
+    !/^\/(?!\/)[a-zA-Z0-9/_-]+$/.test(path)
   ) {
-    throw createError(
-      "Access Offers must use the approved Offers host and endpoint for the configured environment.",
+    throw failure(
+      503,
       "ACCESS_OFFERS_CONFIGURATION_REQUIRED",
-      503
+      "Check the approved Access Offers endpoint, environment and token."
     );
   }
 
-  const token = getEnv("ACCESS_OFFERS_API_TOKEN");
-
-  if (!token) {
-    throw createError(
-      "Access Offers API token is not configured.",
-      "ACCESS_OFFERS_CONFIGURATION_REQUIRED",
-      503
-    );
-  }
-
-  url.pathname = endpointPath;
+  url.pathname = path;
 
   return {
     environment,
-    token,
     url,
+    token,
   };
 }
 
-// -----------------------------------------------------------------------------
-// Offer key
-// -----------------------------------------------------------------------------
+// ============================================================================
+// ACCESS PROVIDER ERRORS
+// ============================================================================
 
-function getRequestedOfferKey(req) {
-  const query = req.query || {};
+function providerFailure(providerStatus, body) {
+  if (providerStatus === 503) {
+    const endpointMissing =
+      text(body).toLowerCase() === "no valid endpoint";
 
-  return normalizeString(
-    firstValue(
-      query.offer_key ??
-      query.offerKey ??
-      query.id
-    )
+    return failure(
+      503,
+
+      endpointMissing
+        ? "ACCESS_OFFERS_ENDPOINT_UNAVAILABLE"
+        : "ACCESS_OFFERS_SERVICE_UNAVAILABLE",
+
+      endpointMissing
+        ? "Card Leo support must verify the configured Access Offers endpoint."
+        : "The Access Offers service is currently unavailable.",
+
+      providerStatus
+    );
+  }
+
+  if (providerStatus === 429) {
+    return failure(
+      429,
+      "ACCESS_OFFERS_RATE_LIMITED",
+      "Access is receiving too many requests. Please try again shortly.",
+      providerStatus
+    );
+  }
+
+  if (providerStatus === 504) {
+    return failure(
+      504,
+      "ACCESS_OFFER_TIMEOUT",
+      "Access took too long to load this offer.",
+      providerStatus
+    );
+  }
+
+  const message = [401, 403].includes(providerStatus)
+    ? "Access did not authorize this offer request. Card Leo support must verify the Access environment, program access and member record."
+    : "Access could not load this offer. Please try again.";
+
+  return failure(
+    502,
+    "ACCESS_OFFER_PROVIDER_ERROR",
+    message,
+    providerStatus
   );
 }
 
-function isValidOfferKey(value) {
-  return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value);
-}
+// ============================================================================
+// FETCH INDIVIDUAL ACCESS OFFER
+// ============================================================================
 
-// -----------------------------------------------------------------------------
-// Exact provider offer lookup
-// -----------------------------------------------------------------------------
-
-async function fetchMemberOffer({
-  configuration,
+async function fetchMemberOffer(
+  config,
   memberKey,
   offerKey,
-}) {
-  const url = new URL(configuration.url.toString());
+  fetchImpl
+) {
+  const url = new URL(config.url);
 
   url.searchParams.set(
     "access_token",
-    configuration.token
+    config.token
   );
 
-  url.searchParams.set("member_key", memberKey);
-  url.searchParams.set("offer_key", offerKey);
+  url.searchParams.set(
+    "member_key",
+    memberKey
+  );
+
+  url.searchParams.set(
+    "offer_key",
+    offerKey
+  );
+
   url.searchParams.set("all_offers", "true");
   url.searchParams.set("page", "1");
   url.searchParams.set("per_page", "1");
@@ -822,12 +288,16 @@ async function fetchMemberOffer({
 
   const controller = new AbortController();
 
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(),
+    REQUEST_TIMEOUT_MS
+  );
+
+  let response;
+  let data;
 
   try {
-    const response = await fetch(url, {
+    response = await fetchImpl(url, {
       method: "GET",
 
       headers: {
@@ -840,534 +310,765 @@ async function fetchMemberOffer({
     });
 
     if (!response.ok) {
-      let code = "ACCESS_OFFER_PROVIDER_ERROR";
-      let status = 502;
+      const body = response.status === 503
+        ? await response.text().catch(() => "")
+        : "";
 
-      let message =
-        "Access could not load this offer. Please try again.";
-
-      if (response.status === 503) {
-        status = 503;
-        code = "ACCESS_OFFERS_SERVICE_UNAVAILABLE";
-
-        message =
-          "The Access Offers service is unavailable. Please try again later.";
-
-        const body = await response
-          .text()
-          .catch(() => "");
-
-        if (
-          body.trim().toLowerCase() === "no valid endpoint"
-        ) {
-          code = "ACCESS_OFFERS_ENDPOINT_UNAVAILABLE";
-
-          message =
-            "The Access Offers endpoint is unavailable. Card Leo support must verify the configured Offers hostname and path for the selected environment.";
-        }
-      } else if (response.status === 429) {
-        status = 429;
-        code = "ACCESS_OFFERS_RATE_LIMITED";
-
-        message =
-          "Access is receiving too many requests. Please try again shortly.";
-      } else if (response.status === 504) {
-        status = 504;
-        code = "ACCESS_OFFER_TIMEOUT";
-
-        message =
-          "Access took too long to load this offer. Please try again.";
-      } else if (
-        response.status === 401 ||
-        response.status === 403
-      ) {
-        // Provider authentication errors must not trigger
-        // a Card Leo login redirect.
-        message =
-          "Access did not authorize this offer request. Card Leo support must verify the Access environment, token, program access, and member record.";
-      } else if (response.status === 404) {
-        message =
-          "Access could not find the requested resource. Card Leo support must verify the Offers endpoint and member record.";
-      }
-
-      const error = createError(
-        message,
-        code,
-        status
+      throw providerFailure(
+        response.status,
+        body
       );
-
-      error.providerStatus = response.status;
-
-      throw error;
     }
-
-    let data;
 
     try {
       data = await response.json();
     } catch {
-      throw createError(
-        "Access returned an unreadable offer response.",
+      throw failure(
+        502,
         "ACCESS_OFFER_RESPONSE_INVALID",
-        502
+        "Access returned an unreadable offer response."
       );
     }
-
-    const rows = Array.isArray(data?.offers)
-      ? data.offers
-      : Array.isArray(data?.data?.offers)
-        ? data.data.offers
-        : null;
-
-    if (!rows) {
-      throw createError(
-        "Access returned an unexpected offer response.",
-        "ACCESS_OFFER_RESPONSE_INVALID",
-        502
-      );
-    }
-
-    const offer = rows.find(
-      (row) =>
-        isObject(row) &&
-        normalizeString(row.offer_key) === offerKey
-    );
-
-    if (!offer) {
-      throw createError(
-        "This offer is not available to your Access membership.",
-        "ACCESS_OFFER_NOT_FOUND",
-        404
-      );
-    }
-
-    return offer;
   } catch (error) {
     if (controller.signal.aborted) {
-      throw createError(
-        "Access took too long to load this offer.",
+      throw failure(
+        504,
         "ACCESS_OFFER_TIMEOUT",
-        504
+        "Access took too long to load this offer."
       );
     }
 
-    if (
-      typeof error?.code === "string" &&
-      error.code.startsWith("ACCESS_")
-    ) {
+    if (error?.httpStatus) {
       throw error;
     }
 
-    throw createError(
-      "Unable to connect to Access right now.",
+    throw failure(
+      502,
       "ACCESS_OFFER_CONNECTION_FAILED",
-      502
+      "Unable to connect to Access right now."
     );
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(timer);
   }
-}
 
-// -----------------------------------------------------------------------------
-// Safe provider-data mapping
-// -----------------------------------------------------------------------------
+  const rows = [
+    data?.offers,
+    data?.data?.offers,
+    data?.results,
+    data?.data?.results,
+    data?.response?.offers,
+  ].find(Array.isArray);
 
-function normalizeLocation(value) {
-  if (!isObject(value)) {
-    return null;
+  if (!rows) {
+    throw failure(
+      502,
+      "ACCESS_OFFER_RESPONSE_INVALID",
+      "Access returned an unexpected offer response."
+    );
+  }
+
+  // Require an exact provider offer identifier.
+
+  const raw = rows.find(
+    (row) =>
+      isObject(row) &&
+      text(
+        row.offer_key ??
+        row.offerKey ??
+        row.offer_id ??
+        row.offerId ??
+        row.id
+      ) === offerKey
+  );
+
+  const normalized = raw
+    ? normalizeAccessOffer(raw)
+    : null;
+
+  if (
+    !normalized ||
+    normalized.accessOfferId !== offerKey ||
+    normalized.active === false
+  ) {
+    throw failure(
+      404,
+      "ACCESS_OFFER_NOT_FOUND",
+      "This offer is not available to your Access membership."
+    );
   }
 
   return {
-    id: safeText(
-      value.location_key || value.id
-    ),
-
-    name:
-      safeText(value.name),
-
-    address: safeText(
-      value.address ||
-      value.address_1 ||
-      value.address1 ||
-      value.street_address
-    ),
-
-    address2: safeText(
-      value.address_2 || value.address2
-    ),
-
-    city: safeText(
-      value.city_locality || value.city
-    ),
-
-    state: safeText(
-      value.state_region || value.state
-    ),
-
-    postalCode: safeText(
-      value.postal_code || value.zip
-    ),
-
-    country:
-      safeText(value.country),
-
-    phone:
-      safeText(value.phone),
+    raw,
+    normalized,
   };
 }
 
-function normalizeCategories(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
+// ============================================================================
+// MAP COMPLETE OFFER DETAILS
+// ============================================================================
 
-  return value
-    .map((category) => {
-      if (
-        typeof category === "string" ||
-        typeof category === "number"
-      ) {
-        return {
-          id: safeText(category),
-          name: safeText(category),
-        };
-      }
+function mapOfferForPortal(raw, normalized) {
+  const safe =
+    sanitizeAccessOfferForPortal(normalized);
 
-      if (!isObject(category)) {
-        return null;
-      }
+  const merchant =
+    safe.merchant || {};
 
-      return {
-        id: safeText(
-          category.category_key ||
-          category.id ||
-          category.key
-        ),
+  const offerKey =
+    normalized.accessOfferId;
 
-        name: safeText(
-          category.name || category.title
-        ),
-      };
-    })
-    .filter(Boolean);
-}
+  const merchantName = text(
+    safe.businessName ||
+    safe.merchantName ||
+    merchant.name
+  );
 
-function mapOfferForPortal(raw) {
-  // Use the updated shared helper for names, descriptions, combined terms,
-  // redemption instructions, and full participating-location addresses.
-  const normalized = normalizeAccessOffer(raw);
+  const logo = safeHttpsUrl(
+    merchant.logo || safe.logo
+  );
 
-  if (!normalized || !normalized.accessOfferId) {
-    throw createError(
-      "Access returned an offer without a valid identifier.",
-      "ACCESS_OFFER_RESPONSE_INVALID",
-      502
-    );
-  }
+  const image =
+    safeHttpsUrl(safe.image) || logo;
 
-  const safe = sanitizeAccessOfferForPortal(normalized);
-  const offerKey = normalized.accessOfferId;
-  const merchant = safe.merchant || {};
-  const logoUrl = safeHttpsUrl(merchant.logo);
-  const imageUrl = safeHttpsUrl(safe.image) || logoUrl;
-
-  const categoryName = safeText(
+  const categoryName = text(
     raw.category_name ||
-    (typeof raw.category === "string" ? raw.category : raw.category?.name) ||
+    (
+      typeof raw.category === "string"
+        ? raw.category
+        : raw.category?.name
+    ) ||
     safe.categoryName
   );
 
-  const locations = (safe.locations || []).map((location) => ({
-    ...location,
+  // --------------------------------------------------------------------------
+  // Complete participating-location addresses
+  // --------------------------------------------------------------------------
 
-    // Preserve the address alias consumed by existing detail pages.
-    address: safeText(location.address1),
-    address1: safeText(location.address1),
-    address2: safeText(location.address2),
-    city: safeText(location.city),
-    state: safeText(location.state),
-    postalCode: safeText(location.postalCode),
-    postal_code: safeText(location.postalCode),
-    country: safeText(location.country),
+  const locations = (safe.locations || []).map(
+    (location) => ({
+      ...location,
 
-    fullAddress: [
-      location.address1,
-      location.address2,
-      location.city,
-      location.state,
-      location.postalCode,
-      location.country,
-    ].map(safeText).filter(Boolean).join(", "),
+      address:
+        text(location.address1),
 
-    website: safeHttpsUrl(location.website),
-  }));
+      address1:
+        text(location.address1),
+
+      address2:
+        text(location.address2),
+
+      city:
+        text(location.city),
+
+      state:
+        text(location.state),
+
+      postalCode:
+        text(location.postalCode),
+
+      postal_code:
+        text(location.postalCode),
+
+      country:
+        text(location.country),
+
+      fullAddress:
+        text(location.fullAddress) ||
+        [
+          location.address1,
+          location.address2,
+          location.city,
+          location.state,
+          location.postalCode,
+          location.country,
+        ]
+          .map(text)
+          .filter(Boolean)
+          .join(", "),
+
+      website:
+        safeHttpsUrl(location.website),
+    })
+  );
+
+  const redemption =
+    safe.redemption || {};
 
   return {
     ...safe,
+
+    // Offer identifiers
 
     id: offerKey,
     accessOfferId: offerKey,
     offerKey,
     offer_key: offerKey,
 
-    name: safe.title,
-    description: safe.description || "",
-    shortDescription: safe.shortDescription || "",
-    terms: safe.terms || "",
-    termsAndConditions: safe.terms || "",
+    // General offer information
 
-    image: imageUrl,
-    imageUrl,
-    image_url: imageUrl,
+    name:
+      safe.title,
 
-    images: (safe.images || [])
-      .map(safeHttpsUrl)
-      .filter(Boolean),
+    description:
+      safe.description || "",
 
-    logo: logoUrl,
-    merchantName: merchant.name || safe.merchantName || "",
-    storeName: merchant.name || safe.merchantName || "",
-    merchantDescription: merchant.description || "",
+    shortDescription:
+      safe.shortDescription || "",
+
+    terms:
+      safe.terms || "",
+
+    termsAndConditions:
+      safe.terms || "",
+
+    // Images and merchant branding
+
+    image,
+
+    imageUrl:
+      image,
+
+    image_url:
+      image,
+
+    images:
+      (safe.images || [])
+        .map(safeHttpsUrl)
+        .filter(Boolean),
+
+    logo,
+
+    // Business name compatibility
+
+    businessName:
+      merchantName,
+
+    merchantName,
+
+    storeName:
+      merchantName,
+
+    merchantDescription:
+      merchant.description || "",
 
     merchant: {
       ...merchant,
-      name: merchant.name || safe.merchantName || "",
-      logo: logoUrl,
-      logoUrl,
-      website: safeHttpsUrl(merchant.website),
 
-      images: (merchant.images || [])
-        .map(safeHttpsUrl)
-        .filter(Boolean),
+      name:
+        merchantName,
+
+      logo,
+
+      logoUrl:
+        logo,
+
+      website:
+        safeHttpsUrl(merchant.website),
+
+      images:
+        (merchant.images || [])
+          .map(safeHttpsUrl)
+          .filter(Boolean),
 
       locations,
     },
 
-    category: categoryName,
+    // Offer categories
+
+    category:
+      categoryName,
+
     categoryName,
-    categories: safe.categories || [],
+
+    categories:
+      safe.categories || [],
+
+    // Participating locations
+
     locations,
 
-    national: raw.national_offer === true,
+    national:
+      raw.national_offer === true,
 
-    startDate: safe.startsAt,
-    endDate: safe.expiresAt,
+    // Offer dates
+
+    startDate:
+      safe.startsAt,
+
+    endDate:
+      safe.expiresAt,
+
+    // Redemption instructions
 
     redemptionMethod:
-      safe.redemption?.method || "",
+      redemption.method || "",
 
     redemptionInstructions:
-      safe.redemption?.instructions || "",
+      redemption.instructions || "",
 
-    // Preserve instructions and presence flags, not actual redemption
-    // URLs, serialized codes, barcodes, or QR credentials.
+    redemptionTypes:
+      redemption.types || [],
+
     redemption: {
-      ...safe.redemption,
-      endpoint: "/api/access/redeem-offer",
+      ...redemption,
+
+      instructionsByType:
+        redemption.instructionsByType || [],
+
+      endpoint:
+        REDEEM_ENDPOINT,
+
       offerKey,
     },
 
-    // Detail loading alone does not establish redemption availability.
+    // Claiming an offer is a separate authorized request.
+
     claimable: false,
 
     detailsUrl:
-      `/portal/offer.html?offer_key=${encodeURIComponent(offerKey)}`,
+      `/portal/offer.html?offer_key=${encodeURIComponent(
+        offerKey
+      )}`,
   };
 }
 
-// -----------------------------------------------------------------------------
-// Handler
-// -----------------------------------------------------------------------------
+// ============================================================================
+// ACCESS OFFER API HANDLER
+// ============================================================================
 
-export default async function handler(req, res) {
-  applyPrivateHeaders(res);
+export function createAccessOfferHandler({
+  authenticate = getAuthenticatedMember,
 
-  if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
+  getClient = async () =>
+    (await import("../../lib/supabase-admin.js"))
+      .supabaseAdmin,
 
-    return sendFailure(
-      res,
-      405,
-      "Method not allowed. Use GET.",
-      "METHOD_NOT_ALLOWED"
-    );
-  }
+  fetchImpl = (...args) => fetch(...args),
 
-  try {
-    const {
-      member,
-      response,
-    } = await authenticateMember(req, res);
+  env = process.env,
+} = {}) {
+  return async function handler(req, res) {
+    applyPrivateHeaders(res);
 
-    if (!member) {
-      return response;
+    // ------------------------------------------------------------------------
+    // Validate HTTP method
+    // ------------------------------------------------------------------------
+
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+
+      return sendFailure(
+        res,
+        405,
+        "METHOD_NOT_ALLOWED",
+        "Method not allowed. Use GET."
+      );
     }
 
-    const offerKey = getRequestedOfferKey(req);
+    // ------------------------------------------------------------------------
+    // Authenticate member
+    // ------------------------------------------------------------------------
 
-    if (!offerKey || !isValidOfferKey(offerKey)) {
+    let context;
+
+    try {
+      context = await authenticate(req);
+    } catch (error) {
+      if (error?.status === 401) {
+        return sendFailure(
+          res,
+          401,
+          "CARDLEO_AUTH_REQUIRED",
+          "Please sign in before viewing this offer.",
+          {
+            authenticated: false,
+            login: "/login.html",
+          }
+        );
+      }
+
+      return sendFailure(
+        res,
+        503,
+        "MEMBER_ACCESS_UNAVAILABLE",
+        "Unable to verify your membership right now."
+      );
+    }
+
+    const identity =
+      context?.member;
+
+    const eligibility =
+      context?.entitlements;
+
+    // ------------------------------------------------------------------------
+    // Validate authenticated membership
+    // ------------------------------------------------------------------------
+
+    if (
+      !identity?.id ||
+      !isObject(eligibility) ||
+      !["regular", "founder"].includes(
+        eligibility.membershipType
+      ) ||
+      [
+        "canAccessPortal",
+        "canUseBenefits",
+        "membershipActive",
+        "isLifetimeFounder",
+        "requiresMonthlyPayment",
+      ].some(
+        (key) =>
+          typeof eligibility[key] !== "boolean"
+      )
+    ) {
+      return sendFailure(
+        res,
+        503,
+        "MEMBER_ACCESS_UNAVAILABLE",
+        "Unable to verify your membership right now."
+      );
+    }
+
+    const founder =
+      eligibility.membershipType === "founder";
+
+    // ------------------------------------------------------------------------
+    // Regular and lifetime founder eligibility
+    // ------------------------------------------------------------------------
+
+    if (
+      !eligibility.canAccessPortal ||
+      !eligibility.canUseBenefits ||
+      !eligibility.membershipActive ||
+      (
+        founder &&
+        !eligibility.isLifetimeFounder
+      )
+    ) {
+      const requiresPayment =
+        !founder &&
+        eligibility.canAccessPortal &&
+        eligibility.requiresMonthlyPayment &&
+        !eligibility.membershipActive;
+
+      return sendFailure(
+        res,
+        403,
+        "CARDLEO_MEMBERSHIP_NOT_ELIGIBLE",
+        "Your membership does not currently allow benefits access.",
+        {
+          authenticated: true,
+
+          benefitsPage:
+            BENEFITS_PAGE,
+
+          requiresPayment,
+
+          requires_payment:
+            requiresPayment,
+
+          redirectTo: founder
+            ? "/founders.html"
+            : "/login.html?payment_required=1&next=%2Fportal%2Fbenefits.html",
+        }
+      );
+    }
+
+    // ------------------------------------------------------------------------
+    // Requested offer identifier
+    // ------------------------------------------------------------------------
+
+    const query = req.query || {};
+
+    const offerKey = text(
+      query.offer_key ??
+      query.offerKey ??
+      query.id
+    );
+
+    if (!validOfferKey(offerKey)) {
       return sendFailure(
         res,
         400,
-        "Provide a valid offer_key.",
-        "ACCESS_OFFER_KEY_INVALID"
+        "ACCESS_OFFER_KEY_INVALID",
+        "Provide a valid offer_key."
       );
     }
 
-    const accessMemberStatus = normalizeString(
-      member.access_member_status
-    ).toUpperCase();
+    // ------------------------------------------------------------------------
+    // Reload current membership information
+    // ------------------------------------------------------------------------
 
-    // Explicit suspension blocks access.
-    // Historical sync_failed metadata alone does not.
-    if (
-      ["SUSPEND", "SUSPENDED"].includes(accessMemberStatus)
-    ) {
-      return forbidden(
-        res,
-        "Your Access Perks membership is suspended. Please contact Card Leo support.",
-        "ACCESS_MEMBER_SUSPENDED",
-        {
-          access: {
-            ready: false,
+    let member;
 
-            memberStatus:
-              accessMemberStatus,
+    try {
+      const client = await getClient();
 
-            syncEndpoint:
-              "/api/access/sync-member",
-          },
-        }
-      );
-    }
+      const result = await client
+        .from("signups")
+        .select("*")
+        .eq("id", identity.id)
+        .maybeSingle();
 
-    // Always use the permanent identifier saved in Supabase.
-    // Do not accept a member key from browser query parameters.
-    const memberKey = normalizeString(
-      member.access_member_identifier
-    );
-
-    if (!memberKey) {
-      return forbidden(
-        res,
-        "Your Card Leo account is missing its permanent Access member identifier. Please contact Card Leo support.",
-        "ACCESS_MEMBER_IDENTIFIER_MISSING",
-        {
-          access: {
-            ready: false,
-
-            syncEndpoint:
-              "/api/access/sync-member",
-          },
-        }
-      );
-    }
-
-    const configuration = getOffersConfiguration();
-
-    const rawOffer = await fetchMemberOffer({
-      configuration,
-      memberKey,
-      offerKey,
-    });
-
-    const offer = mapOfferForPortal(rawOffer);
-
-    return sendJson(res, 200, {
-      success: true,
-      ok: true,
-      authenticated: true,
-      message: "Access offer loaded.",
-
-      access: {
-        ready: true,
-
-        environment:
-          configuration.environment,
-
-        catalogReady: true,
-
-        memberStatus: isAccessMemberReady(member)
-          ? normalizeString(member.access_member_status) || "OPEN"
-          : "catalog_ready",
-
-        amtMemberStatus:
-          normalizeString(member.access_member_status) || "pending",
-
-        amtPerksReady:
-          isAccessMemberReady(member),
-      },
-
-      offer,
-
-      // Preserve the existing compatibility alias.
-      benefit: offer,
-
-      links: {
-        offers:
-          "/api/access/offers",
-
-        offer:
-          `/api/access/offer?offer_key=${encodeURIComponent(offerKey)}`,
-
-        redeemOffer:
-          "/api/access/redeem-offer",
-
-        benefits:
-          DEFAULT_BENEFITS_URL,
-
-        offerPage:
-          offer.detailsUrl,
-
-        sso:
-          "/api/access/sso",
-      },
-
-      fetchedAt:
-        new Date().toISOString(),
-    });
-  } catch (error) {
-    const status =
-      Number.isInteger(error?.status) &&
-      error.status >= 400 &&
-      error.status <= 599
-        ? error.status
-        : 500;
-
-    // Never log the provider request URL.
-    // It contains the Access API token.
-    console.error(
-      "Card Leo Access offer details failed:",
-      {
-        code:
-          error?.code || "ACCESS_OFFER_FAILED",
-
-        status,
-
-        providerStatus:
-          error?.providerStatus || null,
+      if (
+        result.error ||
+        result.data?.id !== identity.id
+      ) {
+        throw new Error("Member unavailable");
       }
-    );
 
-    return sendFailure(
-      res,
-      status,
+      member = result.data;
+    } catch {
+      return sendFailure(
+        res,
+        503,
+        "CARDLEO_MEMBER_LOOKUP_FAILED",
+        "Unable to load your Card Leo membership."
+      );
+    }
 
-      status === 500
-        ? "Unable to load this Card Leo offer right now."
-        : error.message,
+    // ------------------------------------------------------------------------
+    // Confirm membership information is current
+    // ------------------------------------------------------------------------
 
-      error?.code || "ACCESS_OFFER_FAILED",
+    const blocked = [
+      "blocked",
+      "banned",
+      "disabled",
+      "suspended",
+      "paused",
+      "denied",
+      "rejected",
+      "closed",
+      "deleted",
+      "fraud",
+      "canceled",
+      "cancelled",
+    ];
 
-      {
+    if (
+      [
+        "status",
+        "payment_status",
+        "membership_status",
+        "access_member_status",
+      ].some(
+        (key) =>
+          status(member[key]) !==
+          status(identity[key])
+      ) ||
+
+      blocked.includes(
+        status(member.account_status)
+      ) ||
+
+      text(member.access_member_identifier) !==
+        text(identity.access_member_identifier)
+    ) {
+      return sendFailure(
+        res,
+        503,
+        "MEMBER_SNAPSHOT_CHANGED",
+        "Your membership changed. Please try again."
+      );
+    }
+
+    // ------------------------------------------------------------------------
+    // Validate member Access status and permanent identifier
+    // ------------------------------------------------------------------------
+
+    const memberStatus =
+      text(member.access_member_status)
+        .toUpperCase();
+
+    const memberKey =
+      text(member.access_member_identifier);
+
+    if (
+      ["SUSPEND", "SUSPENDED"].includes(
+        memberStatus
+      ) ||
+      !memberKey
+    ) {
+      const suspended = [
+        "SUSPEND",
+        "SUSPENDED",
+      ].includes(memberStatus);
+
+      return sendFailure(
+        res,
+        403,
+
+        suspended
+          ? "ACCESS_MEMBER_SUSPENDED"
+          : "ACCESS_MEMBER_IDENTIFIER_MISSING",
+
+        suspended
+          ? "Your Access Perks membership is suspended. Please contact Card Leo support."
+          : "Your Card Leo account is missing its permanent Access member identifier.",
+
+        {
+          authenticated: true,
+
+          benefitsPage:
+            BENEFITS_PAGE,
+
+          access: {
+            ready: false,
+
+            memberStatus,
+
+            syncEndpoint:
+              "/api/access/sync-member",
+          },
+        }
+      );
+    }
+
+    // ------------------------------------------------------------------------
+    // Request Access offer details
+    // ------------------------------------------------------------------------
+
+    try {
+      const config =
+        configuration(env);
+
+      const {
+        raw,
+        normalized,
+      } = await fetchMemberOffer(
+        config,
+        memberKey,
+        offerKey,
+        fetchImpl
+      );
+
+      const offer =
+        mapOfferForPortal(
+          raw,
+          normalized
+        );
+
+      const amtReady =
+        typeof member.access_perks_ready === "boolean"
+          ? member.access_perks_ready
+          : memberStatus === "OPEN";
+
+      // ----------------------------------------------------------------------
+      // Complete offer response
+      // ----------------------------------------------------------------------
+
+      return sendJson(res, 200, {
+        success: true,
+
+        ok: true,
+
+        authenticated: true,
+
+        message:
+          "Access offer loaded.",
+
         access: {
-          ready: false,
-          catalogReady: false,
+          ready:
+            true,
+
+          environment:
+            config.environment,
+
+          catalogReady:
+            true,
+
+          memberStatus:
+            amtReady
+              ? text(member.access_member_status) ||
+                "OPEN"
+              : "catalog_ready",
+
+          amtMemberStatus:
+            text(member.access_member_status) ||
+            "pending",
+
+          amtPerksReady:
+            amtReady,
+        },
+
+        offer,
+
+        // Compatibility with existing benefit pages.
+
+        benefit:
+          offer,
+
+        links: {
+          offers:
+            "/api/access/offers",
+
+          offer:
+            `/api/access/offer?offer_key=${encodeURIComponent(
+              offerKey
+            )}`,
+
+          redeemOffer:
+            REDEEM_ENDPOINT,
+
+          benefits:
+            BENEFITS_PAGE,
+
+          offerPage:
+            offer.detailsUrl,
+
+          sso:
+            "/api/access/sso",
+        },
+
+        fetchedAt:
+          new Date().toISOString(),
+      });
+    } catch (error) {
+      const httpStatus =
+        error?.httpStatus || 500;
+
+      const code =
+        error?.httpStatus
+          ? error.code
+          : "ACCESS_OFFER_FAILED";
+
+      console.error(
+        "Card Leo Access offer details failed",
+        {
+          code,
 
           status:
+            httpStatus,
+
+          providerStatus:
             error?.providerStatus || null,
-        },
-      }
-    );
-  }
+        }
+      );
+
+      return sendFailure(
+        res,
+        httpStatus,
+        code,
+
+        error?.httpStatus
+          ? error.message
+          : "Unable to load this Card Leo offer right now.",
+
+        {
+          access: {
+            ready: false,
+
+            catalogReady: false,
+
+            status:
+              error?.providerStatus || null,
+          },
+        }
+      );
+    }
+  };
 }
+
+export default createAccessOfferHandler();

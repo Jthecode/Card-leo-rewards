@@ -1,1863 +1,1228 @@
 // api/access/sync-member.js
-
-import { supabaseAdmin } from "../../lib/supabase-admin.js";
+// ============================================================
+// CARD LEO REWARDS
+// FILE 106 — ACCESS AMT MEMBER SYNCHRONIZATION
+// ============================================================
+//
+// GET  /api/access/sync-member
+// POST /api/access/sync-member
+//
+// Supports:
+// - Verified member authentication
+// - Administrator member management
+// - Regular and lifetime founder memberships
+// - Access OPEN and SUSPEND status
+// - Failed synchronization retries
+// - Pending provider confirmation
+// - Concurrent request protection
+// - Secure Supabase status updates
+//
+// ============================================================
 
 import {
   OPEN_STATUS,
   SUSPEND_STATUS,
-  buildAccessAmtImportPayload,
   buildMemberCustomerIdentifier,
-  getAccessAmtConfigForDebug,
-  getDesiredAccessMemberStatus,
-  isAccessActiveMember,
-  syncMemberAccessState,
-  syncMemberToAccessAmt,
-  suspendMemberInAccessAmt,
+  getVerifiedAccessMemberState,
+  safeSyncMemberAccessState,
   validateAccessAmtConfiguration,
 } from "../../lib/access-amt.js";
 
-/* ==========================================================================
-   CARD LEO REWARDS
-   STEP #16
-   ACCESS AMT MEMBER SYNC ENDPOINT
+import {
+  getAuthenticatedMember,
+} from "../../lib/member-entitlements.js";
 
-   ROUTE
-   -----
-   POST /api/access/sync-member
+import {
+  authenticateAdmin,
+  ADMIN_PERMISSIONS,
+} from "../../lib/admin-auth.js";
 
-   OPTIONAL DEBUG / TEST
-   ---------------------
-   GET /api/access/sync-member?email=member@example.com&dry_run=1&debug=1
+import {
+  adminRateLimit,
+} from "../../lib/rate-limit.js";
 
-   PURPOSE
-   -------
-   Sync a Card Leo member with Access Development AMT.
+// ============================================================
+// CONFIGURATION
+// ============================================================
 
-   The same approved Access endpoint is used for:
+const UUID =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
-   - NEW MEMBER
-   - MEMBER UPDATE
-   - MEMBER SUSPEND
+const IN_PROGRESS =
+  "ACCESS_SYNC_IN_PROGRESS";
 
-   Access AMT endpoint:
-   --------------------
-   Stage:
-     https://amt-stage.accessdevelopment.com/api/v1/imports
+const PENDING =
+  "ACCESS_AMT_IMPORT_PENDING";
 
-   Production:
-     https://amt.accessdevelopment.com/api/v1/imports
+// ============================================================
+// GENERAL UTILITIES
+// ============================================================
 
-   AUTOMATIC STATUS RULE
-   ---------------------
-   Active / paid Card Leo member
-       ↓
-   Access member_status = OPEN
+function text(value) {
+  return typeof value === "string"
+    ? value.trim()
+    : "";
+}
 
-   Inactive / cancelled / unpaid / suspended member
-       ↓
-   Access member_status = SUSPEND
+function status(value) {
+  return text(value).toUpperCase();
+}
 
-   IMPORTANT
-   ---------
-   This endpoint does NOT:
+// ============================================================
+// API RESPONSES
+// ============================================================
 
-   - create rewards
-   - create allowances
-   - alter Growth Pool
-   - create Lithic cards
-   - retrieve Access offers
-
-============================================================================ */
-
-/* ==========================================================================
-   CONFIG
-============================================================================ */
-
-const DEFAULT_TIMEOUT_MS = 20000;
-
-/* ==========================================================================
-   RESPONSE HELPERS
-============================================================================ */
-
-function sendJson(
+function reply(
   res,
-  statusCode,
-  payload
+  httpStatus,
+  code,
+  message,
+  extra = {}
 ) {
-  res.statusCode =
-    statusCode;
-
-  res.setHeader(
-    "Content-Type",
-    "application/json; charset=utf-8"
-  );
-
-  res.setHeader(
-    "Cache-Control",
-    "no-store, no-cache, must-revalidate, proxy-revalidate"
-  );
-
-  res.setHeader(
-    "Pragma",
-    "no-cache"
-  );
-
-  res.setHeader(
-    "Expires",
-    "0"
-  );
+  res.statusCode = httpStatus;
 
   return res.end(
-    JSON.stringify(
-      payload
+    JSON.stringify({
+      success:
+        httpStatus >= 200 &&
+        httpStatus < 300,
+
+      ok:
+        httpStatus >= 200 &&
+        httpStatus < 300,
+
+      code,
+
+      message,
+
+      ...extra,
+    })
+  );
+}
+
+// ============================================================
+// SAFE MEMBER RESPONSE
+// ============================================================
+
+function safeMember(member) {
+  return {
+    id: member.id,
+
+    first_name:
+      text(member.first_name),
+
+    last_name:
+      text(member.last_name),
+
+    email:
+      text(member.email),
+
+    status:
+      text(member.status),
+
+    payment_status:
+      text(member.payment_status),
+
+    membership_status:
+      text(member.membership_status),
+
+    access_member_identifier:
+      text(member.access_member_identifier),
+
+    access_member_status:
+      text(member.access_member_status),
+
+    access_perks_ready:
+      member.access_perks_ready === true,
+
+    access_synced_at:
+      member.access_synced_at || null,
+  };
+}
+
+// ============================================================
+// REQUEST VALIDATION
+// ============================================================
+
+function readInput(req) {
+  let body = req.body ?? {};
+
+  if (typeof body === "string") {
+    if (body.length > 4096) {
+      throw new Error("Invalid request body.");
+    }
+
+    body = JSON.parse(body);
+  }
+
+  const query = req.query ?? {};
+
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+
+    !query ||
+    typeof query !== "object" ||
+    Array.isArray(query)
+  ) {
+    throw new Error("Invalid request input.");
+  }
+
+  const input = {
+    ...query,
+    ...body,
+  };
+
+  const allowed = new Set([
+    "id",
+    "member_id",
+    "memberId",
+    "email",
+    "email_address",
+    "emailAddress",
+    "action",
+    "dry_run",
+    "dryRun",
+    "debug",
+  ]);
+
+  if (
+    Object.keys(input).some(
+      key => !allowed.has(key)
     )
+  ) {
+    throw new Error(
+      "Invalid synchronization option."
+    );
+  }
+
+  const ids = [
+    input.id,
+    input.member_id,
+    input.memberId,
+  ].filter(
+    value => value != null
   );
-}
 
-function badRequest(
-  res,
-  message,
-  extra = {}
-) {
-  return sendJson(
-    res,
-    400,
-    {
-      success: false,
-      ok: false,
-      message,
-      ...extra,
-    }
+  const emails = [
+    input.email,
+    input.email_address,
+    input.emailAddress,
+  ].filter(
+    value => value != null
   );
-}
 
-function notFound(
-  res,
-  message,
-  extra = {}
-) {
-  return sendJson(
-    res,
-    404,
-    {
-      success: false,
-      ok: false,
-      message,
-      ...extra,
-    }
-  );
-}
+  if (
+    ids.some(
+      value =>
+        !UUID.test(text(value))
+    ) ||
 
-function serviceUnavailable(
-  res,
-  message,
-  extra = {}
-) {
-  return sendJson(
-    res,
-    503,
-    {
-      success: false,
-      ok: false,
-      message,
-      ...extra,
-    }
-  );
-}
+    emails.some(
+      value =>
+        !/^[^\s@%_]+@[^\s@%_]+\.[^\s@%_]+$/.test(
+          text(value)
+        )
+    ) ||
 
-function serverError(
-  res,
-  message,
-  extra = {}
-) {
-  return sendJson(
-    res,
-    500,
-    {
-      success: false,
-      ok: false,
-      message,
-      ...extra,
-    }
-  );
-}
+    new Set(
+      ids.map(
+        value =>
+          text(value).toLowerCase()
+      )
+    ).size > 1 ||
 
-/* ==========================================================================
-   BASIC HELPERS
-============================================================================ */
+    new Set(
+      emails.map(
+        value =>
+          text(value).toLowerCase()
+      )
+    ).size > 1 ||
 
-function normalizeString(
-  value
-) {
-  return String(
-    value ?? ""
-  ).trim();
-}
+    (ids.length && emails.length)
+  ) {
+    throw new Error(
+      "Invalid member selector."
+    );
+  }
 
-function normalizeEmail(
-  value
-) {
-  return normalizeString(
-    value
+  const action = text(
+    input.action || "auto"
   ).toLowerCase();
-}
-
-function normalizeLower(
-  value
-) {
-  return normalizeString(
-    value
-  ).toLowerCase();
-}
-
-function normalizeUpper(
-  value
-) {
-  return normalizeString(
-    value
-  ).toUpperCase();
-}
-
-function normalizeBoolean(
-  value,
-  fallback = false
-) {
-  if (
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
 
   if (
-    typeof value === "number"
+    ![
+      "auto",
+      "sync",
+      "open",
+      "suspend",
+    ].includes(action)
   ) {
-    return value !== 0;
-  }
-
-  const normalized =
-    normalizeLower(
-      value
+    throw new Error(
+      "Invalid synchronization action."
     );
-
-  if (
-    [
-      "1",
-      "true",
-      "yes",
-      "y",
-      "on",
-    ].includes(
-      normalized
-    )
-  ) {
-    return true;
   }
-
-  if (
-    [
-      "0",
-      "false",
-      "no",
-      "n",
-      "off",
-    ].includes(
-      normalized
-    )
-  ) {
-    return false;
-  }
-
-  return fallback;
-}
-
-function normalizeInteger(
-  value,
-  fallback = 0
-) {
-  const parsed =
-    Number.parseInt(
-      String(
-        value ?? ""
-      ),
-      10
-    );
-
-  return Number.isFinite(
-    parsed
-  )
-    ? parsed
-    : fallback;
-}
-
-function isValidEmail(
-  value
-) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-    normalizeEmail(
-      value
-    )
-  );
-}
-
-function safeDate(
-  value
-) {
-  if (!value) {
-    return null;
-  }
-
-  const date =
-    new Date(
-      value
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return null;
-  }
-
-  return date.toISOString();
-}
-
-function nowIso() {
-  return new Date()
-    .toISOString();
-}
-
-/* ==========================================================================
-   REQUEST BODY
-============================================================================ */
-
-function getRequestBody(
-  req
-) {
-  if (!req?.body) {
-    return {};
-  }
-
-  if (
-    typeof req.body ===
-    "string"
-  ) {
-    try {
-      return JSON.parse(
-        req.body
-      );
-    } catch {
-      return {};
-    }
-  }
-
-  if (
-    typeof req.body ===
-    "object"
-  ) {
-    return req.body;
-  }
-
-  return {};
-}
-
-/* ==========================================================================
-   OPTIONAL COLUMN DETECTION
-============================================================================ */
-
-function isMissingOptionalColumn(
-  error
-) {
-  const code =
-    String(
-      error?.code ||
-      ""
-    );
-
-  const message =
-    String(
-      error?.message ||
-      ""
-    ).toLowerCase();
-
-  const details =
-    String(
-      error?.details ||
-      ""
-    ).toLowerCase();
-
-  return (
-    code === "42703" ||
-    code === "PGRST204" ||
-    code === "PGRST205" ||
-
-    message.includes(
-      "does not exist"
-    ) ||
-
-    message.includes(
-      "schema cache"
-    ) ||
-
-    message.includes(
-      "could not find"
-    ) ||
-
-    details.includes(
-      "does not exist"
-    ) ||
-
-    details.includes(
-      "schema cache"
-    ) ||
-
-    details.includes(
-      "could not find"
-    )
-  );
-}
-
-/* ==========================================================================
-   SAFE MEMBER RESPONSE
-============================================================================ */
-
-function getSafeMemberForResponse(
-  member = {}
-) {
-  const firstName =
-    normalizeString(
-      member.first_name
-    );
-
-  const lastName =
-    normalizeString(
-      member.last_name
-    );
-
-  const fullName =
-    normalizeString(
-      member.full_name
-    ) ||
-    [
-      firstName,
-      lastName,
-    ]
-      .filter(Boolean)
-      .join(" ");
 
   return {
     id:
-      member.id ||
-      null,
+      text(ids[0]),
 
     email:
-      normalizeEmail(
-        member.email
-      ),
+      text(emails[0]).toLowerCase(),
 
-    first_name:
-      firstName,
+    action,
 
-    last_name:
-      lastName,
+    dryRun:
+      req.method === "GET" ||
 
-    full_name:
-      fullName,
-
-    phone:
-      normalizeString(
-        member.phone
-      ),
-
-    status:
-      normalizeString(
-        member.status
-      ),
-
-    payment_status:
-      normalizeString(
-        member.payment_status
-      ),
-
-    membership_status:
-      normalizeString(
-        member.membership_status
-      ),
-
-    approval_status:
-      normalizeString(
-        member.approval_status
-      ),
-
-    access_member_identifier:
-      normalizeString(
-        member
-          .access_member_identifier
-      ),
-
-    access_member_status:
-      normalizeString(
-        member
-          .access_member_status
-      ),
-
-    access_perks_ready:
-      Boolean(
-        member
-          .access_perks_ready
-      ),
-
-    access_synced_at:
-      safeDate(
-        member
-          .access_synced_at
-      ),
-
-    access_suspended_at:
-      safeDate(
-        member
-          .access_suspended_at
-      ),
-
-    access_sync_error:
-      normalizeString(
-        member
-          .access_sync_error
+      [
+        true,
+        "true",
+        "1",
+        1,
+      ].includes(
+        input.dry_run ??
+        input.dryRun
       ),
   };
 }
 
-/* ==========================================================================
-   MEMBER LOOKUP
-============================================================================ */
-
-async function findMemberByEmail(
-  email
-) {
-  const safeEmail =
-    normalizeEmail(
-      email
-    );
-
-  if (
-    !safeEmail ||
-    !isValidEmail(
-      safeEmail
-    )
-  ) {
-    return null;
-  }
-
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .select("*")
-      .ilike(
-        "email",
-        safeEmail
-      )
-      .maybeSingle();
-
-  if (error) {
-    throw error;
-  }
-
-  return (
-    data ||
-    null
-  );
-}
-
-async function findMemberById(
-  id
-) {
-  const safeId =
-    normalizeString(
-      id
-    );
-
-  if (!safeId) {
-    return null;
-  }
-
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .select("*")
-      .eq(
-        "id",
-        safeId
-      )
-      .maybeSingle();
-
-  if (error) {
-    throw error;
-  }
-
-  return (
-    data ||
-    null
-  );
-}
-
-/* ==========================================================================
-   FIND MEMBER FROM REQUEST
-============================================================================ */
+// ============================================================
+// FIND VERIFIED MEMBER RECORD
+// ============================================================
 
 async function findMember(
-  req
+  client,
+  id,
+  email
 ) {
-  const body =
-    getRequestBody(
-      req
+  let query = client
+    .from("signups")
+    .select("*");
+
+  query = id
+    ? query.eq("id", id)
+    : query.ilike("email", email);
+
+  const {
+    data,
+    error,
+  } = await query.limit(2);
+
+  if (error) {
+    throw new Error(
+      "Member lookup failed."
     );
-
-  const id =
-    normalizeString(
-      body.id
-    ) ||
-    normalizeString(
-      body.member_id
-    ) ||
-    normalizeString(
-      body.memberId
-    ) ||
-    normalizeString(
-      req.query?.id
-    ) ||
-    normalizeString(
-      req.query?.member_id
-    ) ||
-    normalizeString(
-      req.query?.memberId
-    );
-
-  const email =
-    normalizeEmail(
-      body.email
-    ) ||
-    normalizeEmail(
-      body.email_address
-    ) ||
-    normalizeEmail(
-      body.emailAddress
-    ) ||
-    normalizeEmail(
-      req.query?.email
-    ) ||
-    normalizeEmail(
-      req.query
-        ?.email_address
-    ) ||
-    normalizeEmail(
-      req.query
-        ?.emailAddress
-    );
-
-  if (id) {
-    const byId =
-      await findMemberById(
-        id
-      );
-
-    if (
-      byId?.id
-    ) {
-      return byId;
-    }
-  }
-
-  if (email) {
-    const byEmail =
-      await findMemberByEmail(
-        email
-      );
-
-    if (
-      byEmail?.id
-    ) {
-      return byEmail;
-    }
-  }
-
-  return null;
-}
-
-/* ==========================================================================
-   REQUEST ACTION
-============================================================================ */
-
-function getRequestedAction(
-  req
-) {
-  const body =
-    getRequestBody(
-      req
-    );
-
-  const raw =
-    normalizeLower(
-      body.action ||
-      body.mode ||
-      body.access_action ||
-      req.query?.action ||
-      req.query?.mode ||
-      req.query
-        ?.access_action ||
-      "auto"
-    );
-
-  if (
-    [
-      "open",
-      "activate",
-      "active",
-      "enroll",
-      "sync",
-    ].includes(
-      raw
-    )
-  ) {
-    return "open";
   }
 
   if (
-    [
-      "suspend",
-      "disable",
-      "inactive",
-      "cancel",
-      "cancelled",
-      "canceled",
-    ].includes(
-      raw
-    )
-  ) {
-    return "suspend";
-  }
-
-  return "auto";
-}
-
-/* ==========================================================================
-   DETERMINE ACCESS STATUS
-============================================================================ */
-
-function resolveDesiredAccessStatus({
-  member,
-  action,
-}) {
-  if (
-    action ===
-    "open"
-  ) {
-    return OPEN_STATUS;
-  }
-
-  if (
-    action ===
-    "suspend"
-  ) {
-    return SUSPEND_STATUS;
-  }
-
-  return getDesiredAccessMemberStatus(
-    member
-  );
-}
-
-/* ==========================================================================
-   BUILD ACCESS MEMBER
-============================================================================ */
-
-function buildMemberForAccess(
-  member
-) {
-  const accessMemberIdentifier =
-    buildMemberCustomerIdentifier(
-      member
-    );
-
-  return {
-    ...member,
-
-    access_member_identifier:
-      accessMemberIdentifier,
-
-    member_customer_identifier:
-      accessMemberIdentifier,
-  };
-}
-
-/* ==========================================================================
-   SAFE DEBUG ACCESS RESPONSE
-============================================================================ */
-
-function sanitizeAccessResponse(
-  value
-) {
-  if (
-    value === undefined ||
-    value === null
+    !Array.isArray(data) ||
+    data.length !== 1
   ) {
     return null;
   }
 
-  if (
-    Array.isArray(
-      value
-    )
-  ) {
-    return value.map(
-      sanitizeAccessResponse
-    );
-  }
-
-  if (
-    typeof value !==
-    "object"
-  ) {
-    return value;
-  }
-
-  const result =
-    {};
-
-  for (
-    const [
-      key,
-      item,
-    ] of Object.entries(
-      value
-    )
-  ) {
-    const lowered =
-      key.toLowerCase();
-
-    if (
-      lowered.includes(
-        "token"
-      ) &&
-      ![
-        "member_customer_identifier",
-      ].includes(
-        lowered
-      )
-    ) {
-      result[key] =
-        "[REDACTED]";
-
-      continue;
-    }
-
-    if (
-      lowered.includes(
-        "authorization"
-      ) ||
-      lowered.includes(
-        "secret"
-      ) ||
-      lowered.includes(
-        "password"
-      )
-    ) {
-      result[key] =
-        "[REDACTED]";
-
-      continue;
-    }
-
-    result[key] =
-      sanitizeAccessResponse(
-        item
-      );
-  }
-
-  return result;
+  return data[0];
 }
 
-/* ==========================================================================
-   SAVE ACCESS SUCCESS
-============================================================================ */
+// ============================================================
+// CONCURRENT UPDATE PROTECTION
+// ============================================================
 
-async function saveAccessSuccess({
-  member,
-  accessResult,
-  desiredStatus,
-}) {
-  const now =
-    nowIso();
-
-  const accessMemberIdentifier =
-    accessResult
-      ?.access_member_identifier ||
-    buildMemberCustomerIdentifier(
-      member
-    );
-
-  const isOpen =
-    desiredStatus ===
-    OPEN_STATUS;
-
-  const payload = {
-    access_member_identifier:
-      accessMemberIdentifier,
-
-    access_member_status:
-      desiredStatus,
-
-    access_synced_at:
-      now,
-
-    access_sync_error:
-      null,
-
-    access_last_payload:
-      accessResult
-        ?.access_payload ||
-      accessResult
-        ?.payload ||
-      null,
-
-    access_last_response:
-      accessResult
-        ?.access_response ||
-      accessResult
-        ?.response ||
-      null,
-
-    access_perks_ready:
-      isOpen,
-
-    updated_at:
-      now,
-  };
-
-  if (
-    desiredStatus ===
-    SUSPEND_STATUS
-  ) {
-    payload.access_suspended_at =
-      now;
-  } else {
-    payload.access_suspended_at =
-      null;
-  }
-
-  let result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        payload
-      )
-      .eq(
-        "id",
-        member.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (
-    !result.error
-  ) {
-    return (
-      result.data ||
-      {
-        ...member,
-        ...payload,
-      }
-    );
-  }
-
-  if (
-    !isMissingOptionalColumn(
-      result.error
-    )
-  ) {
-    throw result.error;
-  }
-
-  const fallbackPayload = {
-    access_member_identifier:
-      accessMemberIdentifier,
-
-    access_member_status:
-      desiredStatus,
-
-    access_synced_at:
-      now,
-
-    access_sync_error:
-      null,
-
-    access_perks_ready:
-      isOpen,
-
-    updated_at:
-      now,
-  };
-
-  result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        fallbackPayload
-      )
-      .eq(
-        "id",
-        member.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (
-    !result.error
-  ) {
-    return (
-      result.data ||
-      {
-        ...member,
-        ...fallbackPayload,
-      }
-    );
-  }
-
-  if (
-    !isMissingOptionalColumn(
-      result.error
-    )
-  ) {
-    throw result.error;
-  }
-
-  const minimalPayload = {
-    updated_at:
-      now,
-  };
-
-  result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        minimalPayload
-      )
-      .eq(
-        "id",
-        member.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (
-    result.error
-  ) {
-    throw result.error;
-  }
-
-  return (
-    result.data ||
-    {
-      ...member,
-      ...minimalPayload,
-    }
-  );
-}
-
-/* ==========================================================================
-   SAVE ACCESS FAILURE
-============================================================================ */
-
-async function saveAccessFailure({
-  member,
-  error,
-  desiredStatus,
-}) {
-  const now =
-    nowIso();
-
-  const accessMemberIdentifier =
-    buildMemberCustomerIdentifier(
-      member
-    );
-
-  const payload = {
-    access_member_identifier:
-      accessMemberIdentifier,
-
-    access_member_status:
-      "sync_failed",
-
-    access_synced_at:
-      null,
-
-    access_sync_error:
-      error?.message ||
-      "Access AMT sync failed for this member.",
-
-    access_last_payload:
-      error?.payload ||
-      null,
-
-    access_last_response:
-      error?.response ||
-      null,
-
-    access_perks_ready:
-      false,
-
-    updated_at:
-      now,
-  };
-
-  let result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        payload
-      )
-      .eq(
-        "id",
-        member.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (
-    !result.error
-  ) {
-    return (
-      result.data ||
-      {
-        ...member,
-        ...payload,
-      }
-    );
-  }
-
-  if (
-    !isMissingOptionalColumn(
-      result.error
-    )
-  ) {
-    throw result.error;
-  }
-
-  const fallbackPayload = {
-    access_member_status:
-      "sync_failed",
-
-    access_sync_error:
-      error?.message ||
-      "Access AMT sync failed for this member.",
-
-    access_perks_ready:
-      false,
-
-    updated_at:
-      now,
-  };
-
-  result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        fallbackPayload
-      )
-      .eq(
-        "id",
-        member.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (
-    !result.error
-  ) {
-    return (
-      result.data ||
-      {
-        ...member,
-        ...fallbackPayload,
-      }
-    );
-  }
-
-  if (
-    !isMissingOptionalColumn(
-      result.error
-    )
-  ) {
-    throw result.error;
-  }
-
-  const minimalPayload = {
-    updated_at:
-      now,
-  };
-
-  result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        minimalPayload
-      )
-      .eq(
-        "id",
-        member.id
-      )
-      .select("*")
-      .maybeSingle();
-
-  if (
-    result.error
-  ) {
-    throw result.error;
-  }
-
-  return (
-    result.data ||
-    {
-      ...member,
-      ...minimalPayload,
-    }
-  );
-}
-
-/* ==========================================================================
-   PERFORM ACCESS SYNC
-============================================================================ */
-
-async function performAccessSync({
-  member,
-  memberForAccess,
-  action,
-  desiredStatus,
-  timeoutMs,
-}) {
-  if (
-    action ===
-    "open"
-  ) {
-    return syncMemberToAccessAmt(
-      memberForAccess,
-      {
-        timeoutMs,
-      }
-    );
-  }
-
-  if (
-    action ===
-    "suspend"
-  ) {
-    return suspendMemberInAccessAmt(
-      memberForAccess,
-      {
-        timeoutMs,
-      }
-    );
-  }
-
-  return syncMemberAccessState(
-    memberForAccess,
-    {
-      timeoutMs,
-    }
-  );
-}
-
-/* ==========================================================================
-   HANDLER
-============================================================================ */
-
-export default async function handler(
-  req,
-  res
+async function compareAndSave(
+  client,
+  before,
+  patch
 ) {
-  /* ========================================================================
-     METHOD
+  let query = client
+    .from("signups")
+    .update(patch)
+    .eq("id", before.id);
 
-     POST = actual AMT sync
-     GET  = dry-run/testing only
-  ======================================================================== */
+  // Compare the current saved membership and Access state
+  // before updating the record.
 
-  if (
-    req.method !== "POST" &&
-    req.method !== "GET"
-  ) {
-    res.setHeader(
-      "Allow",
-      "GET, POST"
-    );
+  const compareFields = [
+    "updated_at",
+    "access_member_status",
+    "access_member_identifier",
+    "access_sync_error",
+    "status",
+    "membership_status",
+    "payment_status",
+  ];
 
-    return sendJson(
-      res,
-      405,
-      {
-        success:
-          false,
+  for (const key of compareFields) {
+    query = before[key] == null
 
-        ok:
-          false,
+      ? query.is(
+          key,
+          null
+        )
 
-        message:
-          "Method not allowed. Use POST to sync a member or GET for a dry run.",
-      }
+      : query.eq(
+          key,
+          before[key]
+        );
+  }
+
+  const {
+    data,
+    error,
+  } = await query
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(
+      "Member status could not be saved."
     );
   }
 
-  try {
-    /* ======================================================================
-       OPTIONS
-    ====================================================================== */
+  return data || null;
+}
 
-    const body =
-      getRequestBody(
-        req
-      );
+// ============================================================
+// VERIFY CURRENT MEMBER STATE
+// ============================================================
 
-    const debug =
-      normalizeBoolean(
-        body.debug ??
-        req.query?.debug,
-        false
-      );
+function sameMemberState(
+  member,
+  context
+) {
+  return (
 
-    const requestedDryRun =
-      normalizeBoolean(
-        body.dry_run ??
-        body.dryRun ??
-        req.query?.dry_run ??
-        req.query?.dryRun,
-        false
-      );
+    member.id ===
+      context?.member?.id &&
 
-    /*
-     * SECURITY:
-     *
-     * Every GET request is automatically a dry run.
-     * Only POST may change the member's Access AMT state.
-     */
+    [
+      "status",
+      "membership_status",
+      "payment_status",
+      "access_member_status",
+    ].every(
+      key =>
+        status(member[key]) ===
+        status(context.member[key])
+    ) &&
 
-    const dryRun =
-      req.method === "GET"
-        ? true
-        : requestedDryRun;
+    text(member.access_member_identifier) ===
+      text(context.member.access_member_identifier)
 
-    const force =
-      normalizeBoolean(
-        body.force ??
-        req.query?.force,
-        false
-      );
+  );
+}
 
-    const requestedTimeoutMs =
-      normalizeInteger(
-        body.timeout_ms ??
-        body.timeoutMs ??
-        req.query?.timeout_ms ??
-        req.query?.timeoutMs,
-        DEFAULT_TIMEOUT_MS
-      );
+// ============================================================
+// SAFE PROVIDER ERROR CODES
+// ============================================================
 
-    const timeoutMs =
-      Math.min(
-        Math.max(
-          requestedTimeoutMs,
-          5000
-        ),
-        60000
-      );
+function safeErrorCode(value) {
+  const code = text(value);
 
-    const action =
-      getRequestedAction(
-        req
-      );
+  return /^ACCESS_[A-Z0-9_]{1,80}$/.test(code)
 
-    /* ======================================================================
-       CONFIG VALIDATION
-    ====================================================================== */
+    ? code
 
-    const configuration =
-      validateAccessAmtConfiguration();
+    : "ACCESS_AMT_SYNC_FAILED";
+}
 
-    if (
-      !configuration.valid
+// ============================================================
+// MEMBER SYNCHRONIZATION HANDLER
+// ============================================================
+
+export function createAccessSyncHandler({
+
+  authenticateMember =
+    getAuthenticatedMember,
+
+  authenticateOperator =
+    authenticateAdmin,
+
+  rateLimit =
+    adminRateLimit,
+
+  getClient = async () =>
+    (await import("../../lib/supabase-admin.js"))
+      .supabaseAdmin,
+
+  verifyState =
+    getVerifiedAccessMemberState,
+
+  synchronize =
+    safeSyncMemberAccessState,
+
+  validateConfiguration =
+    validateAccessAmtConfiguration,
+
+  now = () =>
+    new Date().toISOString(),
+
+} = {}) {
+
+  return async function handler(
+    req,
+    res
+  ) {
+
+    // --------------------------------------------------------
+    // RESPONSE SECURITY HEADERS
+    // --------------------------------------------------------
+
+    const headers = {
+      "Content-Type":
+        "application/json; charset=utf-8",
+
+      "Cache-Control":
+        "private, no-store",
+
+      "Vary":
+        "Cookie, Authorization",
+
+      "X-Content-Type-Options":
+        "nosniff",
+    };
+
+    for (
+      const [key, value] of Object.entries(headers)
     ) {
-      return serviceUnavailable(
-        res,
-        "Access AMT configuration is incomplete.",
-        {
-          code:
-            "ACCESS_AMT_CONFIGURATION_INVALID",
-
-          errors:
-            configuration.errors,
-
-          config:
-            debug
-              ? configuration.config
-              : undefined,
-        }
+      res.setHeader(
+        key,
+        value
       );
     }
 
-    /* ======================================================================
-       MEMBER
-    ====================================================================== */
-
-    const member =
-      await findMember(
-        req
-      );
+    // --------------------------------------------------------
+    // REQUEST METHOD VALIDATION
+    // --------------------------------------------------------
 
     if (
-      !member?.id
+      !["GET", "POST"].includes(req.method)
     ) {
-      return notFound(
+
+      res.setHeader(
+        "Allow",
+        "GET, POST"
+      );
+
+      return reply(
         res,
-        "Member not found. Send an email or member ID to sync with Access AMT.",
-        {
-          code:
-            "ACCESS_MEMBER_NOT_FOUND",
+        405,
 
-          example: {
-            method:
-              "POST",
+        "METHOD_NOT_ALLOWED",
 
-            body: {
-              email:
-                "member@example.com",
-            },
-          },
-
-          config:
-            debug
-              ? getAccessAmtConfigForDebug()
-              : undefined,
-        }
+        "Use GET to preview or POST to synchronize."
       );
     }
 
-    /* ======================================================================
-       ACCESS IDENTIFIER
-    ====================================================================== */
+    // --------------------------------------------------------
+    // VALIDATE REQUEST INPUT
+    // --------------------------------------------------------
 
-    const memberForAccess =
-      buildMemberForAccess(
-        member
-      );
-
-    const accessMemberIdentifier =
-      memberForAccess
-        .access_member_identifier;
-
-    /* ======================================================================
-       STATUS
-    ====================================================================== */
-
-    const desiredStatus =
-      resolveDesiredAccessStatus({
-        member,
-        action,
-      });
-
-    const currentlyActive =
-      isAccessActiveMember(
-        member
-      );
-
-    /*
-     * Explicit OPEN on an inactive member is blocked unless force=true.
-     */
-
-    if (
-      action === "open" &&
-      !currentlyActive &&
-      !force
-    ) {
-      return badRequest(
-        res,
-        "This member is not currently active/paid. Use automatic sync or set force=true only if you intentionally want to send OPEN.",
-        {
-          code:
-            "ACCESS_OPEN_REQUIRES_ACTIVE_MEMBER",
-
-          member:
-            getSafeMemberForResponse(
-              memberForAccess
-            ),
-
-          current_cardleo_active:
-            false,
-
-          desired_access_status:
-            desiredStatus,
-
-          config:
-            debug
-              ? getAccessAmtConfigForDebug()
-              : undefined,
-        }
-      );
-    }
-
-    /* ======================================================================
-       PAYLOAD PREVIEW
-    ====================================================================== */
-
-    const previewPayload =
-      buildAccessAmtImportPayload(
-        memberForAccess,
-        desiredStatus
-      );
-
-    /* ======================================================================
-       DRY RUN
-    ====================================================================== */
-
-    if (
-      dryRun
-    ) {
-      return sendJson(
-        res,
-        200,
-        {
-          success:
-            true,
-
-          ok:
-            true,
-
-          dry_run:
-            true,
-
-          method:
-            req.method,
-
-          message:
-            `Dry run only. Member would be sent to Access AMT with status ${desiredStatus}.`,
-
-          action,
-
-          cardleo_member_active:
-            currentlyActive,
-
-          desired_access_status:
-            desiredStatus,
-
-          member:
-            getSafeMemberForResponse(
-              memberForAccess
-            ),
-
-          access: {
-            synced:
-              false,
-
-            dry_run:
-              true,
-
-            endpoint:
-              getAccessAmtConfigForDebug()
-                .url,
-
-            member_status:
-              desiredStatus,
-
-            member_customer_identifier:
-              accessMemberIdentifier,
-
-            payload:
-              previewPayload,
-          },
-
-          config:
-            debug
-              ? getAccessAmtConfigForDebug()
-              : undefined,
-        }
-      );
-    }
-
-    /* ======================================================================
-       FINAL MUTATION SAFETY CHECK
-    ====================================================================== */
-
-    if (
-      req.method !== "POST"
-    ) {
-      return badRequest(
-        res,
-        "POST is required to perform an Access AMT member sync.",
-        {
-          code:
-            "ACCESS_SYNC_POST_REQUIRED",
-        }
-      );
-    }
-
-    /* ======================================================================
-       SYNC
-    ====================================================================== */
+    let input;
 
     try {
-      const accessResult =
-        await performAccessSync({
-          member,
+      input = readInput(req);
 
-          memberForAccess,
+    } catch {
 
-          action,
-
-          desiredStatus,
-
-          timeoutMs,
-        });
-
-      /* ====================================================================
-         SAVE SUCCESS
-      ==================================================================== */
-
-      const updatedMember =
-        await saveAccessSuccess({
-          member,
-
-          accessResult,
-
-          desiredStatus,
-        });
-
-      /* ====================================================================
-         SUCCESS RESPONSE
-      ==================================================================== */
-
-      const message =
-        desiredStatus ===
-        OPEN_STATUS
-          ? "Member synced to Access AMT successfully and is OPEN."
-          : "Member synced to Access AMT successfully and is SUSPEND.";
-
-      return sendJson(
+      return reply(
         res,
-        200,
-        {
-          success:
-            true,
+        400,
 
-          ok:
-            true,
+        "ACCESS_SYNC_INPUT_INVALID",
 
-          message,
-
-          action,
-
-          cardleo_member_active:
-            currentlyActive,
-
-          member:
-            getSafeMemberForResponse(
-              updatedMember
-            ),
-
-          access: {
-            synced:
-              true,
-
-            member_status:
-              desiredStatus,
-
-            member_customer_identifier:
-              accessMemberIdentifier,
-
-            perks_ready:
-              desiredStatus ===
-              OPEN_STATUS,
-
-            status:
-              accessResult.status,
-
-            statusText:
-              accessResult.statusText,
-
-            url:
-              accessResult.url,
-
-            response:
-              debug
-                ? sanitizeAccessResponse(
-                    accessResult.response
-                  )
-                : undefined,
-          },
-
-          config:
-            debug
-              ? getAccessAmtConfigForDebug()
-              : undefined,
-        }
+        "Invalid synchronization request."
       );
-    } catch (
-      accessError
-    ) {
-      /* ====================================================================
-         SAVE FAILURE
-      ==================================================================== */
+    }
 
-      let updatedMember =
-        member;
+    try {
 
-      try {
-        updatedMember =
-          await saveAccessFailure({
-            member,
+      // ------------------------------------------------------
+      // RATE LIMIT
+      // ------------------------------------------------------
 
-            error:
-              accessError,
-
-            desiredStatus,
-          });
-      } catch (
-        saveError
+      if (
+        rateLimit(req, res)?.allowed === false
       ) {
-        console.error(
-          "Card Leo Access AMT failure-state save error:",
-          saveError
+        return reply(
+          res,
+          429,
+
+          "ACCESS_SYNC_RATE_LIMITED",
+
+          "Please try again shortly."
         );
       }
 
-      /* ====================================================================
-         PROVIDER ERROR STATUS
-      ==================================================================== */
+      // ------------------------------------------------------
+      // AUTHENTICATE MEMBER OR ADMINISTRATOR
+      // ------------------------------------------------------
 
-      const providerStatus =
-        Number(
-          accessError?.status
+      let memberId = input.id;
+
+      if (
+        memberId ||
+        input.email
+      ) {
+
+        // Targeted member management requires verified
+        // administrator permissions.
+
+        const admin =
+          await authenticateOperator(
+            req,
+            {
+              requiredPermissions: [
+                ADMIN_PERMISSIONS.MANAGE_MEMBERS,
+              ],
+            }
+          );
+
+        if (
+          admin?.permissions?.[
+            ADMIN_PERMISSIONS.MANAGE_MEMBERS
+          ] !== true
+        ) {
+
+          return reply(
+            res,
+            403,
+
+            "ADMIN_PERMISSION_REQUIRED",
+
+            "Member management permission is required."
+          );
+        }
+
+      } else {
+
+        // Members may synchronize their own verified account.
+
+        const context =
+          await authenticateMember(req);
+
+        if (
+          !context?.member?.id ||
+
+          context.entitlements?.canAccessPortal !== true
+        ) {
+
+          return reply(
+            res,
+            403,
+
+            "MEMBER_ACCESS_REQUIRED",
+
+            "A verified Card Leo membership is required."
+          );
+        }
+
+        memberId =
+          context.member.id;
+      }
+
+      // ------------------------------------------------------
+      // LOAD SUPABASE MEMBER
+      // ------------------------------------------------------
+
+      const client =
+        await getClient();
+
+      const member =
+        await findMember(
+          client,
+          memberId,
+          input.email
         );
 
-      const responseStatus =
-        Number.isFinite(
-          providerStatus
-        ) &&
-        providerStatus >= 400 &&
-        providerStatus <= 599
-          ? providerStatus
-          : 502;
+      if (!member) {
+        return reply(
+          res,
+          404,
 
-      return sendJson(
-        res,
-        responseStatus,
-        {
-          success:
-            false,
+          "ACCESS_MEMBER_NOT_FOUND",
 
-          ok:
-            false,
+          "Member not found."
+        );
+      }
 
-          message:
-            accessError?.message ||
-            "Access AMT rejected the member sync request.",
+      // ------------------------------------------------------
+      // VERIFY REGULAR OR FOUNDER MEMBERSHIP
+      // ------------------------------------------------------
 
-          code:
-            accessError?.code ||
-            "ACCESS_AMT_SYNC_FAILED",
+      const verified =
+        await verifyState({
+          id: member.id,
+        });
 
-          action,
+      if (
 
-          desired_access_status:
-            desiredStatus,
+        !sameMemberState(
+          member,
+          verified
+        ) ||
 
-          member:
-            getSafeMemberForResponse(
-              updatedMember
+        ![
+          OPEN_STATUS,
+          SUSPEND_STATUS,
+        ].includes(
+          verified.desiredStatus
+        )
+
+      ) {
+
+        return reply(
+          res,
+          409,
+
+          "MEMBER_SNAPSHOT_CHANGED",
+
+          "Membership changed. Refresh and try again."
+        );
+      }
+
+      // ------------------------------------------------------
+      // VERIFIED DESIRED ACCESS STATUS
+      // ------------------------------------------------------
+
+      const desired =
+        verified.desiredStatus;
+
+      if (
+
+        (
+          input.action === "open" &&
+          desired !== OPEN_STATUS
+        ) ||
+
+        (
+          input.action === "suspend" &&
+          desired !== SUSPEND_STATUS
+        )
+
+      ) {
+
+        return reply(
+          res,
+          403,
+
+          "ACCESS_STATUS_NOT_ELIGIBLE",
+
+          "The requested status does not match verified membership eligibility."
+        );
+      }
+
+      // ------------------------------------------------------
+      // VALIDATE ACCESS AMT CONFIGURATION
+      // ------------------------------------------------------
+
+      const config =
+        validateConfiguration();
+
+      const identifier =
+        buildMemberCustomerIdentifier(
+          verified.member
+        );
+
+      const preview = {
+
+        member:
+          safeMember(member),
+
+        desired_access_status:
+          desired,
+
+        access: {
+
+          member_customer_identifier:
+            identifier,
+
+          member_status:
+            status(
+              member.access_member_status
             ),
 
-          access: {
-            synced:
-              false,
+          perks_ready:
+            member.access_perks_ready === true,
 
-            member_status:
-              "sync_failed",
+        },
 
-            desired_member_status:
-              desiredStatus,
+        configuration: {
 
-            member_customer_identifier:
-              accessMemberIdentifier,
+          valid:
+            config.valid === true,
 
-            status:
-              accessError?.status ||
-              null,
+          enabled:
+            config.enabled === true,
 
-            statusText:
-              accessError?.statusText ||
-              "",
+          environment:
+            config.environment,
 
-            url:
-              accessError?.url ||
-              getAccessAmtConfigForDebug()
-                .url,
+          missing:
+            Array.isArray(config.missing)
+              ? config.missing
+              : [],
 
-            response:
-              debug
-                ? sanitizeAccessResponse(
-                    accessError?.response
-                  )
-                : undefined,
+        },
+
+      };
+
+      // ------------------------------------------------------
+      // DRY RUN
+      // ------------------------------------------------------
+
+      if (input.dryRun) {
+
+        return reply(
+          res,
+          200,
+
+          "ACCESS_SYNC_PREVIEW",
+
+          "Synchronization preview.",
+
+          {
+            ...preview,
+
+            dry_run: true,
+          }
+        );
+      }
+
+      // ------------------------------------------------------
+      // CHECK ACCESS AMT TOKEN AND ENDPOINT
+      // ------------------------------------------------------
+
+      if (
+        !config.valid ||
+        !config.enabled
+      ) {
+
+        return reply(
+          res,
+          503,
+
+          "ACCESS_AMT_CONFIGURATION_INVALID",
+
+          "Verify the Access AMT token, endpoint and enabled setting.",
+
+          preview
+        );
+      }
+
+      // ------------------------------------------------------
+      // CHECK PREVIOUS PENDING SYNCHRONIZATION
+      // ------------------------------------------------------
+
+      if (
+
+        [
+          IN_PROGRESS,
+          PENDING,
+        ].includes(
+          text(member.access_sync_error)
+        ) ||
+
+        status(
+          member.access_member_status
+        ) === "SYNC_PENDING"
+
+      ) {
+
+        return reply(
+          res,
+          409,
+
+          "ACCESS_SYNC_PENDING_REVIEW",
+
+          "A prior synchronization requires provider confirmation before retrying.",
+
+          preview
+        );
+      }
+
+      // ------------------------------------------------------
+      // PREVENT DUPLICATE SUCCESSFUL SYNCHRONIZATION
+      // ------------------------------------------------------
+
+      if (
+
+        status(
+          member.access_member_status
+        ) === desired &&
+
+        member.access_perks_ready ===
+          (desired === OPEN_STATUS) &&
+
+        member.access_synced_at &&
+
+        !member.access_sync_error &&
+
+        text(
+          member.access_member_identifier
+        ) === identifier
+
+      ) {
+
+        return reply(
+          res,
+          200,
+
+          "ACCESS_ALREADY_SYNCED",
+
+          "Member is already synchronized.",
+
+          preview
+        );
+      }
+
+      // ------------------------------------------------------
+      // SECURE SYNCHRONIZATION LOCK
+      // ------------------------------------------------------
+
+      const locked =
+        await compareAndSave(
+          client,
+
+          member,
+
+          {
+            access_sync_error:
+              IN_PROGRESS,
+
+            updated_at:
+              now(),
+          }
+        );
+
+      if (!locked) {
+
+        return reply(
+          res,
+          409,
+
+          "ACCESS_SYNC_CONFLICT",
+
+          "Member changed. Refresh before retrying."
+        );
+      }
+
+      // ------------------------------------------------------
+      // SEND VERIFIED MEMBER TO ACCESS AMT
+      // ------------------------------------------------------
+
+      const result =
+        await synchronize(
+          {
+            id: locked.id,
           },
 
-          config:
-            debug
-              ? getAccessAmtConfigForDebug()
-              : undefined,
-        }
+          {
+            timeoutMs: 20000,
+          }
+        );
+
+      // ------------------------------------------------------
+      // VERIFY PROVIDER SUCCESS SNAPSHOT
+      // ------------------------------------------------------
+
+      const snapshot =
+        result?.snapshot || {};
+
+      const confirmed = (
+
+        result?.success === true &&
+
+        result?.pending !== true &&
+
+        status(
+          snapshot.access_member_status
+        ) === desired &&
+
+        text(
+          snapshot.access_member_identifier
+        ) === identifier &&
+
+        Boolean(
+          snapshot.access_synced_at
+        )
+
+      );
+
+      // ------------------------------------------------------
+      // VERIFY MEMBERSHIP AGAIN BEFORE SAVING
+      // ------------------------------------------------------
+
+      const latest =
+        await verifyState({
+          id: locked.id,
+        });
+
+      if (
+
+        !sameMemberState(
+          locked,
+          latest
+        ) ||
+
+        latest.desiredStatus !== desired
+
+      ) {
+
+        return reply(
+          res,
+          409,
+
+          "ACCESS_SYNC_REVIEW_REQUIRED",
+
+          "Membership changed while synchronization was running. Provider reconciliation is required."
+        );
+      }
+
+      // ------------------------------------------------------
+      // PROVIDER PENDING OR FAILED STATUS
+      // ------------------------------------------------------
+
+      const pending =
+        result?.pending === true;
+
+      const failureCode = pending
+
+        ? PENDING
+
+        : safeErrorCode(
+            result?.error?.code
+          );
+
+      const failedStatus =
+
+        status(
+          locked.access_member_status
+        ) === SUSPEND_STATUS
+
+          ? SUSPEND_STATUS
+
+          : pending
+
+            ? "sync_pending"
+
+            : "sync_failed";
+
+      // ------------------------------------------------------
+      // BUILD SUPABASE STATUS UPDATE
+      // ------------------------------------------------------
+
+      const patch = confirmed
+
+        ? {
+
+            access_member_identifier:
+              identifier,
+
+            access_member_status:
+              desired,
+
+            access_perks_ready:
+              desired === OPEN_STATUS,
+
+            access_synced_at:
+              snapshot.access_synced_at,
+
+            access_suspended_at:
+
+              desired === SUSPEND_STATUS
+
+                ? snapshot.access_synced_at
+
+                : null,
+
+            access_sync_error:
+              null,
+
+            updated_at:
+              now(),
+
+          }
+
+        : {
+
+            access_member_status:
+              failedStatus,
+
+            access_perks_ready:
+              false,
+
+            access_sync_error:
+              failureCode,
+
+            updated_at:
+              now(),
+
+          };
+
+      // ------------------------------------------------------
+      // SAVE CONFIRMED OR FAILED SYNCHRONIZATION
+      // ------------------------------------------------------
+
+      const saved =
+        await compareAndSave(
+          client,
+          locked,
+          patch
+        );
+
+      if (!saved) {
+
+        return reply(
+          res,
+          409,
+
+          "ACCESS_SYNC_REVIEW_REQUIRED",
+
+          "Provider result could not be saved because the member changed."
+        );
+      }
+
+      // ------------------------------------------------------
+      // BUILD SAFE SYNCHRONIZATION RESPONSE
+      // ------------------------------------------------------
+
+      const details = {
+
+        member:
+          safeMember(saved),
+
+        desired_access_status:
+          desired,
+
+        access: {
+
+          synced:
+            confirmed,
+
+          pending,
+
+          member_status:
+            text(
+              saved.access_member_status
+            ),
+
+          member_customer_identifier:
+            text(
+              saved.access_member_identifier
+            ),
+
+          perks_ready:
+            saved.access_perks_ready === true,
+
+        },
+
+      };
+
+      // ------------------------------------------------------
+      // SUCCESSFUL ACCESS SYNCHRONIZATION
+      // ------------------------------------------------------
+
+      if (confirmed) {
+
+        return reply(
+          res,
+          200,
+
+          "ACCESS_SYNC_COMPLETE",
+
+          "Access member synchronization completed.",
+
+          details
+        );
+      }
+
+      // ------------------------------------------------------
+      // PENDING ACCESS CONFIRMATION
+      // ------------------------------------------------------
+
+      if (pending) {
+
+        return reply(
+          res,
+          202,
+
+          PENDING,
+
+          "Access accepted the import. Provider confirmation is pending.",
+
+          details
+        );
+      }
+
+      // ------------------------------------------------------
+      // PROVIDER SYNCHRONIZATION FAILURE
+      // ------------------------------------------------------
+
+      return reply(
+        res,
+        502,
+
+        failureCode,
+
+        "Access could not synchronize the member. Review the server configuration and provider status.",
+
+        details
+      );
+
+    } catch (error) {
+
+      // ------------------------------------------------------
+      // AUTHENTICATION ERROR
+      // ------------------------------------------------------
+
+      if (error?.status === 401) {
+
+        return reply(
+          res,
+          401,
+
+          "AUTHENTICATION_REQUIRED",
+
+          "Please sign in."
+        );
+      }
+
+      // ------------------------------------------------------
+      // ACCESS FORBIDDEN
+      // ------------------------------------------------------
+
+      if (error?.status === 403) {
+
+        return reply(
+          res,
+          403,
+
+          "ACCESS_SYNC_FORBIDDEN",
+
+          "You are not authorized to synchronize this member."
+        );
+      }
+
+      // ------------------------------------------------------
+      // UNEXPECTED SYNCHRONIZATION ERROR
+      // ------------------------------------------------------
+
+      return reply(
+        res,
+        503,
+
+        "ACCESS_SYNC_UNAVAILABLE",
+
+        "Unable to complete synchronization right now."
       );
     }
-  } catch (
-    error
-  ) {
-    console.error(
-      "Card Leo access/sync-member error:",
-      error
-    );
-
-    return serverError(
-      res,
-      "Unable to sync member to Access AMT right now.",
-      process.env.NODE_ENV ===
-        "development"
-        ? {
-            error:
-              error?.message ||
-              "Unknown error.",
-
-            code:
-              error?.code ||
-              null,
-          }
-        : {}
-    );
-  }
+  };
 }
+
+// ============================================================
+// DEFAULT HANDLER
+// ============================================================
+
+export default createAccessSyncHandler();

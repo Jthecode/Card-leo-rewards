@@ -1,7 +1,20 @@
 // api/access/offer.js
-// Card Leo Rewards — File 95: Individual Access offer details.
+// ============================================================
+// CARD LEO REWARDS
+// FILE 101 — ACCESS PERKS OFFER DETAILS
+// ============================================================
 // GET /api/access/offer?offer_key=...
-// Uses the exact offer_key filter on the approved Access Offers endpoint.
+//
+// Includes:
+// - Authenticated member verification
+// - Regular and founder membership support
+// - Access stage and production environments
+// - Individual offer verification
+// - Business and merchant information
+// - Complete participating location addresses
+// - Redemption instructions
+// - Provider response schema diagnostics
+// ============================================================
 
 import {
   normalizeAccessOffer,
@@ -16,9 +29,9 @@ const BENEFITS_PAGE = "/portal/benefits.html";
 const REDEEM_ENDPOINT = "/api/access/redeem-offer";
 const REQUEST_TIMEOUT_MS = 20000;
 
-// ============================================================================
+// ============================================================
 // GENERAL HELPERS
-// ============================================================================
+// ============================================================
 
 function text(value) {
   return typeof value === "string" ||
@@ -72,9 +85,9 @@ function failure(
   });
 }
 
-// ============================================================================
+// ============================================================
 // API RESPONSES
-// ============================================================================
+// ============================================================
 
 function sendJson(res, httpStatus, payload) {
   res.statusCode = httpStatus;
@@ -115,9 +128,9 @@ function applyPrivateHeaders(res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
 }
 
-// ============================================================================
+// ============================================================
 // ACCESS ENVIRONMENT CONFIGURATION
-// ============================================================================
+// ============================================================
 
 function configuration(env) {
   const mode =
@@ -200,9 +213,9 @@ function configuration(env) {
   };
 }
 
-// ============================================================================
+// ============================================================
 // ACCESS PROVIDER ERRORS
-// ============================================================================
+// ============================================================
 
 function providerFailure(providerStatus, body) {
   if (providerStatus === 503) {
@@ -211,15 +224,12 @@ function providerFailure(providerStatus, body) {
 
     return failure(
       503,
-
       endpointMissing
         ? "ACCESS_OFFERS_ENDPOINT_UNAVAILABLE"
         : "ACCESS_OFFERS_SERVICE_UNAVAILABLE",
-
       endpointMissing
         ? "Card Leo support must verify the configured Access Offers endpoint."
         : "The Access Offers service is currently unavailable.",
-
       providerStatus
     );
   }
@@ -254,9 +264,9 @@ function providerFailure(providerStatus, body) {
   );
 }
 
-// ============================================================================
+// ============================================================
 // FETCH INDIVIDUAL ACCESS OFFER
-// ============================================================================
+// ============================================================
 
 async function fetchMemberOffer(
   config,
@@ -367,7 +377,7 @@ async function fetchMemberOffer(
     );
   }
 
-  // Require an exact provider offer identifier.
+  // Require an exact matching provider offer identifier.
 
   const raw = rows.find(
     (row) =>
@@ -400,12 +410,94 @@ async function fetchMemberOffer(
   return {
     raw,
     normalized,
+    providerResponse: data,
   };
 }
 
-// ============================================================================
+// ============================================================
+// ACCESS RESPONSE SCHEMA DIAGNOSTICS
+// ============================================================
+//
+// Records provider field names and value types in server logs.
+// Diagnostics are enabled only for the Access staging environment.
+//
+// Example:
+// {
+//   business: {
+//     name: "string",
+//     locations: {
+//       type: "array",
+//       items: [...]
+//
+//   }
+// }
+//
+// ============================================================
+
+function describeProviderFields(
+  value,
+  depth = 0,
+  budget = { remaining: 250 }
+) {
+  if (budget.remaining-- <= 0) {
+    return "truncated";
+  }
+
+  if (value === null) {
+    return "null";
+  }
+
+  if (Array.isArray(value)) {
+    if (depth >= 5) {
+      return "array";
+    }
+
+    return {
+      type: "array",
+
+      items: value
+        .slice(0, 3)
+        .map((item) =>
+          describeProviderFields(
+            item,
+            depth + 1,
+            budget
+          )
+        ),
+    };
+  }
+
+  if (!isObject(value)) {
+    return typeof value;
+  }
+
+  if (depth >= 5) {
+    return "object";
+  }
+
+  return Object.fromEntries(
+    Object.keys(value)
+
+      .filter((key) =>
+        /^[a-zA-Z_][a-zA-Z0-9_ -]{0,63}$/.test(key)
+      )
+
+      .slice(0, 50)
+
+      .map((key) => [
+        key,
+        describeProviderFields(
+          value[key],
+          depth + 1,
+          budget
+        ),
+      ])
+  );
+}
+
+// ============================================================
 // MAP COMPLETE OFFER DETAILS
-// ============================================================================
+// ============================================================
 
 function mapOfferForPortal(raw, normalized) {
   const safe =
@@ -440,9 +532,9 @@ function mapOfferForPortal(raw, normalized) {
     safe.categoryName
   );
 
-  // --------------------------------------------------------------------------
-  // Complete participating-location addresses
-  // --------------------------------------------------------------------------
+  // ----------------------------------------------------------
+  // Participating location addresses
+  // ----------------------------------------------------------
 
   const locations = (safe.locations || []).map(
     (location) => ({
@@ -500,11 +592,14 @@ function mapOfferForPortal(raw, normalized) {
     // Offer identifiers
 
     id: offerKey,
+
     accessOfferId: offerKey,
+
     offerKey,
+
     offer_key: offerKey,
 
-    // General offer information
+    // General information
 
     name:
       safe.title,
@@ -521,7 +616,7 @@ function mapOfferForPortal(raw, normalized) {
     termsAndConditions:
       safe.terms || "",
 
-    // Images and merchant branding
+    // Merchant images and branding
 
     image,
 
@@ -538,7 +633,7 @@ function mapOfferForPortal(raw, normalized) {
 
     logo,
 
-    // Business name compatibility
+    // Merchant name compatibility
 
     businessName:
       merchantName,
@@ -621,7 +716,7 @@ function mapOfferForPortal(raw, normalized) {
       offerKey,
     },
 
-    // Claiming an offer is a separate authorized request.
+    // Claiming requires a separately authorized request.
 
     claimable: false,
 
@@ -632,9 +727,9 @@ function mapOfferForPortal(raw, normalized) {
   };
 }
 
-// ============================================================================
+// ============================================================
 // ACCESS OFFER API HANDLER
-// ============================================================================
+// ============================================================
 
 export function createAccessOfferHandler({
   authenticate = getAuthenticatedMember,
@@ -650,9 +745,9 @@ export function createAccessOfferHandler({
   return async function handler(req, res) {
     applyPrivateHeaders(res);
 
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
     // Validate HTTP method
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
 
     if (req.method !== "GET") {
       res.setHeader("Allow", "GET");
@@ -665,9 +760,9 @@ export function createAccessOfferHandler({
       );
     }
 
-    // ------------------------------------------------------------------------
-    // Authenticate member
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
+    // Authenticate Card Leo member
+    // --------------------------------------------------------
 
     let context;
 
@@ -695,22 +790,21 @@ export function createAccessOfferHandler({
       );
     }
 
-    const identity =
-      context?.member;
+    const identity = context?.member;
 
-    const eligibility =
-      context?.entitlements;
+    const eligibility = context?.entitlements;
 
-    // ------------------------------------------------------------------------
-    // Validate authenticated membership
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
+    // Validate membership entitlements
+    // --------------------------------------------------------
 
     if (
       !identity?.id ||
       !isObject(eligibility) ||
-      !["regular", "founder"].includes(
-        eligibility.membershipType
-      ) ||
+      ![
+        "regular",
+        "founder",
+      ].includes(eligibility.membershipType) ||
       [
         "canAccessPortal",
         "canUseBenefits",
@@ -718,8 +812,7 @@ export function createAccessOfferHandler({
         "isLifetimeFounder",
         "requiresMonthlyPayment",
       ].some(
-        (key) =>
-          typeof eligibility[key] !== "boolean"
+        (key) => typeof eligibility[key] !== "boolean"
       )
     ) {
       return sendFailure(
@@ -733,18 +826,11 @@ export function createAccessOfferHandler({
     const founder =
       eligibility.membershipType === "founder";
 
-    // ------------------------------------------------------------------------
-    // Regular and lifetime founder eligibility
-    // ------------------------------------------------------------------------
-
     if (
       !eligibility.canAccessPortal ||
       !eligibility.canUseBenefits ||
       !eligibility.membershipActive ||
-      (
-        founder &&
-        !eligibility.isLifetimeFounder
-      )
+      (founder && !eligibility.isLifetimeFounder)
     ) {
       const requiresPayment =
         !founder &&
@@ -760,13 +846,11 @@ export function createAccessOfferHandler({
         {
           authenticated: true,
 
-          benefitsPage:
-            BENEFITS_PAGE,
+          benefitsPage: BENEFITS_PAGE,
 
           requiresPayment,
 
-          requires_payment:
-            requiresPayment,
+          requires_payment: requiresPayment,
 
           redirectTo: founder
             ? "/founders.html"
@@ -775,9 +859,9 @@ export function createAccessOfferHandler({
       );
     }
 
-    // ------------------------------------------------------------------------
-    // Requested offer identifier
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
+    // Validate requested offer
+    // --------------------------------------------------------
 
     const query = req.query || {};
 
@@ -796,9 +880,9 @@ export function createAccessOfferHandler({
       );
     }
 
-    // ------------------------------------------------------------------------
-    // Reload current membership information
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
+    // Retrieve current Supabase member record
+    // --------------------------------------------------------
 
     let member;
 
@@ -828,9 +912,9 @@ export function createAccessOfferHandler({
       );
     }
 
-    // ------------------------------------------------------------------------
-    // Confirm membership information is current
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
+    // Verify current membership status
+    // --------------------------------------------------------
 
     const blocked = [
       "blocked",
@@ -855,14 +939,11 @@ export function createAccessOfferHandler({
         "access_member_status",
       ].some(
         (key) =>
-          status(member[key]) !==
-          status(identity[key])
+          status(member[key]) !== status(identity[key])
       ) ||
-
       blocked.includes(
         status(member.account_status)
       ) ||
-
       text(member.access_member_identifier) !==
         text(identity.access_member_identifier)
     ) {
@@ -874,21 +955,18 @@ export function createAccessOfferHandler({
       );
     }
 
-    // ------------------------------------------------------------------------
-    // Validate member Access status and permanent identifier
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
+    // Access Perks member verification
+    // --------------------------------------------------------
 
     const memberStatus =
-      text(member.access_member_status)
-        .toUpperCase();
+      text(member.access_member_status).toUpperCase();
 
     const memberKey =
       text(member.access_member_identifier);
 
     if (
-      ["SUSPEND", "SUSPENDED"].includes(
-        memberStatus
-      ) ||
+      ["SUSPEND", "SUSPENDED"].includes(memberStatus) ||
       !memberKey
     ) {
       const suspended = [
@@ -911,32 +989,28 @@ export function createAccessOfferHandler({
         {
           authenticated: true,
 
-          benefitsPage:
-            BENEFITS_PAGE,
+          benefitsPage: BENEFITS_PAGE,
 
           access: {
             ready: false,
-
             memberStatus,
-
-            syncEndpoint:
-              "/api/access/sync-member",
+            syncEndpoint: "/api/access/sync-member",
           },
         }
       );
     }
 
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
     // Request Access offer details
-    // ------------------------------------------------------------------------
+    // --------------------------------------------------------
 
     try {
-      const config =
-        configuration(env);
+      const config = configuration(env);
 
       const {
         raw,
         normalized,
+        providerResponse,
       } = await fetchMemberOffer(
         config,
         memberKey,
@@ -944,88 +1018,123 @@ export function createAccessOfferHandler({
         fetchImpl
       );
 
-      const offer =
-        mapOfferForPortal(
-          raw,
-          normalized
+      const offer = mapOfferForPortal(
+        raw,
+        normalized
+      );
+
+      // ------------------------------------------------------
+      // Access provider schema diagnostics
+      // ------------------------------------------------------
+
+      if (
+        config.environment === "stage" &&
+        env.ACCESS_OFFER_SCHEMA_DIAGNOSTICS === "true"
+      ) {
+        console.info(
+          "ACCESS_OFFER_SCHEMA",
+
+          JSON.stringify({
+            merchantNamePresent:
+              Boolean(offer.businessName),
+
+            locationCount:
+              offer.locations.length,
+
+            instructionsPresent:
+              Boolean(offer.redemption.instructions),
+
+            fields:
+              describeProviderFields(raw),
+
+            responseFields:
+              describeProviderFields(providerResponse),
+          })
         );
+      }
+
+      // ------------------------------------------------------
+      // Access membership readiness
+      // ------------------------------------------------------
 
       const amtReady =
         typeof member.access_perks_ready === "boolean"
           ? member.access_perks_ready
           : memberStatus === "OPEN";
 
-      // ----------------------------------------------------------------------
-      // Complete offer response
-      // ----------------------------------------------------------------------
+      // ------------------------------------------------------
+      // Return verified offer information
+      // ------------------------------------------------------
 
-      return sendJson(res, 200, {
-        success: true,
+      return sendJson(
+        res,
+        200,
+        {
+          success: true,
 
-        ok: true,
+          ok: true,
 
-        authenticated: true,
+          authenticated: true,
 
-        message:
-          "Access offer loaded.",
+          message:
+            "Access offer loaded.",
 
-        access: {
-          ready:
-            true,
+          access: {
+            ready: true,
 
-          environment:
-            config.environment,
+            environment:
+              config.environment,
 
-          catalogReady:
-            true,
+            catalogReady:
+              true,
 
-          memberStatus:
-            amtReady
-              ? text(member.access_member_status) ||
-                "OPEN"
-              : "catalog_ready",
+            memberStatus:
+              amtReady
+                ? text(member.access_member_status) || "OPEN"
+                : "catalog_ready",
 
-          amtMemberStatus:
-            text(member.access_member_status) ||
-            "pending",
+            amtMemberStatus:
+              text(member.access_member_status) || "pending",
 
-          amtPerksReady:
-            amtReady,
-        },
+            amtPerksReady:
+              amtReady,
+          },
 
-        offer,
-
-        // Compatibility with existing benefit pages.
-
-        benefit:
           offer,
 
-        links: {
-          offers:
-            "/api/access/offers",
+          benefit: offer,
 
-          offer:
-            `/api/access/offer?offer_key=${encodeURIComponent(
-              offerKey
-            )}`,
+          links: {
+            offers:
+              "/api/access/offers",
 
-          redeemOffer:
-            REDEEM_ENDPOINT,
+            offer:
+              `/api/access/offer?offer_key=${encodeURIComponent(
+                offerKey
+              )}`,
 
-          benefits:
-            BENEFITS_PAGE,
+            redeemOffer:
+              REDEEM_ENDPOINT,
 
-          offerPage:
-            offer.detailsUrl,
+            benefits:
+              BENEFITS_PAGE,
 
-          sso:
-            "/api/access/sso",
-        },
+            offerPage:
+              offer.detailsUrl,
 
-        fetchedAt:
-          new Date().toISOString(),
-      });
+            sso:
+              "/api/access/sso",
+          },
+
+          fetchedAt:
+            new Date().toISOString(),
+        }
+      );
     } catch (error) {
+      // ------------------------------------------------------
+      // Safe provider error handling
+      // ------------------------------------------------------
+
       const httpStatus =
         error?.httpStatus || 500;
 

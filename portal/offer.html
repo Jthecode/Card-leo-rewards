@@ -1,5 +1,5 @@
-<!-- Card Leo Rewards — File 99: portal/offer.html -->
 <!DOCTYPE html>
+<!-- Card Leo Rewards — File 104: portal/offer.html -->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -25,15 +25,21 @@
   <style>
     :root {
       --bg: #030303;
-      --panel: rgba(13, 13, 13, 0.94);
-      --panel-soft: rgba(255, 255, 255, 0.035);
+      --panel: rgba(13, 13, 13, .94);
+      --panel-soft: rgba(255, 255, 255, .035);
+
       --gold: #e7b64f;
       --gold-light: #f7d98b;
+      --gold-dark: #9f6c10;
+
       --text: #f8f3e7;
-      --muted: rgba(248, 243, 231, 0.7);
-      --line: rgba(231, 182, 79, 0.2);
+      --muted: rgba(248, 243, 231, .70);
+
+      --line: rgba(231, 182, 79, .20);
+
       --green: #48f06b;
       --red: #ff8585;
+
       --radius: 22px;
     }
 
@@ -46,10 +52,11 @@
       min-height: 100vh;
       color: var(--text);
       font-family: Inter, Arial, sans-serif;
+
       background:
         radial-gradient(
           circle at 85% 0,
-          rgba(231, 182, 79, 0.09),
+          rgba(231, 182, 79, .09),
           transparent 38%
         ),
         var(--bg);
@@ -79,13 +86,13 @@
       display: none !important;
     }
 
-    /* ================================================================
+    /* ========================================================
        HEADER
-    ================================================================ */
+       ======================================================== */
 
     .site-header {
       border-bottom: 1px solid var(--line);
-      background: rgba(3, 3, 3, 0.92);
+      background: rgba(3, 3, 3, .92);
     }
 
     .header-inner {
@@ -101,7 +108,7 @@
     .brand {
       text-decoration: none;
       font-weight: 800;
-      letter-spacing: 0.08em;
+      letter-spacing: .08em;
       color: var(--gold-light);
     }
 
@@ -110,7 +117,7 @@
       margin-top: 5px;
       font-size: 10px;
       font-weight: 600;
-      letter-spacing: 0.22em;
+      letter-spacing: .22em;
       color: var(--muted);
     }
 
@@ -131,9 +138,9 @@
       color: var(--gold-light);
     }
 
-    /* ================================================================
-       PAGE LAYOUT
-    ================================================================ */
+    /* ========================================================
+       PAGE CONTAINER
+       ======================================================== */
 
     .container {
       max-width: 1240px;
@@ -153,8 +160,12 @@
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: var(--radius);
-      box-shadow: 0 20px 65px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 20px 65px rgba(0, 0, 0, .25);
     }
+
+    /* ========================================================
+       STATUS MESSAGES
+       ======================================================== */
 
     .status-banner {
       margin-bottom: 24px;
@@ -167,12 +178,12 @@
 
     .status-banner.error {
       color: #ffd5d5;
-      border-color: rgba(255, 133, 133, 0.35);
+      border-color: rgba(255, 133, 133, .35);
     }
 
     .status-banner.success {
       color: #c9ffd6;
-      border-color: rgba(72, 240, 107, 0.3);
+      border-color: rgba(72, 240, 107, .30);
     }
 
     .status-banner.warning {
@@ -196,9 +207,9 @@
       line-height: 1.7;
     }
 
-    /* ================================================================
-       OFFER DETAILS
-    ================================================================ */
+    /* ========================================================
+       OFFER LAYOUT
+       ======================================================== */
 
     .offer-layout {
       display: grid;
@@ -218,12 +229,17 @@
       border-bottom: 1px solid var(--line);
     }
 
+    /* White image background for transparent merchant artwork. */
+
     .offer-image {
       display: block;
       width: 100%;
-      max-height: 330px;
+      height: clamp(160px, 32vw, 330px);
+      background: #fff;
       object-fit: contain;
       border-radius: 12px;
+      padding: 20px;
+      box-sizing: border-box;
     }
 
     .offer-content {
@@ -235,7 +251,7 @@
       color: var(--gold);
       font-size: 12px;
       font-weight: 800;
-      letter-spacing: 0.15em;
+      letter-spacing: .15em;
       text-transform: uppercase;
     }
 
@@ -246,9 +262,9 @@
       overflow-wrap: anywhere;
     }
 
-    /* ================================================================
-       BUSINESS NAME AND LOGO
-    ================================================================ */
+    /* ========================================================
+       MERCHANT BRANDING
+       ======================================================== */
 
     .merchant {
       margin: 0;
@@ -268,54 +284,16 @@
     .merchant-logo {
       width: 64px;
       height: 64px;
+      flex: 0 0 auto;
       object-fit: contain;
       background: #fff;
       border-radius: 12px;
       padding: 5px;
     }
 
-    /* ================================================================
-       OFFER CATEGORY AND METHOD BADGES
-    ================================================================ */
-
-    .pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 26px;
-    }
-
-    .pill {
-      padding: 8px 12px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      font-size: 12px;
-      color: var(--gold-light);
-      background: rgba(231, 182, 79, 0.05);
-    }
-
-    .section {
-      padding-top: 24px;
-      margin-top: 24px;
-      border-top: 1px solid var(--line);
-    }
-
-    .section h2 {
-      margin: 0 0 14px;
-      font-size: 19px;
-    }
-
-    .copy {
-      margin: 0;
-      color: var(--muted);
-      line-height: 1.8;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    /* ================================================================
-       ALL FOUR REDEMPTION METHODS
-    ================================================================ */
+    /* ========================================================
+       REDEMPTION METHODS
+       ======================================================== */
 
     .redemption-methods {
       display: grid;
@@ -336,9 +314,48 @@
       font-size: 15px;
     }
 
-    /* ================================================================
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 26px;
+    }
+
+    .pill {
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--gold-light);
+      background: rgba(231, 182, 79, .05);
+    }
+
+    /* ========================================================
+       OFFER INFORMATION
+       ======================================================== */
+
+    .section {
+      padding-top: 24px;
+      margin-top: 24px;
+      border-top: 1px solid var(--line);
+    }
+
+    .section h2 {
+      margin: 0 0 14px;
+      font-size: 19px;
+    }
+
+    .copy {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.8;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    /* ========================================================
        PARTICIPATING LOCATIONS
-    ================================================================ */
+       ======================================================== */
 
     .locations {
       display: grid;
@@ -365,9 +382,9 @@
       overflow-wrap: anywhere;
     }
 
-    /* ================================================================
-       MEMBER REDEMPTION SIDEBAR
-    ================================================================ */
+    /* ========================================================
+       OFFER SIDEBAR
+       ======================================================== */
 
     .offer-sidebar {
       padding: 24px;
@@ -385,6 +402,10 @@
       font-size: 14px;
     }
 
+    /* ========================================================
+       BUTTONS
+       ======================================================== */
+
     .button {
       display: inline-flex;
       justify-content: center;
@@ -399,7 +420,7 @@
       text-decoration: none;
       text-align: center;
       cursor: pointer;
-      transition: opacity 0.2s, transform 0.2s;
+      transition: opacity .2s, transform .2s;
     }
 
     .button:hover {
@@ -408,7 +429,7 @@
 
     .button:disabled {
       cursor: wait;
-      opacity: 0.6;
+      opacity: .6;
       transform: none;
     }
 
@@ -451,9 +472,9 @@
       line-height: 1.7;
     }
 
-    /* ================================================================
-       PROVIDER-ISSUED REDEMPTION CONTENT
-    ================================================================ */
+    /* ========================================================
+       PROVIDER REDEMPTION RESULT
+       ======================================================== */
 
     .redemption-result {
       margin-top: 20px;
@@ -485,7 +506,7 @@
       max-height: 280px;
       margin: 14px auto;
       padding: 10px;
-      background: white;
+      background: #fff;
       border-radius: 12px;
     }
 
@@ -497,9 +518,9 @@
       line-height: 1.7;
     }
 
-    /* ================================================================
+    /* ========================================================
        RESPONSIVE DESIGN
-    ================================================================ */
+       ======================================================== */
 
     @media (max-width: 900px) {
       .offer-layout {
@@ -525,20 +546,34 @@
         padding: 22px;
       }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .button {
+        transition: none;
+      }
+
+      .button:hover {
+        transform: none;
+      }
+    }
   </style>
 </head>
 
 <body>
 
-  <!-- ================================================================
-       HEADER
-  ================================================================ -->
+  <!-- ======================================================
+       MEMBER HEADER
+       ====================================================== -->
 
   <header class="site-header">
     <div class="header-inner">
+
       <a class="brand" href="/portal/index.html">
         CARD LEO
-        <small>REWARDS MEMBER PORTAL</small>
+
+        <small>
+          REWARDS MEMBER PORTAL
+        </small>
       </a>
 
       <nav class="nav" aria-label="Member navigation">
@@ -546,6 +581,7 @@
         <a href="/portal/benefits.html">Benefits</a>
         <a href="/portal/rewards.html">Rewards</a>
       </nav>
+
     </div>
   </header>
 
@@ -555,8 +591,6 @@
       ← Back To Benefits
     </a>
 
-    <!-- Status messages -->
-
     <div
       id="statusBanner"
       class="status-banner"
@@ -565,7 +599,9 @@
       hidden
     ></div>
 
-    <!-- Loading state -->
+    <!-- ====================================================
+         LOADING STATE
+         ==================================================== -->
 
     <section
       id="loadingState"
@@ -580,18 +616,24 @@
       </p>
     </section>
 
-    <!-- Error state -->
+    <!-- ====================================================
+         ERROR STATE
+         ==================================================== -->
 
     <section
       id="errorState"
       class="panel state-panel"
       hidden
     >
-      <h1 id="errorTitle">Unable To Load Offer</h1>
+
+      <h1 id="errorTitle">
+        Unable To Load Offer
+      </h1>
 
       <p id="errorMessage"></p>
 
       <div class="actions">
+
         <button
           id="retryButton"
           class="button button-primary"
@@ -606,12 +648,14 @@
         >
           Back To Benefits
         </a>
+
       </div>
+
     </section>
 
-    <!-- ==============================================================
-         MAIN OFFER DETAILS
-    ============================================================== -->
+    <!-- ====================================================
+         COMPLETE OFFER DETAILS
+         ==================================================== -->
 
     <div id="offerLayout" class="offer-layout" hidden>
 
@@ -622,23 +666,26 @@
           class="offer-image-wrap"
           hidden
         >
+
           <img
             id="offerImage"
             class="offer-image"
-            alt=""
             referrerpolicy="no-referrer"
+            alt=""
           />
+
         </div>
 
         <div class="offer-content">
 
-          <p class="eyebrow">Card Leo Member Benefit</p>
+          <p class="eyebrow">
+            Card Leo Member Benefit
+          </p>
 
           <h1 id="offerTitle"></h1>
 
-          <!-- Actual business name and merchant branding -->
-
           <div class="merchant-branding">
+
             <img
               id="merchantLogo"
               class="merchant-logo"
@@ -651,30 +698,32 @@
               id="merchantName"
               class="merchant"
             ></p>
-          </div>
 
-          <!-- Available categories and redemption methods -->
+          </div>
 
           <div id="offerPills" class="pills"></div>
 
-          <!-- Offer description -->
-
           <section class="section">
+
             <h2>About This Offer</h2>
 
             <p
               id="offerDescription"
               class="copy"
             ></p>
+
           </section>
 
-          <!-- All provider-supplied redemption instructions -->
+          <!-- ==============================================
+               REDEMPTION INSTRUCTIONS
+               ============================================== -->
 
           <section
             id="instructionsSection"
             class="section"
             hidden
           >
+
             <h2>How To Redeem</h2>
 
             <p
@@ -686,59 +735,75 @@
               id="redemptionMethods"
               class="redemption-methods"
             ></div>
+
           </section>
 
-          <!-- Full participating-location addresses -->
+          <!-- ==============================================
+               PARTICIPATING LOCATIONS
+               ============================================== -->
 
           <section
             id="locationsSection"
             class="section"
             hidden
           >
+
             <h2>Participating Locations</h2>
 
             <div
               id="offerLocations"
               class="locations"
             ></div>
+
           </section>
 
-          <!-- Terms and restrictions -->
+          <!-- ==============================================
+               TERMS AND CONDITIONS
+               ============================================== -->
 
           <section class="section">
+
             <h2>Terms And Conditions</h2>
 
             <p
               id="offerTerms"
               class="copy"
             ></p>
+
           </section>
 
-          <!-- Offer availability -->
+          <!-- ==============================================
+               AVAILABILITY
+               ============================================== -->
 
           <section
             id="expirationSection"
             class="section"
             hidden
           >
+
             <h2>Offer Availability</h2>
 
             <p
               id="offerExpiration"
               class="copy"
             ></p>
+
           </section>
 
         </div>
+
       </article>
 
-      <!-- ============================================================
-           REDEMPTION SIDEBAR
-      ============================================================ -->
+      <!-- ==================================================
+           BENEFIT REDEMPTION SIDEBAR
+           ================================================== -->
 
       <aside class="panel offer-sidebar">
 
-        <p class="eyebrow">Member Access</p>
+        <p class="eyebrow">
+          Member Access
+        </p>
 
         <h2>Use Your Benefit</h2>
 
@@ -775,8 +840,6 @@
 
         </div>
 
-        <!-- Provider redemption result -->
-
         <div
           id="redemptionResult"
           class="redemption-result"
@@ -786,7 +849,7 @@
 
         <p class="sidebar-note">
           Opening Access Perks takes you into your member
-          benefits experience. Follow the selected offer’s
+          benefits experience. Follow the selected offer's
           instructions for redemption.
         </p>
 
@@ -795,7 +858,8 @@
     </div>
 
     <footer class="footer">
-      Card Leo Rewards<br />
+      Card Leo Rewards
+      <br />
       Offer availability and participating locations may vary.
     </footer>
 
@@ -805,87 +869,67 @@
     (() => {
       "use strict";
 
-      // ==============================================================
+      // ====================================================
       // CARD LEO REWARDS
-      // FILE 99 — INDIVIDUAL ACCESS OFFER CONTROLLER
-      // ==============================================================
+      // FILE 104 — INDIVIDUAL ACCESS OFFER CONTROLLER
+      // ====================================================
 
       const API = {
         offer: "/api/access/offer",
         redeem: "/api/access/redeem-offer",
-        sso: "/api/access/sso",
+        sso: "/api/access/sso"
+      };
+
+      const REDEMPTION_LABELS = {
+        instore_show: "In-store Show",
+        instore_print: "In-store Print",
+        call: "Call",
+        online_link: "Online Link"
       };
 
       const state = {
         offer: null,
         offerKey: "",
         loading: false,
-        claiming: false,
+        claiming: false
       };
 
-      // ==============================================================
-      // AVAILABLE REDEMPTION METHOD LABELS
-      // ==============================================================
-
-      const REDEMPTION_LABELS = {
-        instore_show: "In-store Show",
-        instore_print: "In-store Print",
-        call: "Call",
-        online_link: "Online Link",
-      };
-
-      // ==============================================================
-      // DOM ELEMENTS
-      // ==============================================================
+      // ====================================================
+      // PAGE ELEMENTS
+      // ====================================================
 
       const els = {
-        banner:
-          document.getElementById("statusBanner"),
+        banner: document.getElementById("statusBanner"),
 
-        loading:
-          document.getElementById("loadingState"),
+        loading: document.getElementById("loadingState"),
 
-        error:
-          document.getElementById("errorState"),
+        error: document.getElementById("errorState"),
 
-        errorTitle:
-          document.getElementById("errorTitle"),
+        errorTitle: document.getElementById("errorTitle"),
 
-        errorMessage:
-          document.getElementById("errorMessage"),
+        errorMessage: document.getElementById("errorMessage"),
 
-        retry:
-          document.getElementById("retryButton"),
+        retry: document.getElementById("retryButton"),
 
-        layout:
-          document.getElementById("offerLayout"),
+        layout: document.getElementById("offerLayout"),
 
-        title:
-          document.getElementById("offerTitle"),
+        title: document.getElementById("offerTitle"),
 
-        merchant:
-          document.getElementById("merchantName"),
+        merchant: document.getElementById("merchantName"),
 
-        merchantLogo:
-          document.getElementById("merchantLogo"),
+        merchantLogo: document.getElementById("merchantLogo"),
 
-        methods:
-          document.getElementById("redemptionMethods"),
+        methods: document.getElementById("redemptionMethods"),
 
-        description:
-          document.getElementById("offerDescription"),
+        description: document.getElementById("offerDescription"),
 
-        terms:
-          document.getElementById("offerTerms"),
+        terms: document.getElementById("offerTerms"),
 
-        pills:
-          document.getElementById("offerPills"),
+        pills: document.getElementById("offerPills"),
 
-        imageWrap:
-          document.getElementById("offerImageWrap"),
+        imageWrap: document.getElementById("offerImageWrap"),
 
-        image:
-          document.getElementById("offerImage"),
+        image: document.getElementById("offerImage"),
 
         instructionsSection:
           document.getElementById("instructionsSection"),
@@ -915,12 +959,12 @@
           document.getElementById("redemptionResult"),
 
         accessPerks:
-          document.getElementById("accessPerksButton"),
+          document.getElementById("accessPerksButton")
       };
 
-      // ==============================================================
-      // GENERAL HELPERS
-      // ==============================================================
+      // ====================================================
+      // GENERAL UTILITIES
+      // ====================================================
 
       function text(value, fallback = "") {
         if (
@@ -949,7 +993,9 @@
           : payload;
       }
 
-      // Convert provider markup into display text.
+      // ====================================================
+      // PROVIDER TEXT HANDLING
+      // ====================================================
 
       function displayText(value, fallback = "") {
         const source = text(value);
@@ -958,20 +1004,19 @@
           return fallback;
         }
 
-        const documentValue = new DOMParser().parseFromString(
-          source,
-          "text/html"
-        );
+        const documentValue =
+          new DOMParser().parseFromString(
+            source,
+            "text/html"
+          );
 
-        return (
-          documentValue.body.textContent.trim() ||
-          fallback
-        );
+        return documentValue.body.textContent.trim() ||
+          fallback;
       }
 
-      // ==============================================================
-      // SAFE PROVIDER LINKS
-      // ==============================================================
+      // ====================================================
+      // SECURE IMAGE AND WEB URL VALIDATION
+      // ====================================================
 
       function safeWebUrl(value) {
         const source = text(value);
@@ -992,6 +1037,7 @@
           }
 
           return url.href;
+
         } catch {
           return "";
         }
@@ -1011,6 +1057,10 @@
         return safeWebUrl(source);
       }
 
+      // ====================================================
+      // DATE FORMATTING
+      // ====================================================
+
       function formatDate(value) {
         if (!value) {
           return "";
@@ -1018,21 +1068,20 @@
 
         const date = new Date(value);
 
-        return Number.isNaN(date.getTime())
-          ? ""
-          : date.toLocaleDateString(
-              undefined,
-              {
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-              }
-            );
+        if (Number.isNaN(date.getTime())) {
+          return "";
+        }
+
+        return date.toLocaleDateString(undefined, {
+          year: "numeric",
+          month: "long",
+          day: "numeric"
+        });
       }
 
-      // ==============================================================
-      // STATUS AND ERROR MESSAGES
-      // ==============================================================
+      // ====================================================
+      // STATUS AND ERROR DISPLAY
+      // ====================================================
 
       function showBanner(message = "", type = "") {
         els.banner.hidden = !message;
@@ -1048,10 +1097,13 @@
         title = "Unable To Load Offer"
       ) {
         els.loading.hidden = true;
+
         els.layout.hidden = true;
+
         els.error.hidden = false;
 
         els.errorTitle.textContent = title;
+
         els.errorMessage.textContent = message;
       }
 
@@ -1061,14 +1113,13 @@
           window.location.search;
 
         window.location.replace(
-          "/login.html?next=" +
-          encodeURIComponent(next)
+          "/login.html?next=" + encodeURIComponent(next)
         );
       }
 
-      // ==============================================================
-      // OFFER IDENTIFIER
-      // ==============================================================
+      // ====================================================
+      // READ OFFER IDENTIFIER
+      // ====================================================
 
       function readOfferKey() {
         const params = new URLSearchParams(
@@ -1082,9 +1133,9 @@
         );
       }
 
-      // ==============================================================
+      // ====================================================
       // AUTHENTICATED API REQUESTS
-      // ==============================================================
+      // ====================================================
 
       async function fetchJson(url, options = {}) {
         const controller = new AbortController();
@@ -1098,7 +1149,9 @@
             ...options,
 
             credentials: "include",
+
             cache: "no-store",
+
             signal: controller.signal,
 
             headers: {
@@ -1106,18 +1159,19 @@
 
               ...(options.body
                 ? {
-                    "Content-Type": "application/json",
+                    "Content-Type": "application/json"
                   }
                 : {}),
 
-              ...(options.headers || {}),
-            },
+              ...(options.headers || {})
+            }
           });
 
           let payload;
 
           try {
             payload = await response.json();
+
           } catch {
             const error = new Error(
               "The server returned an unreadable response."
@@ -1141,12 +1195,14 @@
             );
 
             error.status = response.status;
+
             error.payload = payload;
 
             throw error;
           }
 
           return unwrap(payload);
+
         } catch (error) {
           if (controller.signal.aborted) {
             throw new Error(
@@ -1155,14 +1211,15 @@
           }
 
           throw error;
+
         } finally {
           window.clearTimeout(timeout);
         }
       }
 
-      // ==============================================================
-      // RENDER OFFER BADGES
-      // ==============================================================
+      // ====================================================
+      // OFFER CATEGORY AND METHOD BADGES
+      // ====================================================
 
       function addPill(value) {
         const label = text(value);
@@ -1174,14 +1231,15 @@
         const pill = document.createElement("span");
 
         pill.className = "pill";
+
         pill.textContent = label;
 
         els.pills.appendChild(pill);
       }
 
-      // ==============================================================
-      // NORMALIZE ALL FOUR REDEMPTION METHODS
-      // ==============================================================
+      // ====================================================
+      // REDEMPTION METHOD NORMALIZATION
+      // ====================================================
 
       function redemptionMethods(redemption) {
         const rows = Array.isArray(
@@ -1214,25 +1272,26 @@
 
           methods.set(type, {
             type,
+
             label,
 
             instructions: [
               ...new Set(
                 [
                   preceding?.instructions,
-                  instructions,
+                  instructions
                 ].filter(Boolean)
-              ),
-            ].join("\n\n"),
+              )
+            ].join("\n\n")
           });
         }
 
         return [...methods.values()];
       }
 
-      // ==============================================================
-      // RENDER REDEMPTION INSTRUCTION GROUPS
-      // ==============================================================
+      // ====================================================
+      // DISPLAY ALL PROVIDER INSTRUCTION TYPES
+      // ====================================================
 
       function renderMethods(container, methods) {
         container.replaceChildren();
@@ -1241,7 +1300,8 @@
           const card =
             document.createElement("section");
 
-          card.className = "redemption-method";
+          card.className =
+            "redemption-method";
 
           const heading =
             document.createElement("h3");
@@ -1252,36 +1312,39 @@
           const copy =
             document.createElement("p");
 
-          copy.className = "copy";
+          copy.className =
+            "copy";
 
           copy.textContent =
             method.instructions;
 
-          card.append(heading, copy);
+          card.append(
+            heading,
+            copy
+          );
 
           container.appendChild(card);
         }
       }
 
-      // Preserve general instructions while removing repeated
-      // copies of the individual method instructions.
-
       function generalInstructions(value, methods) {
         let instructions = displayText(value);
 
         for (const method of methods) {
-          instructions = instructions.replaceAll(
-            method.label + ": " + method.instructions,
-            ""
-          ).trim();
+          instructions = instructions
+            .replaceAll(
+              method.label + ": " + method.instructions,
+              ""
+            )
+            .trim();
         }
 
         return instructions;
       }
 
-      // ==============================================================
-      // RENDER FULL PARTICIPATING LOCATION ADDRESSES
-      // ==============================================================
+      // ====================================================
+      // PARTICIPATING LOCATION ADDRESSES
+      // ====================================================
 
       function renderLocations(offer) {
         const rows =
@@ -1329,14 +1392,21 @@
             card.appendChild(heading);
           }
 
-          // Preserve street, suite, city, state and ZIP code.
+          // Complete street, city, state and postal code.
 
           const address = [
-            location.address ||
             location.address1 ||
-            location.address_1,
+            location.address_1 ||
+            location.address_line_1 ||
+            (
+              typeof location.address === "string"
+                ? location.address
+                : ""
+            ),
 
-            location.address2,
+            location.address2 ||
+            location.address_2 ||
+            location.address_line_2,
 
             location.city ||
             location.city_locality,
@@ -1345,9 +1415,11 @@
             location.state_region,
 
             location.postalCode ||
-            location.postal_code,
+            location.postal_code ||
+            location.zip,
 
-            location.country,
+            location.country ||
+            location.country_code
           ]
             .map(value => text(value))
             .filter(Boolean)
@@ -1357,14 +1429,16 @@
             document.createElement("p");
 
           addressLine.textContent =
-            text(location.fullAddress) ||
+            text(
+              location.fullAddress ||
+              location.full_address
+            ) ||
             address ||
             "Address information unavailable.";
 
           card.appendChild(addressLine);
 
-          const phone =
-            text(location.phone);
+          const phone = text(location.phone);
 
           if (phone) {
             const phoneLine =
@@ -1379,9 +1453,9 @@
         }
       }
 
-      // ==============================================================
-      // RENDER COMPLETE INDIVIDUAL OFFER
-      // ==============================================================
+      // ====================================================
+      // COMPLETE OFFER RENDERING
+      // ====================================================
 
       function renderOffer(offer) {
         const title = text(
@@ -1394,17 +1468,26 @@
 
         els.title.textContent = title;
 
-        // ------------------------------------------------------------
-        // Actual business name
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Actual provider business name
+        // --------------------------------------------------
 
         const businessName = [
           offer.businessName,
+
           offer.business_name,
+
           offer.merchantName,
+
           offer.merchant?.name,
+
           offer.storeName,
+
           offer.store_name,
+
+          offer.store?.name,
+
+          offer.merchant_name
         ]
           .map(value => displayText(value))
           .find(Boolean) ||
@@ -1413,15 +1496,33 @@
         els.merchant.textContent =
           businessName;
 
-        // ------------------------------------------------------------
+        // --------------------------------------------------
         // Merchant logo
-        // ------------------------------------------------------------
+        // --------------------------------------------------
 
-        const merchantLogo = safeWebUrl(
-          offer.merchant?.logo ||
-          offer.merchant?.logoUrl ||
-          offer.logo
-        );
+        const merchantLogo = [
+          offer.merchant?.logo,
+
+          offer.merchant?.logoUrl,
+
+          offer.merchant?.logo_url,
+
+          offer.store?.logo,
+
+          offer.store?.logo_url,
+
+          offer.logo,
+
+          offer.merchant_logo,
+
+          offer.store_logo,
+
+          offer.business_logo,
+
+          offer.businessLogo
+        ]
+          .map(safeWebUrl)
+          .find(Boolean) || "";
 
         els.merchantLogo.hidden =
           !merchantLogo;
@@ -1432,13 +1533,14 @@
 
           els.merchantLogo.alt =
             businessName + " logo";
+
         } else {
           els.merchantLogo.removeAttribute("src");
         }
 
-        // ------------------------------------------------------------
-        // Offer description and terms
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Offer description
+        // --------------------------------------------------
 
         els.description.textContent =
           displayText(
@@ -1447,6 +1549,10 @@
             "Review the offer terms and redemption instructions."
           );
 
+        // --------------------------------------------------
+        // Offer terms
+        // --------------------------------------------------
+
         els.terms.textContent =
           displayText(
             offer.terms ||
@@ -1454,9 +1560,9 @@
             "Review the current terms in Access Perks before redeeming."
           );
 
-        // ------------------------------------------------------------
-        // Categories
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Display categories
+        // --------------------------------------------------
 
         els.pills.replaceChildren();
 
@@ -1478,6 +1584,7 @@
           for (const category of new Set(categoryNames)) {
             addPill(category);
           }
+
         } else {
           addPill(
             typeof offer.category === "string"
@@ -1490,17 +1597,18 @@
           addPill("National Offer");
         }
 
-        // ------------------------------------------------------------
-        // Provider-supported redemption types
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Redemption method badges
+        // --------------------------------------------------
 
         const method = text(
           offer.redemptionMethod ||
           offer.redemption?.method
         );
 
-        const methods =
-          redemptionMethods(offer.redemption);
+        const methods = redemptionMethods(
+          offer.redemption
+        );
 
         const types = [
           ...(
@@ -1515,22 +1623,19 @@
               : []
           ),
 
-          ...methods.map(item => item.type),
+          ...methods.map(item => item.type)
         ];
 
         const labels = [
           ...new Set(
             types
               .map(type =>
-                Object.hasOwn(
-                  REDEMPTION_LABELS,
-                  type
-                )
+                Object.hasOwn(REDEMPTION_LABELS, type)
                   ? REDEMPTION_LABELS[type]
                   : ""
               )
               .filter(Boolean)
-          ),
+          )
         ];
 
         labels.forEach(addPill);
@@ -1541,38 +1646,59 @@
           );
         }
 
-        // ------------------------------------------------------------
-        // Main offer image
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Offer image with white background
+        // --------------------------------------------------
 
-        const imageUrl = safeWebUrl(
-          offer.imageUrl ||
-          offer.image_url ||
-          offer.image
-        );
+        const imageUrl = [
+          offer.imageUrl,
+
+          offer.image_url,
+
+          offer.image,
+
+          ...(
+            Array.isArray(offer.images)
+              ? offer.images
+              : []
+          )
+        ]
+          .map(safeWebUrl)
+          .find(Boolean) ||
+          merchantLogo;
 
         els.imageWrap.hidden =
           !imageUrl;
 
         if (imageUrl) {
           els.image.alt = title;
+
           els.image.src = imageUrl;
+
         } else {
           els.image.removeAttribute("src");
         }
 
-        // ------------------------------------------------------------
-        // In-store Show / In-store Print / Call / Online Link
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // All four redemption instruction types
+        // --------------------------------------------------
 
-        const instructions =
-          generalInstructions(
-            offer.redemption?.instructions ||
-            offer.redemptionInstructions ||
-            offer.instructions,
+        const suppliedInstructions = [
+          offer.redemption?.instructions,
 
-            methods
-          );
+          offer.redemptionInstructions,
+
+          offer.redemption_instructions,
+
+          offer.instructions
+        ]
+          .map(value => displayText(value))
+          .find(Boolean) || "";
+
+        const instructions = generalInstructions(
+          suppliedInstructions,
+          methods
+        );
 
         els.instructionsSection.hidden = false;
 
@@ -1592,24 +1718,26 @@
           methods
         );
 
-        // ------------------------------------------------------------
-        // Complete participating locations
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Complete location addresses
+        // --------------------------------------------------
 
         renderLocations(offer);
 
-        // ------------------------------------------------------------
-        // Offer start and expiration dates
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Offer availability dates
+        // --------------------------------------------------
 
         const start = formatDate(
           offer.startDate ||
-          offer.start_date
+          offer.start_date ||
+          offer.startsAt
         );
 
         const end = formatDate(
           offer.endDate ||
-          offer.end_date
+          offer.end_date ||
+          offer.expiresAt
         );
 
         const availability = [];
@@ -1632,15 +1760,14 @@
         els.expiration.textContent =
           availability.join("\n");
 
-        // ------------------------------------------------------------
-        // Direct redemption requires explicit offer authorization.
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Direct redemption availability
+        // --------------------------------------------------
 
         const claimable =
           offer.claimable === true;
 
-        els.claim.hidden =
-          !claimable;
+        els.claim.hidden = !claimable;
 
         els.claim.disabled = false;
 
@@ -1660,13 +1787,15 @@
         els.redemptionResult.replaceChildren();
 
         els.loading.hidden = true;
+
         els.error.hidden = true;
+
         els.layout.hidden = false;
       }
 
-      // ==============================================================
+      // ====================================================
       // REDEMPTION RESULT TEXT
-      // ==============================================================
+      // ====================================================
 
       function appendResultText(
         container,
@@ -1700,9 +1829,9 @@
         );
       }
 
-      // ==============================================================
-      // DISPLAY PROVIDER-ISSUED REDEMPTION CONTENT
-      // ==============================================================
+      // ====================================================
+      // DISPLAY PROVIDER-ISSUED REDEMPTION MATERIAL
+      // ====================================================
 
       function renderRedemption(redemption) {
         const container =
@@ -1726,34 +1855,30 @@
           ? text(redemption.barcode)
           : "";
 
-        const methods =
-          redemptionMethods(redemption);
+        const methods = redemptionMethods(
+          redemption
+        );
 
-        const instructions =
-          generalInstructions(
-            redemption.instructions,
-            methods
-          );
+        const instructions = generalInstructions(
+          redemption.instructions,
+          methods
+        );
 
         const link = ready
-          ? safeWebUrl(
-              redemption.redemptionUrl
-            )
+          ? safeWebUrl(redemption.redemptionUrl)
           : "";
 
         const qrImage = ready
-          ? safeQrImage(
-              redemption.qrCode
-            )
+          ? safeQrImage(redemption.qrCode)
           : "";
 
         const expiration = formatDate(
           redemption.expiresAt
         );
 
-        // ------------------------------------------------------------
-        // Provider-issued redemption code
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Coupon or redemption code
+        // --------------------------------------------------
 
         if (code) {
           const title =
@@ -1785,14 +1910,18 @@
 
           copyButton.addEventListener(
             "click",
+
             async () => {
               try {
-                await navigator.clipboard.writeText(code);
+                await navigator.clipboard.writeText(
+                  code
+                );
 
                 showBanner(
                   "Code copied.",
                   "success"
                 );
+
               } catch {
                 showBanner(
                   "Select the displayed code to copy it.",
@@ -1809,9 +1938,9 @@
           );
         }
 
-        // ------------------------------------------------------------
-        // Provider-issued QR image
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Provider QR image
+        // --------------------------------------------------
 
         if (qrImage) {
           const image =
@@ -1832,9 +1961,9 @@
           container.appendChild(image);
         }
 
-        // ------------------------------------------------------------
-        // Barcode reference
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Barcode
+        // --------------------------------------------------
 
         appendResultText(
           container,
@@ -1842,9 +1971,9 @@
           barcode
         );
 
-        // ------------------------------------------------------------
+        // --------------------------------------------------
         // General instructions
-        // ------------------------------------------------------------
+        // --------------------------------------------------
 
         appendResultText(
           container,
@@ -1852,9 +1981,9 @@
           instructions
         );
 
-        // ------------------------------------------------------------
-        // Method-specific instructions
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Specific redemption method instructions
+        // --------------------------------------------------
 
         if (methods.length) {
           const methodList =
@@ -1873,9 +2002,9 @@
           );
         }
 
-        // ------------------------------------------------------------
-        // Redemption expiration
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Expiration
+        // --------------------------------------------------
 
         appendResultText(
           container,
@@ -1883,9 +2012,9 @@
           expiration
         );
 
-        // ------------------------------------------------------------
-        // Provider-issued online redemption link
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Online redemption link
+        // --------------------------------------------------
 
         if (link) {
           const anchor =
@@ -1909,9 +2038,9 @@
           container.appendChild(anchor);
         }
 
-        // ------------------------------------------------------------
-        // Confirm usable redemption material
-        // ------------------------------------------------------------
+        // --------------------------------------------------
+        // Verify usable redemption material
+        // --------------------------------------------------
 
         const usable = Boolean(
           code ||
@@ -1933,9 +2062,9 @@
         return usable;
       }
 
-      // ==============================================================
-      // LOAD INDIVIDUAL ACCESS OFFER
-      // ==============================================================
+      // ====================================================
+      // LOAD AUTHORIZED OFFER
+      // ====================================================
 
       async function loadOffer() {
         if (state.loading) {
@@ -1945,8 +2074,11 @@
         state.loading = true;
 
         els.loading.hidden = false;
+
         els.error.hidden = true;
+
         els.layout.hidden = true;
+
         els.retry.disabled = true;
 
         showBanner();
@@ -1954,6 +2086,8 @@
         try {
           state.offerKey =
             readOfferKey();
+
+          // Validate the provider's offer identifier.
 
           if (
             !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(
@@ -2000,7 +2134,9 @@
           state.offer = offer;
 
           renderOffer(offer);
+
         } catch (error) {
+
           if (error.status === 401) {
             redirectToLogin();
 
@@ -2010,7 +2146,6 @@
           if (error.status === 404) {
             showError(
               error.message,
-
               "Offer Not Available"
             );
 
@@ -2020,7 +2155,6 @@
           if (error.status === 403) {
             showError(
               error.message,
-
               "Membership Access Required"
             );
 
@@ -2031,15 +2165,17 @@
             error.message ||
             "Unable to load this offer right now."
           );
+
         } finally {
           state.loading = false;
+
           els.retry.disabled = false;
         }
       }
 
-      // ==============================================================
+      // ====================================================
       // REQUEST MEMBER-SPECIFIC REDEMPTION
-      // ==============================================================
+      // ====================================================
 
       async function claimOffer() {
         if (
@@ -2068,17 +2204,14 @@
         try {
           const data = await fetchJson(
             API.redeem,
-
             {
               method: "POST",
 
               body: JSON.stringify({
-                offerId:
-                  state.offerKey,
+                offerId: state.offerKey,
 
-                offer_key:
-                  state.offerKey,
-              }),
+                offer_key: state.offerKey
+              })
             }
           );
 
@@ -2105,7 +2238,9 @@
               ? "success"
               : "warning"
           );
+
         } catch (error) {
+
           if (error.status === 401) {
             redirectToLogin();
 
@@ -2133,14 +2268,15 @@
 
             "error"
           );
+
         } finally {
           state.claiming = false;
         }
       }
 
-      // ==============================================================
-      // EVENT LISTENERS
-      // ==============================================================
+      // ====================================================
+      // PAGE EVENT LISTENERS
+      // ====================================================
 
       els.retry.addEventListener(
         "click",
@@ -2152,12 +2288,16 @@
         claimOffer
       );
 
+      // Hide unavailable or failed offer images.
+
       els.image.addEventListener(
         "error",
         () => {
           els.imageWrap.hidden = true;
         }
       );
+
+      // Hide unavailable or failed merchant logos.
 
       els.merchantLogo.addEventListener(
         "error",
@@ -2166,12 +2306,14 @@
         }
       );
 
-      // ==============================================================
-      // INITIALIZE OFFER PAGE
-      // ==============================================================
+      // ====================================================
+      // INITIALIZE OFFER DETAILS
+      // ====================================================
 
       loadOffer();
+
     })();
   </script>
+
 </body>
 </html>

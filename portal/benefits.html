@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -8,7 +8,7 @@
 
   <meta
     name="description"
-    content="Explore Card Leo Rewards member benefits, restaurants, travel, shopping, entertainment, fitness, local savings, and Access Perks offers."
+    content="Explore Card Leo Rewards member benefits, exclusive savings, restaurants, shopping, travel and Access Perks offers."
   />
 
   <meta name="theme-color" content="#030303" />
@@ -19,25 +19,20 @@
   <style>
     :root {
       --bg: #030303;
-      --bg-soft: #080808;
-      --panel: rgba(13,13,13,.93);
-      --line: rgba(231,182,79,.18);
-      --line-strong: rgba(231,182,79,.34);
+      --panel: #101010;
+      --line: rgba(231, 182, 79, .18);
+      --line-strong: rgba(231, 182, 79, .34);
       --gold: #e7b64f;
       --gold-light: #f7d98b;
       --gold-dark: #9f6c10;
       --text: #f8f3e7;
-      --muted: rgba(248,243,231,.7);
-      --muted-2: rgba(248,243,231,.48);
+      --muted: rgba(248, 243, 231, .70);
+      --muted-2: rgba(248, 243, 231, .48);
       --green: #48f06b;
       --green-light: #bfffe5;
       --red: #ff7676;
-      --yellow: #ffd166;
-      --shadow-xl: 0 30px 90px rgba(0,0,0,.58);
-      --shadow-soft: 0 14px 38px rgba(0,0,0,.3);
-      --radius-xl: 28px;
-      --radius-lg: 20px;
-      --radius-md: 15px;
+      --shadow: 0 30px 90px rgba(0, 0, 0, .58);
+      --radius: 24px;
       --max-width: 1320px;
     }
 
@@ -53,12 +48,11 @@
       margin: 0;
       min-height: 100vh;
       color: var(--text);
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system,
-        BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background:
         radial-gradient(circle at 82% 8%, rgba(231,182,79,.14), transparent 28%),
-        radial-gradient(circle at 50% 95%, rgba(231,182,79,.1), transparent 30%),
-        linear-gradient(180deg, #030303 0%, #080808 48%, #010101 100%);
+        radial-gradient(circle at 50% 95%, rgba(231,182,79,.10), transparent 30%),
+        linear-gradient(180deg, #030303, #080808, #010101);
     }
 
     body.modal-open {
@@ -70,9 +64,7 @@
       text-decoration: none;
     }
 
-    button,
-    input,
-    select {
+    button, input, select {
       font: inherit;
     }
 
@@ -81,8 +73,8 @@
     }
 
     img {
-      max-width: 100%;
       display: block;
+      max-width: 100%;
     }
 
     .portal-shell {
@@ -96,7 +88,7 @@
 
     .portal-container {
       width: min(var(--max-width), calc(100% - 32px));
-      margin: 0 auto;
+      margin: auto;
       padding: 28px 0 70px;
     }
 
@@ -110,14 +102,18 @@
       border-radius: 999px;
       background: rgba(0,0,0,.8);
       backdrop-filter: blur(18px);
-      box-shadow: var(--shadow-soft);
+    }
+
+    .portal-brand,
+    .portal-topbar-actions,
+    .member-top {
+      display: flex;
+      align-items: center;
+      gap: 13px;
     }
 
     .portal-brand {
-      display: flex;
-      align-items: center;
       min-width: 0;
-      gap: 13px;
     }
 
     .portal-brand-mark {
@@ -128,13 +124,8 @@
       flex: 0 0 auto;
       border-radius: 15px;
       color: #080808;
-      font-size: .92rem;
       font-weight: 950;
-      letter-spacing: .05em;
-      background: linear-gradient(135deg, var(--gold-light), var(--gold));
-      box-shadow:
-        inset 0 1px 0 rgba(255,255,255,.45),
-        0 12px 30px rgba(231,182,79,.17);
+      background: linear-gradient(135deg,var(--gold-light),var(--gold));
     }
 
     .portal-eyebrow {
@@ -156,31 +147,19 @@
       margin: 3px 0 0;
       color: var(--muted);
       font-size: .8rem;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-
-    .portal-topbar-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
     }
 
     .button {
       appearance: none;
-      min-height: 46px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
+      min-height: 46px;
       padding: 11px 17px;
       border: 1px solid transparent;
       border-radius: 999px;
-      transition:
-        background .18s ease,
-        border-color .18s ease,
-        opacity .18s ease;
+      transition: background .18s, border-color .18s, opacity .18s;
     }
 
     .button:disabled {
@@ -191,12 +170,12 @@
     .button-primary {
       color: #080808;
       font-weight: 900;
-      background: linear-gradient(135deg, var(--gold-light), var(--gold));
+      background: linear-gradient(135deg,var(--gold-light),var(--gold));
       box-shadow: 0 12px 30px rgba(231,182,79,.18);
     }
 
     .button-primary:hover:not(:disabled) {
-      background: linear-gradient(135deg, #ffe5a8, #edbc54);
+      background: linear-gradient(135deg,#ffe5a8,#edbc54);
     }
 
     .button-secondary {
@@ -230,8 +209,7 @@
     .portal-nav a.active {
       color: #080808;
       font-weight: 900;
-      border-color: transparent;
-      background: linear-gradient(135deg, var(--gold-light), var(--gold));
+      background: linear-gradient(135deg,var(--gold-light),var(--gold));
     }
 
     .status-banner {
@@ -271,9 +249,9 @@
       position: relative;
       border: 1px solid var(--line);
       background:
-        radial-gradient(circle at top right, rgba(231,182,79,.085), transparent 35%),
-        linear-gradient(180deg, rgba(16,16,16,.95), rgba(3,3,3,.97));
-      box-shadow: var(--shadow-xl);
+        radial-gradient(circle at top right,rgba(231,182,79,.085),transparent 35%),
+        linear-gradient(180deg,#101010,#030303);
+      box-shadow: var(--shadow);
     }
 
     .hero {
@@ -286,7 +264,7 @@
     .hero-card,
     .member-card {
       padding: 24px;
-      border-radius: var(--radius-xl);
+      border-radius: var(--radius);
     }
 
     .hero-badges {
@@ -314,60 +292,61 @@
       color: #080808;
       font-weight: 900;
       border-color: transparent;
-      background: linear-gradient(135deg, var(--gold-light), var(--gold));
+      background: linear-gradient(135deg,var(--gold-light),var(--gold));
     }
 
     .badge.is-green,
     .pill.is-green {
       color: #07150e;
       font-weight: 900;
-      border-color: transparent;
-      background: linear-gradient(135deg, var(--green-light), var(--green));
+      background: linear-gradient(135deg,var(--green-light),var(--green));
     }
 
     .badge.is-red,
     .pill.is-red {
       color: #260505;
       font-weight: 900;
-      border-color: transparent;
-      background: linear-gradient(135deg, #ffd2d8, var(--red));
+      background: linear-gradient(135deg,#ffd2d8,var(--red));
     }
 
     .hero-title {
       max-width: 15ch;
       margin: 0;
-      font-size: clamp(2.3rem, 5vw, 4.15rem);
+      font-size: clamp(2.3rem,5vw,4.15rem);
       line-height: .98;
       letter-spacing: -.052em;
     }
 
     .hero-copy {
-      max-width: 68ch;
       margin: 16px 0 0;
+      max-width: 68ch;
       color: var(--muted);
       line-height: 1.7;
     }
 
     .hero-meta {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(3,minmax(0,1fr));
       gap: 12px;
       margin-top: 22px;
     }
 
-    .hero-stat {
+    .hero-stat,
+    .member-item {
       padding: 15px;
       border: 1px solid var(--line);
-      border-radius: var(--radius-md);
+      border-radius: 15px;
       background: rgba(255,255,255,.03);
     }
 
     .stat-label,
-    .detail-label {
+    .detail-label,
+    .member-item-label,
+    .summary-label {
       color: var(--muted-2);
       font-size: .72rem;
       font-weight: 900;
-      letter-spacing: .13em;
+      letter-spacing: .12em;
       text-transform: uppercase;
     }
 
@@ -375,12 +354,6 @@
       margin-top: 8px;
       font-size: 1.4rem;
       font-weight: 950;
-    }
-
-    .member-top {
-      display: flex;
-      align-items: center;
-      gap: 15px;
     }
 
     .member-avatar {
@@ -393,7 +366,7 @@
       color: #080808;
       font-size: 1.18rem;
       font-weight: 950;
-      background: linear-gradient(135deg, var(--gold-light), var(--gold));
+      background: linear-gradient(135deg,var(--gold-light),var(--gold));
     }
 
     .member-name {
@@ -410,24 +383,9 @@
 
     .member-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0,1fr));
+      grid-template-columns: repeat(2,minmax(0,1fr));
       gap: 11px;
       margin-top: 17px;
-    }
-
-    .member-item {
-      padding: 14px;
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      background: rgba(255,255,255,.03);
-    }
-
-    .member-item-label {
-      color: var(--muted-2);
-      font-size: .7rem;
-      font-weight: 900;
-      letter-spacing: .12em;
-      text-transform: uppercase;
     }
 
     .member-item-value {
@@ -450,7 +408,7 @@
 
     .section-title {
       margin: 0;
-      font-size: clamp(1.25rem, 3vw, 1.7rem);
+      font-size: clamp(1.25rem,3vw,1.7rem);
       letter-spacing: -.03em;
     }
 
@@ -462,7 +420,7 @@
 
     .summary-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0,1fr));
+      grid-template-columns: repeat(4,minmax(0,1fr));
       gap: 14px;
     }
 
@@ -470,17 +428,9 @@
       width: 100%;
       padding: 20px;
       border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
+      border-radius: 20px;
       color: var(--text);
       text-align: left;
-    }
-
-    .summary-label {
-      color: var(--muted-2);
-      font-size: .72rem;
-      font-weight: 900;
-      letter-spacing: .12em;
-      text-transform: uppercase;
     }
 
     .summary-value {
@@ -497,7 +447,7 @@
 
     .filters-panel {
       padding: 18px;
-      border-radius: var(--radius-xl);
+      border-radius: var(--radius);
     }
 
     .filters-grid {
@@ -520,12 +470,11 @@
 
     .input:focus,
     .select:focus {
-      border-color: var(--line-strong);
-      box-shadow: 0 0 0 3px rgba(231,182,79,.08);
+      border-color: var(--gold);
     }
 
     .input::placeholder {
-      color: rgba(248,243,231,.34);
+      color: var(--muted-2);
     }
 
     .category-scroll {
@@ -536,14 +485,14 @@
 
     .category-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(210px,1fr));
+      grid-template-columns: repeat(4,minmax(210px,1fr));
       gap: 13px;
       min-width: min(100%,850px);
     }
 
     .category-card {
       padding: 18px;
-      border-radius: var(--radius-lg);
+      border-radius: 20px;
     }
 
     .category-card button {
@@ -555,14 +504,17 @@
       background: transparent;
     }
 
-    .category-icon {
-      width: 45px;
-      height: 45px;
+    .category-icon,
+    .benefit-icon {
+      width: 46px;
+      height: 46px;
+      flex: 0 0 auto;
       display: grid;
       place-items: center;
+      overflow: hidden;
       border-radius: 14px;
       color: #080808;
-      font-size: 1.23rem;
+      font-size: 1.2rem;
       background: linear-gradient(135deg,var(--gold-light),var(--gold));
     }
 
@@ -583,8 +535,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
       flex-wrap: wrap;
+      gap: 12px;
       margin-bottom: 15px;
     }
 
@@ -608,12 +560,12 @@
 
     .benefit-panel {
       padding: 20px;
-      border-radius: var(--radius-xl);
+      border-radius: var(--radius);
     }
 
     .benefits-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0,1fr));
+      grid-template-columns: repeat(2,minmax(0,1fr));
       gap: 14px;
     }
 
@@ -622,7 +574,7 @@
       display: flex;
       flex-direction: column;
       padding: 18px;
-      border-radius: var(--radius-lg);
+      border-radius: 20px;
     }
 
     .benefit-top {
@@ -632,23 +584,14 @@
       gap: 12px;
     }
 
-    .benefit-icon {
-      width: 46px;
-      height: 46px;
-      flex: 0 0 auto;
-      display: grid;
-      place-items: center;
-      overflow: hidden;
-      border-radius: 14px;
-      color: #080808;
-      font-size: 1.2rem;
-      background: linear-gradient(135deg,var(--gold-light),var(--gold));
-    }
+    /* White background keeps transparent merchant logos visible. */
 
     .benefit-icon img {
       width: 100%;
       height: 100%;
       object-fit: contain;
+      background: #fff;
+      padding: 4px;
     }
 
     .merchant-detail {
@@ -664,28 +607,26 @@
       object-fit: contain;
       border-radius: 12px;
       background: #fff;
-      padding: 5px;
+      padding: 8px;
     }
 
     .offer-detail-image {
       display: block;
       width: 100%;
-      max-height: 240px;
+      height: clamp(150px,30vw,240px);
       object-fit: contain;
       border-radius: 14px;
+      background: #fff;
+      padding: 16px;
+      box-sizing: border-box;
     }
 
     .merchant-name {
-      margin: 6px 0 0;
+      margin: 10px 0 0;
       color: var(--gold-light);
       font-size: .95rem;
       font-weight: 850;
       overflow-wrap: anywhere;
-    }
-
-    .merchant-logo-note {
-      color: var(--muted);
-      font-size: .85rem;
     }
 
     .benefit-title {
@@ -711,8 +652,8 @@
     .benefit-location {
       margin-top: 8px;
       color: var(--muted);
-      font-size: .86rem;
       line-height: 1.65;
+      font-size: .86rem;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
@@ -742,13 +683,13 @@
 
     .side-stack {
       display: grid;
-      gap: 14px;
       align-content: start;
+      gap: 14px;
     }
 
     .side-card {
       padding: 18px;
-      border-radius: var(--radius-lg);
+      border-radius: 20px;
     }
 
     .info-title {
@@ -786,10 +727,10 @@
       grid-column: 1 / -1;
       padding: 30px 20px;
       border: 1px dashed var(--line-strong);
-      border-radius: var(--radius-lg);
+      border-radius: 20px;
       color: var(--muted);
-      text-align: center;
       background: rgba(255,255,255,.02);
+      text-align: center;
     }
 
     .loading {
@@ -802,12 +743,12 @@
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: linear-gradient(135deg,var(--gold-light),var(--gold));
+      background: var(--gold);
       animation: pulse 1s infinite ease-in-out;
     }
 
     @keyframes pulse {
-      0%, 100% {
+      0%,100% {
         opacity: .35;
         transform: scale(.85);
       }
@@ -843,7 +784,8 @@
       background:
         radial-gradient(circle at top right,rgba(231,182,79,.12),transparent 35%),
         #050505;
-      box-shadow: var(--shadow-xl);
+      box-shadow: var(--shadow);
+      scrollbar-color: var(--gold-dark) #080808;
     }
 
     .modal-head {
@@ -926,6 +868,7 @@
       padding: 12px;
       border: 1px solid var(--line);
       border-radius: 12px;
+      background: rgba(231,182,79,.035);
     }
 
     .redemption-instruction h4 {
@@ -944,7 +887,7 @@
     .claim-panel {
       margin-top: 5px;
       padding: 17px;
-      border: 1px solid rgba(231,182,79,.3);
+      border: 1px solid var(--line-strong);
       border-radius: 18px;
       background: rgba(231,182,79,.055);
     }
@@ -1001,8 +944,8 @@
     .claim-barcode {
       margin-top: 6px;
       color: var(--text);
-      font-size: 1.08rem;
       font-family: monospace;
+      font-size: 1.08rem;
       overflow-wrap: anywhere;
     }
 
@@ -1013,11 +956,9 @@
       margin-top: 12px;
     }
 
-    .claim-link {
-      color: var(--gold-light);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-      overflow-wrap: anywhere;
+    #claimResult {
+      margin-top: 10px;
+      line-height: 1.5;
     }
 
     .footer-note {
@@ -1027,19 +968,16 @@
       text-align: center;
     }
 
-    @media (max-width: 1080px) {
+    @media (max-width:1080px) {
       .hero,
       .benefits-layout {
         grid-template-columns: 1fr;
       }
 
       .summary-grid,
-      .benefits-grid {
-        grid-template-columns: repeat(2,minmax(0,1fr));
-      }
-
+      .benefits-grid,
       .filters-grid {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2,minmax(0,1fr));
       }
 
       .side-stack {
@@ -1047,9 +985,9 @@
       }
     }
 
-    @media (max-width: 720px) {
+    @media (max-width:720px) {
       .portal-container {
-        width: min(calc(100% - 18px),var(--max-width));
+        width: calc(100% - 18px);
         padding-top: 14px;
       }
 
@@ -1058,14 +996,6 @@
         flex-direction: column;
         border-radius: 22px;
         padding: 13px;
-      }
-
-      .portal-brand-subtitle {
-        white-space: normal;
-      }
-
-      .portal-topbar-actions {
-        width: 100%;
       }
 
       .portal-topbar-actions .button {
@@ -1117,29 +1047,23 @@
         padding: 16px;
       }
 
-      .section-head {
-        align-items: flex-start;
-        flex-direction: column;
-      }
-
+      .section-head,
       .catalog-toolbar {
         align-items: stretch;
         flex-direction: column;
-      }
-
-      .catalog-actions {
-        width: 100%;
       }
 
       .catalog-actions .button {
         flex: 1;
       }
 
-      .benefit-footer {
+      .benefit-footer,
+      .claim-actions {
         flex-direction: column;
       }
 
-      .benefit-footer .button {
+      .benefit-footer .button,
+      .claim-actions .button {
         width: 100%;
       }
 
@@ -1156,17 +1080,9 @@
       .modal-body {
         padding: 15px;
       }
-
-      .claim-actions {
-        flex-direction: column;
-      }
-
-      .claim-actions .button {
-        width: 100%;
-      }
     }
 
-    @media (prefers-reduced-motion: reduce) {
+    @media (prefers-reduced-motion:reduce) {
       html {
         scroll-behavior: auto;
       }
@@ -1174,15 +1090,18 @@
       .loading-dot {
         animation: none;
       }
+
+      * {
+        transition: none !important;
+      }
     }
   </style>
 </head>
 
 <body>
+
   <div class="portal-shell">
     <main class="portal-container">
-
-      <!-- Member navigation -->
 
       <header class="portal-topbar">
         <div class="portal-brand">
@@ -1190,11 +1109,7 @@
 
           <div>
             <p class="portal-eyebrow">Member Portal</p>
-
-            <h1 class="portal-brand-title">
-              Card Leo Rewards
-            </h1>
-
+            <h1 class="portal-brand-title">Card Leo Rewards</h1>
             <p class="portal-brand-subtitle">
               Premium lifestyle savings and member-only benefits.
             </p>
@@ -1206,11 +1121,7 @@
             Dashboard
           </a>
 
-          <button
-            class="button button-primary"
-            id="logoutButton"
-            type="button"
-          >
+          <button class="button button-primary" id="logoutButton" type="button">
             Logout
           </button>
         </div>
@@ -1220,11 +1131,7 @@
         <a href="./index.html">Dashboard</a>
         <a href="./profile.html">Profile</a>
         <a href="./rewards.html">Rewards</a>
-
-        <a class="active" href="./benefits.html" aria-current="page">
-          Benefits
-        </a>
-
+        <a class="active" href="./benefits.html" aria-current="page">Benefits</a>
         <a href="./travel.html">Travel</a>
         <a href="./support.html">Support</a>
         <a href="./settings.html">Settings</a>
@@ -1232,22 +1139,13 @@
 
       <div class="status-banner" id="statusBanner" role="status"></div>
 
-      <!-- Benefits overview -->
-
       <section class="hero">
         <article class="panel hero-card">
+
           <div class="hero-badges">
-            <span class="badge is-gold" id="heroAccessBadge">
-              Access Perks
-            </span>
-
-            <span class="badge" id="heroStatusBadge">
-              Checking Access
-            </span>
-
-            <span class="badge" id="heroBenefitCountBadge">
-              Loading catalog...
-            </span>
+            <span class="badge is-gold" id="heroAccessBadge">Access Perks</span>
+            <span class="badge" id="heroStatusBadge">Checking Access</span>
+            <span class="badge" id="heroBenefitCountBadge">Loading catalog...</span>
           </div>
 
           <h2 class="hero-title">
@@ -1256,9 +1154,8 @@
 
           <p class="hero-copy">
             Browse available offers through your Card Leo Rewards membership.
-            Discover restaurants, shopping, entertainment, wellness and local
-            savings. Select an offer to see its participating businesses and
-            redemption instructions.
+            Discover restaurants, shopping, entertainment, wellness and local savings.
+            Select an offer to view participating businesses and redemption instructions.
           </p>
 
           <div class="hero-meta">
@@ -1285,10 +1182,7 @@
 
             <div>
               <h2 class="member-name" id="memberName">Card Leo Member</h2>
-
-              <p class="member-email" id="memberEmail">
-                Loading account...
-              </p>
+              <p class="member-email" id="memberEmail">Loading account...</p>
             </div>
           </div>
 
@@ -1300,9 +1194,7 @@
 
             <div class="member-item">
               <div class="member-item-label">Access Perks</div>
-              <div class="member-item-value" id="memberBenefitTier">
-                Checking
-              </div>
+              <div class="member-item-value" id="memberBenefitTier">Checking</div>
             </div>
 
             <div class="member-item">
@@ -1318,89 +1210,59 @@
         </aside>
       </section>
 
-      <!-- Popular benefit categories -->
-
       <section class="section">
         <div class="summary-grid">
-          <button
-            class="panel summary-card"
-            type="button"
-            data-quick-category="restaurants"
-          >
+
+          <button class="panel summary-card" type="button" data-quick-category="restaurants">
             <div class="summary-label">Restaurants</div>
             <div class="summary-value">Dining</div>
-            <div class="summary-note">
-              Restaurants, coffee, casual dining, and local food savings.
-            </div>
+            <div class="summary-note">Restaurants, coffee and local food savings.</div>
           </button>
 
-          <button
-            class="panel summary-card"
-            type="button"
-            data-quick-category="travel"
-          >
+          <button class="panel summary-card" type="button" data-quick-category="travel">
             <div class="summary-label">Travel</div>
             <div class="summary-value">Trips</div>
-            <div class="summary-note">
-              Hotels, attractions, rental cars, vacations, and travel savings.
-            </div>
+            <div class="summary-note">Hotels, attractions, rental cars and travel savings.</div>
           </button>
 
-          <button
-            class="panel summary-card"
-            type="button"
-            data-quick-category="shopping"
-          >
+          <button class="panel summary-card" type="button" data-quick-category="shopping">
             <div class="summary-label">Shopping</div>
             <div class="summary-value">Retail</div>
-            <div class="summary-note">
-              Online and in-store shopping benefits and member savings.
-            </div>
+            <div class="summary-note">Online and in-store shopping benefits.</div>
           </button>
 
-          <button
-            class="panel summary-card"
-            type="button"
-            data-quick-category="local"
-          >
+          <button class="panel summary-card" type="button" data-quick-category="local">
             <div class="summary-label">Local</div>
             <div class="summary-value">Nearby</div>
-            <div class="summary-note">
-              Find participating businesses and savings near you.
-            </div>
+            <div class="summary-note">Participating businesses and savings near you.</div>
           </button>
+
         </div>
       </section>
-
-      <!-- Benefits search -->
 
       <section class="section">
         <div class="section-head">
           <div>
             <h2 class="section-title">Search All Benefits</h2>
-
             <p class="section-copy">
-              Search by business name, offer, category, or location.
+              Search by business name, offer, category or location.
             </p>
           </div>
         </div>
 
         <article class="panel filters-panel">
           <div class="filters-grid">
+
             <input
               class="input"
               id="searchInput"
               type="search"
-              aria-label="Search benefits by business or offer"
+              aria-label="Search benefits"
               placeholder="Search businesses, restaurants, shopping..."
               autocomplete="off"
             />
 
-            <select
-              class="select"
-              id="categorySelect"
-              aria-label="Benefit category"
-            >
+            <select class="select" id="categorySelect" aria-label="Benefit category">
               <option value="">All Categories</option>
             </select>
 
@@ -1430,39 +1292,27 @@
         </article>
       </section>
 
-      <!-- Provider categories -->
-
       <section class="section">
         <div class="section-head">
           <div>
             <h2 class="section-title">Benefit Categories</h2>
-
-            <p class="section-copy">
-              Tap a category to filter your loaded catalog.
-            </p>
+            <p class="section-copy">Select a category to filter your loaded offers.</p>
           </div>
         </div>
 
         <div class="category-scroll">
           <div class="category-grid" id="categoryGrid">
-            <div class="status-state">
-              <span class="loading">
-                <span class="loading-dot"></span>
-                Loading categories...
-              </span>
-            </div>
+            <div class="status-state">Loading categories...</div>
           </div>
         </div>
       </section>
 
-      <!-- Available offers -->
-
       <section class="section benefits-layout">
+
         <article class="panel benefit-panel">
           <div class="section-head">
             <div>
               <h2 class="section-title">Available Benefits</h2>
-
               <p class="section-copy" id="benefitsSubtitle">
                 Loading available Access offers...
               </p>
@@ -1470,35 +1320,25 @@
           </div>
 
           <div class="catalog-toolbar">
+
             <div class="catalog-meta" id="catalogMeta">
               Preparing catalog...
             </div>
 
             <div class="catalog-actions">
-              <a
-                class="button button-primary"
-                href="/api/access/sso"
-                id="openAccessPerksButton"
-              >
+              <a class="button button-primary" href="/api/access/sso" id="openAccessPerksButton">
                 Open Access Perks
               </a>
 
-              <button
-                class="button button-secondary"
-                id="showAllButton"
-                type="button"
-              >
+              <button class="button button-secondary" id="showAllButton" type="button">
                 Show All
               </button>
 
-              <button
-                class="button button-ghost"
-                id="refreshButton"
-                type="button"
-              >
+              <button class="button button-ghost" id="refreshButton" type="button">
                 Refresh
               </button>
             </div>
+
           </div>
 
           <div class="benefits-grid" id="benefitsGrid">
@@ -1511,9 +1351,8 @@
           </div>
         </article>
 
-        <!-- Member information -->
-
         <aside class="side-stack">
+
           <article class="panel side-card">
             <h3 class="info-title">How To Claim A Benefit</h3>
 
@@ -1521,7 +1360,7 @@
               <li>1. Find an available offer.</li>
               <li>2. Select View Details.</li>
               <li>3. Confirm participating locations and offer terms.</li>
-              <li>4. Follow the redemption instructions for that offer.</li>
+              <li>4. Follow the redemption instructions.</li>
             </ul>
           </article>
 
@@ -1534,11 +1373,8 @@
 
             <ul class="info-list">
               <li id="accessMemberIdentifier">Member ID: Checking...</li>
-
               <li id="accessMemberStatus">AMT Status: Checking...</li>
-
               <li id="accessSyncStatus">Offers: Checking...</li>
-
               <li id="redemptionStatus">Redemption: Checking...</li>
             </ul>
           </article>
@@ -1557,16 +1393,16 @@
               Available methods and instructions are supplied with each offer.
             </p>
           </article>
+
         </aside>
       </section>
 
       <p class="footer-note">
-        Card Leo Rewards Benefits Portal — secure member-only savings.
+        Card Leo Rewards Benefits Portal
       </p>
+
     </main>
   </div>
-
-  <!-- Offer details modal -->
 
   <div class="modal-backdrop" id="benefitModal" aria-hidden="true">
     <article
@@ -1575,6 +1411,7 @@
       aria-modal="true"
       aria-labelledby="modalTitle"
     >
+
       <div class="modal-head">
         <div>
           <span class="pill is-gold" id="modalCategory">Benefit</span>
@@ -1585,7 +1422,7 @@
           class="modal-close"
           id="modalCloseButton"
           type="button"
-          aria-label="Close"
+          aria-label="Close offer details"
         >
           ×
         </button>
@@ -1594,6 +1431,7 @@
       <div class="modal-body" id="modalBody">
         <div class="status-state">Loading...</div>
       </div>
+
     </article>
   </div>
 
@@ -1601,10 +1439,10 @@
     (() => {
       "use strict";
 
-      // ================================================================
+      // ============================================================
       // CARD LEO REWARDS
-      // FILE 98 — ACCESS PERKS BENEFITS CONTROLLER
-      // ================================================================
+      // FILE 103 — ACCESS PERKS BENEFITS CONTROLLER
+      // ============================================================
 
       const API = {
         portalBenefits: "/api/portal/benefits",
@@ -1613,14 +1451,38 @@
         accessSso: "/api/access/sso",
         redeemOffer: "/api/access/redeem-offer",
         syncMember: "/api/access/sync-member",
-        logout: "/api/auth/logout",
+        logout: "/api/auth/logout"
       };
 
       const REDEMPTION_LABELS = {
         instore_show: "In-store Show",
         instore_print: "In-store Print",
         call: "Call",
-        online_link: "Online Link",
+        online_link: "Online Link"
+      };
+
+      const CATEGORY_ICONS = {
+        restaurants: "🍽️",
+        restaurant: "🍽️",
+        dining: "🍽️",
+        food: "🍴",
+        travel: "✈️",
+        hotels: "🏨",
+        hotel: "🏨",
+        shopping: "🛍️",
+        retail: "🛍️",
+        entertainment: "🎬",
+        tickets: "🎟️",
+        fitness: "💪",
+        wellness: "♡",
+        health: "♡",
+        grocery: "🛒",
+        groceries: "🛒",
+        automotive: "🚗",
+        electronics: "📱",
+        local: "📍",
+        services: "★",
+        offers: "★"
       };
 
       const state = {
@@ -1644,31 +1506,7 @@
         claiming: false,
 
         detailRequestId: 0,
-        detailVerifiedKey: "",
-      };
-
-      const CATEGORY_ICONS = {
-        restaurants: "🍽️",
-        dining: "🍽️",
-        restaurant: "🍽️",
-        food: "🍴",
-        travel: "✈️",
-        hotels: "🏨",
-        hotel: "🏨",
-        shopping: "🛍️",
-        retail: "🛍️",
-        entertainment: "🎬",
-        tickets: "🎟️",
-        fitness: "💪",
-        wellness: "♡",
-        health: "♡",
-        grocery: "🛒",
-        groceries: "🛒",
-        automotive: "🚗",
-        electronics: "📱",
-        local: "📍",
-        services: "★",
-        offers: "★",
+        detailVerifiedKey: ""
       };
 
       const els = {
@@ -1713,23 +1551,35 @@
         modalCloseButton: document.getElementById("modalCloseButton"),
         modalCategory: document.getElementById("modalCategory"),
         modalTitle: document.getElementById("modalTitle"),
-        modalBody: document.getElementById("modalBody"),
+        modalBody: document.getElementById("modalBody")
       };
 
-      // ================================================================
+      // ============================================================
       // GENERAL UTILITIES
-      // ================================================================
+      // ============================================================
 
       function normalizeText(value, fallback = "") {
         const text = String(value ?? "").trim();
 
-        return text && text !== "[object Object]"
-          ? text
-          : fallback;
+        if (!text || text === "[object Object]") {
+          return fallback;
+        }
+
+        return text;
       }
 
       function normalizeLower(value) {
         return normalizeText(value).toLowerCase();
+      }
+
+      function isObject(value) {
+        return Boolean(value) &&
+          typeof value === "object" &&
+          !Array.isArray(value);
+      }
+
+      function toArray(value) {
+        return Array.isArray(value) ? value : [];
       }
 
       function escapeHtml(value) {
@@ -1756,30 +1606,14 @@
           .replace(/^-+|-+$/g, "");
       }
 
-      function isObject(value) {
-        return Boolean(value) &&
-          typeof value === "object" &&
-          !Array.isArray(value);
-      }
-
-      function toArray(value) {
-        return Array.isArray(value) ? value : [];
-      }
-
       function displayText(value) {
-        if (
-          typeof value === "string" ||
-          typeof value === "number"
-        ) {
+        if (typeof value === "string" || typeof value === "number") {
           return normalizeText(value);
         }
 
         if (Array.isArray(value)) {
-          return [
-            ...new Set(
-              value.map(displayText).filter(Boolean)
-            ),
-          ].join("\n\n");
+          return [...new Set(value.map(displayText).filter(Boolean))]
+            .join("\n\n");
         }
 
         if (isObject(value)) {
@@ -1795,7 +1629,7 @@
       }
 
       function cleanDescription(value) {
-        const text = displayText(value)
+        return displayText(value)
           .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
           .replace(/<br\s*\/?\s*>/gi, "\n")
           .replace(/<\/(p|div|li|h[1-6])\s*>/gi, "\n")
@@ -1808,9 +1642,7 @@
               decoder.innerHTML = entity;
               return decoder.value;
             }
-          );
-
-        return text
+          )
           .replace(/[ \t]+/g, " ")
           .replace(/ *\n */g, "\n")
           .replace(/\n{3,}/g, "\n\n")
@@ -1818,11 +1650,8 @@
       }
 
       function combineText(...values) {
-        return [
-          ...new Set(
-            values.map(cleanDescription).filter(Boolean)
-          ),
-        ].join("\n\n");
+        return [...new Set(values.map(cleanDescription).filter(Boolean))]
+          .join("\n\n");
       }
 
       function getInitials(name) {
@@ -1832,8 +1661,7 @@
 
         if (!parts.length) return "CL";
 
-        return parts
-          .slice(0, 2)
+        return parts.slice(0, 2)
           .map(part => part.charAt(0).toUpperCase())
           .join("");
       }
@@ -1857,18 +1685,14 @@
             url.protocol === "https:" &&
             !url.username &&
             !url.password
-          )
-            ? url.href
-            : "";
+          ) ? url.href : "";
         } catch {
           return "";
         }
       }
 
       function unwrap(payload) {
-        if (!payload || typeof payload !== "object") {
-          return {};
-        }
+        if (!isObject(payload)) return {};
 
         return isObject(payload.data)
           ? payload.data
@@ -1876,8 +1700,6 @@
       }
 
       function showBanner(message, type = "") {
-        if (!els.statusBanner) return;
-
         els.statusBanner.className = message
           ? `status-banner show ${type}`.trim()
           : "status-banner";
@@ -1885,9 +1707,9 @@
         els.statusBanner.textContent = message || "";
       }
 
-      // ================================================================
-      // SERVER API REQUESTS
-      // ================================================================
+      // ============================================================
+      // AUTHENTICATED SERVER REQUESTS
+      // ============================================================
 
       async function fetchJson(url, options = {}) {
         const response = await fetch(url, {
@@ -1905,20 +1727,20 @@
               ? { "Content-Type": "application/json" }
               : {}),
 
-            ...(options.headers || {}),
-          },
+            ...(options.headers || {})
+          }
         });
 
         const payload = await response.json().catch(() => ({}));
 
         if (
           !response.ok ||
-          payload?.success === false ||
-          payload?.ok === false
+          payload.success === false ||
+          payload.ok === false
         ) {
           const error = new Error(
-            payload?.message ||
-            payload?.error ||
+            payload.message ||
+            payload.error ||
             `Request failed with status ${response.status}.`
           );
 
@@ -1938,24 +1760,22 @@
         );
       }
 
-      // ================================================================
-      // MEMBER DISPLAY
-      // ================================================================
+      // ============================================================
+      // MEMBER INFORMATION
+      // ============================================================
 
       function getMemberName(member = {}) {
-        return (
-          normalizeText(member.fullName) ||
+        return normalizeText(member.fullName) ||
           normalizeText(member.full_name) ||
           normalizeText(member.name) ||
           [
             member.firstName || member.first_name,
-            member.lastName || member.last_name,
+            member.lastName || member.last_name
           ]
-            .map(normalizeText)
+            .map(value => normalizeText(value))
             .filter(Boolean)
             .join(" ") ||
-          "Card Leo Member"
-        );
+          "Card Leo Member";
       }
 
       function getMemberStatus(member = {}) {
@@ -2009,9 +1829,9 @@
         );
       }
 
-      // ================================================================
-      // ACCESS PERKS STATUS
-      // ================================================================
+      // ============================================================
+      // ACCESS STATUS
+      // ============================================================
 
       function renderAccessStatus() {
         const access = state.access || {};
@@ -2033,10 +1853,8 @@
           access.member_customer_identifier
         );
 
-        const suspended = [
-          "SUSPEND",
-          "SUSPENDED",
-        ].includes(amtStatus.toUpperCase());
+        const suspended = ["SUSPEND", "SUSPENDED"]
+          .includes(amtStatus.toUpperCase());
 
         const ready = loaded && !suspended;
 
@@ -2050,10 +1868,9 @@
           ? `Offers: ${catalog.count ?? state.allOffers.length} loaded`
           : "Offers: Unavailable";
 
-        els.redemptionStatus.textContent =
-          redemption.ready === true
-            ? "Direct redemption: Available for eligible offers"
-            : "Direct redemption: Unavailable";
+        els.redemptionStatus.textContent = redemption.ready === true
+          ? "Direct redemption: Available for eligible offers"
+          : "Direct redemption: Unavailable";
 
         els.accessStatusCopy.textContent = suspended
           ? "Your Access Perks membership is suspended. Contact Card Leo support."
@@ -2061,11 +1878,12 @@
             ? "Your Access catalog is connected. Browse available offers below."
             : normalizeText(
                 catalog.message,
-                "Your member account is available. The Access catalog is temporarily unavailable."
+                "The Access catalog is temporarily unavailable."
               );
 
-        els.heroStatusBadge.className =
-          ready ? "badge is-green" : "badge is-red";
+        els.heroStatusBadge.className = ready
+          ? "badge is-green"
+          : "badge is-red";
 
         els.heroStatusBadge.textContent = suspended
           ? "Access Suspended"
@@ -2080,9 +1898,9 @@
             : "Unavailable";
       }
 
-      // ================================================================
+      // ============================================================
       // OFFER IDENTIFICATION
-      // ================================================================
+      // ============================================================
 
       function getOfferId(offer) {
         return normalizeText(
@@ -2104,11 +1922,11 @@
         ) || "Member Benefit";
       }
 
-      // ================================================================
-      // BUSINESS NAMES
-      // ================================================================
+      // ============================================================
+      // BUSINESS NAME AND MERCHANT INFORMATION
+      // ============================================================
 
-      function getMerchantName(offer) {
+      function getSuppliedMerchantName(offer) {
         return [
           offer?.businessName,
           offer?.business_name,
@@ -2117,32 +1935,48 @@
           offer?.storeName,
           offer?.store?.name,
           offer?.store_name,
-          offer?.merchant_name,
+          offer?.merchant_name
         ]
           .map(cleanDescription)
-          .find(Boolean) ||
+          .find(Boolean) || "";
+      }
+
+      function getMerchantName(offer) {
+        return getSuppliedMerchantName(offer) ||
           "Business name unavailable";
       }
 
       function getMerchantLogo(offer) {
-        return safeRedemptionUrl(
-          offer?.merchant?.logo ||
-          offer?.merchant?.logoUrl ||
-          offer?.merchant?.logo_url ||
-          offer?.store?.logo ||
-          offer?.store?.logo_url ||
-          offer?.logo ||
-          offer?.merchant_logo ||
-          offer?.store_logo
-        );
+        return [
+          offer?.merchant?.logo,
+          offer?.merchant?.logoUrl,
+          offer?.merchant?.logo_url,
+          offer?.store?.logo,
+          offer?.store?.logo_url,
+          offer?.logo,
+          offer?.merchant_logo,
+          offer?.store_logo,
+          offer?.business_logo,
+          offer?.businessLogo
+        ]
+          .map(value => safeRedemptionUrl(value))
+          .find(Boolean) || "";
+      }
+
+      function getSuppliedOfferImage(offer) {
+        return [
+          offer?.imageUrl,
+          offer?.image_url,
+          offer?.image,
+          ...toArray(offer?.images)
+        ]
+          .map(value => safeRedemptionUrl(value))
+          .find(Boolean) || "";
       }
 
       function getOfferImage(offer) {
-        return safeRedemptionUrl(
-          offer?.imageUrl ||
-          offer?.image_url ||
-          offer?.image
-        ) || getMerchantLogo(offer);
+        return getSuppliedOfferImage(offer) ||
+          getMerchantLogo(offer);
       }
 
       function getOfferDescription(offer) {
@@ -2162,10 +1996,11 @@
           offer?.discount
         );
 
-        return savings &&
-          !/^[+-]?\d+(?:\.\d+)?$/.test(savings)
-          ? savings
-          : getOfferTitle(offer);
+        if (savings && !/^[+-]?\d+(?:\.\d+)?$/.test(savings)) {
+          return savings;
+        }
+
+        return getOfferTitle(offer);
       }
 
       function getOfferCategory(offer) {
@@ -2181,9 +2016,9 @@
         ) || "Offers";
       }
 
-      // ================================================================
-      // FULL PARTICIPATING BUSINESS ADDRESSES
-      // ================================================================
+      // ============================================================
+      // PARTICIPATING LOCATIONS
+      // ============================================================
 
       function getOfferLocations(offer) {
         const locations = toArray(offer?.locations);
@@ -2221,24 +2056,22 @@
           location.zip,
 
           location.country ||
-          location.country_code,
+          location.country_code
         ]
           .map(cleanDescription)
           .filter(Boolean)
           .join(", ");
 
-        return (
-          cleanDescription(location.fullAddress) ||
+        return cleanDescription(location.fullAddress) ||
           address ||
-          "Address information unavailable"
-        );
+          "Address information unavailable";
       }
 
       function getOfferLocation(offer) {
         return [
           ...new Set(
             getOfferLocations(offer).map(formatLocation)
-          ),
+          )
         ].join("\n");
       }
 
@@ -2255,9 +2088,9 @@
         );
       }
 
-      // ================================================================
-      // ALL FOUR REDEMPTION INSTRUCTION TYPES
-      // ================================================================
+      // ============================================================
+      // REDEMPTION INSTRUCTIONS
+      // ============================================================
 
       function getRedemptionInstructions(offer) {
         return combineText(
@@ -2288,11 +2121,10 @@
           methods.set(type, {
             type,
             label,
-
             instructions: combineText(
               previous?.instructions,
               instructions
-            ),
+            )
           });
         }
 
@@ -2302,10 +2134,11 @@
       function getRedemptionLabels(offer) {
         const types = [
           ...toArray(offer?.redemption?.types),
+
           ...toArray(offer?.redemptionTypes),
 
           ...getRedemptionMethods(offer?.redemption)
-            .map(item => item.type),
+            .map(item => item.type)
         ];
 
         return [
@@ -2317,7 +2150,7 @@
                   : ""
               )
               .filter(Boolean)
-          ),
+          )
         ];
       }
 
@@ -2336,33 +2169,33 @@
         }
 
         const generalHtml = general
-          ? `
-            <div class="detail-value">
-              ${escapeHtml(general)}
-            </div>
-          `
+          ? `<div class="detail-value">${escapeHtml(general)}</div>`
           : "";
 
         const methodsHtml = methods.length
           ? `
             <div class="redemption-instructions">
+
               ${methods.map(method => `
                 <section class="redemption-instruction">
                   <h4>${escapeHtml(method.label)}</h4>
                   <p>${escapeHtml(method.instructions)}</p>
                 </section>
               `).join("")}
+
             </div>
           `
           : "";
 
         return generalHtml + methodsHtml ||
-          '<div class="detail-value">Redemption instructions are currently unavailable for this offer.</div>';
+          `<div class="detail-value">
+            Redemption instructions are currently unavailable for this offer.
+          </div>`;
       }
 
-      // ================================================================
-      // SEARCH BY BUSINESS NAME, OFFER AND ADDRESS
-      // ================================================================
+      // ============================================================
+      // OFFER SEARCH
+      // ============================================================
 
       function getCategoryIcon(category) {
         return CATEGORY_ICONS[slugify(category)] || "★";
@@ -2387,20 +2220,20 @@
               location.name,
               location.city,
               location.state,
-              location.postalCode,
-            ]),
+              location.postalCode
+            ])
         ]
           .map(value => normalizeText(value))
           .join(" ")
           .toLowerCase();
       }
 
-      // ================================================================
-      // CATEGORY CONSTRUCTION
-      // ================================================================
+      // ============================================================
+      // CATEGORIES
+      // ============================================================
 
       function buildCategoriesFromOffers() {
-        const map = new Map();
+        const categoriesBySlug = new Map();
 
         for (const offer of state.allOffers) {
           const categories = toArray(offer.categories);
@@ -2414,22 +2247,22 @@
 
             if (!name) continue;
 
-            const slug =
-              normalizeText(category?.slug) ||
+            const slug = normalizeText(category?.slug) ||
               slugify(name);
 
-            const existing = map.get(slug) || {
+            const existing = categoriesBySlug.get(slug) || {
               slug,
               name,
-              count: 0,
+              count: 0
             };
 
             existing.count += 1;
-            map.set(slug, existing);
+
+            categoriesBySlug.set(slug, existing);
           }
         }
 
-        state.categories = [...map.values()]
+        state.categories = [...categoriesBySlug.values()]
           .sort((a, b) => b.count - a.count);
       }
 
@@ -2438,6 +2271,7 @@
 
         els.categorySelect.innerHTML =
           '<option value="">All Categories</option>' +
+
           categories.map(category => `
             <option value="${escapeHtml(category.slug)}">
               ${escapeHtml(category.name)}
@@ -2461,10 +2295,12 @@
           .slice(0, 16)
           .map(category => `
             <article class="panel category-card">
+
               <button
                 type="button"
                 data-category="${escapeHtml(category.slug)}"
               >
+
                 <div class="category-icon">
                   ${escapeHtml(getCategoryIcon(category.slug))}
                 </div>
@@ -2476,7 +2312,9 @@
                 <div class="category-count">
                   ${Number(category.count || 0)} offers
                 </div>
+
               </button>
+
             </article>
           `)
           .join("");
@@ -2485,9 +2323,7 @@
           .querySelectorAll("[data-category]")
           .forEach(button => {
             button.addEventListener("click", () => {
-              state.category =
-                button.getAttribute("data-category") || "";
-
+              state.category = button.getAttribute("data-category") || "";
               state.search = "";
 
               els.searchInput.value = "";
@@ -2497,15 +2333,15 @@
 
               els.benefitsGrid.scrollIntoView({
                 behavior: "smooth",
-                block: "start",
+                block: "start"
               });
             });
           });
       }
 
-      // ================================================================
-      // FILTER ACCESS OFFERS
-      // ================================================================
+      // ============================================================
+      // FILTER LOADED OFFERS
+      // ============================================================
 
       function applyFilters() {
         const search = normalizeLower(state.search);
@@ -2534,7 +2370,8 @@
             return categories.some(item =>
               item === category ||
               slugify(item) === category
-            ) || slugify(getOfferCategory(offer)) === category;
+            ) ||
+              slugify(getOfferCategory(offer)) === category;
           });
 
         renderOffers();
@@ -2566,16 +2403,14 @@
       }
 
       function canClaimOffer(offer) {
-        return (
-          state.accessCatalog?.loaded === true &&
+        return state.accessCatalog?.loaded === true &&
           state.redemption?.ready === true &&
-          offer?.claimable === true
-        );
+          offer?.claimable === true;
       }
 
-      // ================================================================
-      // AVAILABLE BENEFIT CARDS
-      // ================================================================
+      // ============================================================
+      // RENDER BENEFIT SEARCH RESULTS
+      // ============================================================
 
       function renderOffers() {
         const offers = state.visibleOffers;
@@ -2593,8 +2428,11 @@
             "The Access catalog is temporarily unavailable."
           );
 
-          els.benefitsGrid.innerHTML =
-            `<div class="empty-state">${escapeHtml(message)}</div>`;
+          els.benefitsGrid.innerHTML = `
+            <div class="empty-state">
+              ${escapeHtml(message)}
+            </div>
+          `;
 
           els.benefitsSubtitle.textContent =
             "Offers are currently unavailable.";
@@ -2613,97 +2451,103 @@
           return;
         }
 
-        els.benefitsGrid.innerHTML = offers
-          .map((offer, index) => {
-            const title = getOfferTitle(offer);
-            const merchant = getMerchantName(offer);
-            const description = getOfferDescription(offer);
-            const savings = getSavingsText(offer);
-            const category = getOfferCategory(offer);
-            const location = getOfferLocation(offer);
-            const logo = getMerchantLogo(offer);
+        els.benefitsGrid.innerHTML = offers.map((offer, index) => {
+          const title = getOfferTitle(offer);
+          const merchant = getMerchantName(offer);
+          const description = getOfferDescription(offer);
+          const savings = getSavingsText(offer);
+          const category = getOfferCategory(offer);
+          const location = getOfferLocation(offer);
+          const logo = getMerchantLogo(offer);
 
-            const methods = getRedemptionLabels(offer);
-            const claimable = canClaimOffer(offer);
+          const methods = getRedemptionLabels(offer);
+          const claimable = canClaimOffer(offer);
 
-            const iconContent = logo
-              ? `
-                <img
-                  src="${escapeHtml(logo)}"
-                  alt="${escapeHtml(merchant)} logo"
-                  loading="lazy"
-                  referrerpolicy="no-referrer"
-                />
-              `
-              : escapeHtml(getCategoryIcon(category));
+          const iconContent = logo
+            ? `
+              <img
+                src="${escapeHtml(logo)}"
+                alt="${escapeHtml(merchant)} logo"
+                loading="lazy"
+                referrerpolicy="no-referrer"
+              />
+            `
+            : escapeHtml(getCategoryIcon(category));
 
-            return `
-              <article class="panel benefit-card">
-                <div class="benefit-top">
-                  <span class="pill is-gold">
-                    ${escapeHtml(titleCase(category))}
-                  </span>
+          return `
+            <article class="panel benefit-card">
 
-                  <div class="benefit-icon">
-                    ${iconContent}
-                  </div>
+              <div class="benefit-top">
+
+                <span class="pill is-gold">
+                  ${escapeHtml(titleCase(category))}
+                </span>
+
+                <div class="benefit-icon">
+                  ${iconContent}
                 </div>
 
-                <p class="merchant-name">
-                  ${escapeHtml(merchant)}
-                </p>
+              </div>
 
-                <h3 class="benefit-title">
-                  ${escapeHtml(title)}
-                </h3>
+              <p class="merchant-name">
+                ${escapeHtml(merchant)}
+              </p>
 
-                <p class="benefit-copy">
-                  ${escapeHtml(description)}
-                </p>
+              <h3 class="benefit-title">
+                ${escapeHtml(title)}
+              </h3>
 
-                <div class="benefit-savings">
-                  ${escapeHtml(savings)}
+              <p class="benefit-copy">
+                ${escapeHtml(description)}
+              </p>
+
+              <div class="benefit-savings">
+                ${escapeHtml(savings)}
+              </div>
+
+              ${methods.length ? `
+                <div class="benefit-methods" aria-label="Redemption methods">
+
+                  ${methods.map(method => `
+                    <span class="pill">
+                      ${escapeHtml(method)}
+                    </span>
+                  `).join("")}
+
                 </div>
+              ` : ""}
 
-                ${methods.length ? `
-                  <div class="benefit-methods" aria-label="Redemption methods">
-                    ${methods.map(method => `
-                      <span class="pill">
-                        ${escapeHtml(method)}
-                      </span>
-                    `).join("")}
-                  </div>
-                ` : ""}
+              ${location ? `
+                <div class="benefit-location">
+                  📍 ${escapeHtml(location)}
+                </div>
+              ` : ""}
 
-                ${location ? `
-                  <div class="benefit-location">
-                    📍 ${escapeHtml(location)}
-                  </div>
-                ` : ""}
+              <div class="benefit-footer">
 
-                <div class="benefit-footer">
+                <button
+                  class="button button-ghost"
+                  type="button"
+                  data-view-offer="${index}"
+                >
+                  View Details
+                </button>
+
+                ${claimable ? `
                   <button
-                    class="button button-ghost"
+                    class="button button-primary"
                     type="button"
-                    data-view-offer="${index}"
+                    data-claim-offer="${index}"
                   >
-                    View Details
+                    Claim Offer
                   </button>
+                ` : ""}
 
-                  ${claimable ? `
-                    <button
-                      class="button button-primary"
-                      type="button"
-                      data-claim-offer="${index}"
-                    >
-                      Claim Offer
-                    </button>
-                  ` : ""}
-                </div>
-              </article>
-            `;
-          })
-          .join("");
+              </div>
+
+            </article>
+          `;
+        }).join("");
 
         els.benefitsGrid
           .querySelectorAll("[data-view-offer]")
@@ -2738,9 +2582,9 @@
           });
       }
 
-      // ================================================================
+      // ============================================================
       // OFFER MODAL
-      // ================================================================
+      // ============================================================
 
       function openModal() {
         els.modal.classList.add("show");
@@ -2749,20 +2593,16 @@
       }
 
       function closeModal() {
+        state.detailRequestId += 1;
+        state.detailVerifiedKey = "";
+        state.selectedOffer = null;
+
         els.modal.classList.remove("show");
         els.modal.setAttribute("aria-hidden", "true");
         document.body.classList.remove("modal-open");
 
-        state.selectedOffer = null;
-        state.detailVerifiedKey = "";
-        state.detailRequestId += 1;
-
         els.modalBody.replaceChildren();
       }
-
-      // ================================================================
-      // COMPLETE OFFER INFORMATION
-      // ================================================================
 
       function renderOfferModal(offer) {
         state.selectedOffer = offer;
@@ -2778,7 +2618,9 @@
         const logo = getMerchantLogo(offer);
         const image = getOfferImage(offer);
 
-        const methods = getRedemptionMethods(offer.redemption);
+        const methods = getRedemptionMethods(
+          offer.redemption
+        );
 
         const merchantDescription = cleanDescription(
           offer.merchantDescription ||
@@ -2803,9 +2645,13 @@
             ` : ""}
 
             <div class="detail-box">
-              <div class="detail-label">Business Name</div>
+
+              <div class="detail-label">
+                Business Name
+              </div>
 
               <div class="merchant-detail">
+
                 ${logo ? `
                   <img
                     class="merchant-detail-logo"
@@ -2818,6 +2664,7 @@
                 <div class="detail-value">
                   <strong>${escapeHtml(merchant)}</strong>
                 </div>
+
               </div>
 
               ${merchantDescription ? `
@@ -2825,19 +2672,35 @@
                   ${escapeHtml(merchantDescription)}
                 </div>
               ` : ""}
+
             </div>
 
             <div class="detail-box">
-              <div class="detail-label">Offer</div>
-              <div class="detail-value">${escapeHtml(description)}</div>
+
+              <div class="detail-label">
+                Offer
+              </div>
+
+              <div class="detail-value">
+                ${escapeHtml(description)}
+              </div>
+
             </div>
 
             <div class="detail-box">
-              <div class="detail-label">Savings</div>
-              <div class="detail-value">${escapeHtml(savings)}</div>
+
+              <div class="detail-label">
+                Savings
+              </div>
+
+              <div class="detail-value">
+                ${escapeHtml(savings)}
+              </div>
+
             </div>
 
             <div class="detail-box">
+
               <div class="detail-label">
                 Participating Locations
                 ${locations.length ? `(${locations.length})` : ""}
@@ -2845,8 +2708,10 @@
 
               ${locations.length ? `
                 <ol class="location-list">
+
                   ${locations.map(location => `
                     <li>
+
                       ${location.name ? `
                         <strong>
                           ${escapeHtml(cleanDescription(location.name))}
@@ -2862,22 +2727,26 @@
                           ${escapeHtml(normalizeText(location.phone))}
                         </div>
                       ` : ""}
+
                     </li>
                   `).join("")}
+
                 </ol>
               ` : `
                 <div class="detail-value">
-                  ${
-                    offer.national === true
-                      ? "National offer. Follow the offer terms for availability."
-                      : "Participating location addresses are currently unavailable."
-                  }
+                  ${offer.national === true
+                    ? "National offer. Follow the offer terms for availability."
+                    : "Participating location addresses are currently unavailable."}
                 </div>
               `}
+
             </div>
 
             <div class="detail-box">
-              <div class="detail-label">Terms of Use</div>
+
+              <div class="detail-label">
+                Terms of Use
+              </div>
 
               <div class="detail-value">
                 ${escapeHtml(
@@ -2885,9 +2754,11 @@
                   "Offer terms are currently unavailable. Check before redeeming."
                 )}
               </div>
+
             </div>
 
             <div class="detail-box">
+
               <div class="detail-label">
                 Redemption Instructions
               </div>
@@ -2896,24 +2767,25 @@
                 offer.redemption,
                 instructions
               )}
+
             </div>
 
             <div class="claim-panel">
+
               <h3 class="claim-heading">
                 Redeem This Benefit
               </h3>
 
               <p class="claim-subtitle">
-                ${
-                  claimable
-                    ? "Select Claim Offer to request your member-specific redemption information."
-                    : instructions || methods.length
-                      ? "Follow the supplied instructions. Open Access Perks if a member-specific coupon is required."
-                      : "Redemption information is currently unavailable."
-                }
+                ${claimable
+                  ? "Select Claim Offer to request your member-specific redemption information."
+                  : instructions || methods.length
+                    ? "Follow the supplied instructions. Open Access Perks if a member-specific coupon is required."
+                    : "Additional redemption information is currently unavailable."}
               </p>
 
               <div class="claim-actions">
+
                 ${claimable ? `
                   <button
                     class="button button-primary"
@@ -2935,10 +2807,13 @@
                 >
                   Close
                 </button>
+
               </div>
 
               <div id="claimResult" role="status"></div>
+
             </div>
+
           </div>
         `;
 
@@ -2949,9 +2824,97 @@
           ?.addEventListener("click", closeModal);
       }
 
-      // ================================================================
-      // FETCH LATEST INDIVIDUAL OFFER DETAILS
-      // ================================================================
+      // ============================================================
+      // MERGE CATALOG AND INDIVIDUAL OFFER DETAILS
+      // ============================================================
+
+      function mergeOfferDetails(offer, details) {
+        const businessName =
+          getSuppliedMerchantName(details) ||
+          getSuppliedMerchantName(offer);
+
+        const logo =
+          getMerchantLogo(details) ||
+          getMerchantLogo(offer);
+
+        const image =
+          getSuppliedOfferImage(details) ||
+          getSuppliedOfferImage(offer) ||
+          logo;
+
+        const locations = getOfferLocations(details).length
+          ? getOfferLocations(details)
+          : getOfferLocations(offer);
+
+        const methods = new Map(
+          getRedemptionMethods(offer.redemption)
+            .map(method => [method.type, method])
+        );
+
+        for (const method of getRedemptionMethods(details.redemption)) {
+          methods.set(method.type, method);
+        }
+
+        return {
+          ...offer,
+          ...details,
+
+          businessName,
+          merchantName: businessName,
+
+          logo,
+          image,
+          imageUrl: image,
+          image_url: image,
+
+          merchant: {
+            ...offer.merchant,
+            ...details.merchant,
+            name: businessName,
+            logo,
+            logoUrl: logo,
+            locations
+          },
+
+          merchantDescription:
+            cleanDescription(details.merchantDescription) ||
+            cleanDescription(details.merchant?.description) ||
+            cleanDescription(offer.merchantDescription) ||
+            cleanDescription(offer.merchant?.description),
+
+          locations,
+
+          redemption: {
+            ...offer.redemption,
+            ...details.redemption,
+
+            instructions:
+              getRedemptionInstructions(details) ||
+              getRedemptionInstructions(offer),
+
+            instructionsByType: [...methods.values()],
+
+            types: [
+              ...new Set([
+                ...toArray(details.redemption?.types),
+                ...toArray(offer.redemption?.types),
+                ...methods.keys()
+              ])
+            ]
+          },
+
+          claimable:
+            details.claimable === true &&
+            offer.claimable === true,
+
+          redeemable:
+            details.redeemable ?? offer.redeemable
+        };
+      }
+
+      // ============================================================
+      // LOAD INDIVIDUAL ACCESS OFFER
+      // ============================================================
 
       async function openOfferModal(offer, autoClaim = false) {
         const offerKey = getOfferId(offer);
@@ -2982,7 +2945,8 @@
         }
 
         if (result) {
-          result.textContent = "Loading the latest offer details...";
+          result.textContent =
+            "Loading the latest offer details...";
         }
 
         try {
@@ -3010,64 +2974,19 @@
             );
           }
 
-          // Preserve provider-supplied catalog information when the
-          // same offer's detail response omits a display field.
-
-          const detailedOffer = {
-            ...offer,
-            ...details,
-
-            businessName: [
-              details.businessName,
-              details.merchantName,
-              details.merchant?.name,
-              offer.businessName,
-              offer.merchantName,
-              offer.merchant?.name,
-            ]
-              .map(cleanDescription)
-              .find(Boolean) || "",
-
-            locations: getOfferLocations(details).length
-              ? getOfferLocations(details)
-              : getOfferLocations(offer),
-
-            redemption: {
-              ...offer.redemption,
-              ...details.redemption,
-
-              instructions:
-                getRedemptionInstructions(details) ||
-                getRedemptionInstructions(offer),
-
-              instructionsByType:
-                getRedemptionMethods(details.redemption).length
-                  ? details.redemption.instructionsByType
-                  : offer.redemption?.instructionsByType || [],
-
-              types: toArray(details.redemption?.types).length
-                ? details.redemption.types
-                : offer.redemption?.types || [],
-            },
-
-            claimable:
-              details.claimable === true &&
-              offer.claimable === true,
-
-            redeemable:
-              details.redeemable ?? offer.redeemable,
-          };
+          const detailedOffer = mergeOfferDetails(
+            offer,
+            details
+          );
 
           state.detailVerifiedKey = offerKey;
 
           renderOfferModal(detailedOffer);
 
-          if (
-            autoClaim &&
-            canClaimOffer(detailedOffer)
-          ) {
+          if (autoClaim && canClaimOffer(detailedOffer)) {
             await claimOffer(detailedOffer);
           }
+
         } catch (error) {
           if (requestId !== state.detailRequestId) {
             return;
@@ -3096,9 +3015,9 @@
         }
       }
 
-      // ================================================================
-      // PROVIDER REDEMPTION MATERIAL
-      // ================================================================
+      // ============================================================
+      // MEMBER-SPECIFIC REDEMPTION MATERIAL
+      // ============================================================
 
       function getReturnedQrImage(redemption) {
         return safeRedemptionUrl(
@@ -3123,12 +3042,12 @@
           ? normalizeText(redemption.barcode)
           : "";
 
-        const redemptionUrl = ready
-          ? safeRedemptionUrl(redemption.redemptionUrl)
-          : "";
-
         const qrImage = ready
           ? getReturnedQrImage(redemption)
+          : "";
+
+        const redemptionUrl = ready
+          ? safeRedemptionUrl(redemption.redemptionUrl)
           : "";
 
         const instructions = cleanDescription(
@@ -3146,17 +3065,20 @@
 
             ${qrImage ? `
               <div class="qr-wrap">
+
                 <img
                   class="claim-qr"
                   src="${escapeHtml(qrImage)}"
                   alt="Provider-issued redemption QR code"
                   referrerpolicy="no-referrer"
                 />
+
               </div>
             ` : ""}
 
             ${code ? `
               <div class="claim-code-box">
+
                 <div class="detail-label">
                   Coupon / Redemption Code
                 </div>
@@ -3166,6 +3088,7 @@
                 </div>
 
                 <div class="claim-actions">
+
                   <button
                     class="button button-secondary"
                     id="copyClaimCode"
@@ -3173,34 +3096,47 @@
                   >
                     Copy Code
                   </button>
+
                 </div>
+
               </div>
             ` : ""}
 
             ${barcode ? `
               <div class="detail-box">
-                <div class="detail-label">Barcode</div>
+
+                <div class="detail-label">
+                  Barcode
+                </div>
 
                 <div class="claim-barcode">
                   ${escapeHtml(barcode)}
                 </div>
+
               </div>
             ` : ""}
 
             ${instructions || methods.length ? `
               <div class="detail-box">
-                <div class="detail-label">How To Redeem</div>
+
+                <div class="detail-label">
+                  How To Redeem
+                </div>
 
                 ${renderRedemptionInstructions(
                   redemption,
                   instructions
                 )}
+
               </div>
             ` : ""}
 
             ${expiresAt ? `
               <div class="detail-box">
-                <div class="detail-label">Expiration</div>
+
+                <div class="detail-label">
+                  Expiration
+                </div>
 
                 <div class="detail-value">
                   ${escapeHtml(
@@ -3209,14 +3145,19 @@
                       : new Date(expiresAt).toLocaleString()
                   )}
                 </div>
+
               </div>
             ` : ""}
 
             ${redemptionUrl ? `
               <div class="detail-box">
-                <div class="detail-label">Online Redemption</div>
+
+                <div class="detail-label">
+                  Online Redemption
+                </div>
 
                 <div class="claim-actions">
+
                   <a
                     class="button button-primary"
                     href="${escapeHtml(redemptionUrl)}"
@@ -3225,7 +3166,9 @@
                   >
                     Open Redemption
                   </a>
+
                 </div>
+
               </div>
             ` : ""}
 
@@ -3234,6 +3177,7 @@
                 Access has not returned usable redemption material yet.
               </div>
             ` : ""}
+
           </div>
         `;
 
@@ -3246,6 +3190,7 @@
                 "Redemption code copied.",
                 "success"
               );
+
             } catch {
               showBanner(
                 "Unable to copy automatically. Select the code to copy it.",
@@ -3255,9 +3200,9 @@
           });
       }
 
-      // ================================================================
-      // REQUEST MEMBER-SPECIFIC REDEMPTION
-      // ================================================================
+      // ============================================================
+      // REQUEST VERIFIED REDEMPTION
+      // ============================================================
 
       async function claimOffer(offer) {
         if (state.claiming) return;
@@ -3298,21 +3243,18 @@
         }
 
         try {
-          const data = await fetchJson(
-            API.redeemOffer,
-            {
-              method: "POST",
+          const data = await fetchJson(API.redeemOffer, {
+            method: "POST",
 
-              body: JSON.stringify({
-                offerId,
-                offer_key: offerId,
-              }),
-            }
-          );
+            body: JSON.stringify({
+              offerId,
+              offer_key: offerId
+            })
+          });
 
           if (
-            getOfferId(state.selectedOffer) !== offerId ||
-            requestId !== state.detailRequestId
+            requestId !== state.detailRequestId ||
+            getOfferId(state.selectedOffer) !== offerId
           ) {
             return;
           }
@@ -3321,7 +3263,8 @@
 
           renderClaimResult(redemption);
 
-          const usable = redemption.ready === true &&
+          const usable =
+            redemption.ready === true &&
             Boolean(
               normalizeText(redemption.code) ||
               normalizeText(redemption.barcode) ||
@@ -3341,10 +3284,11 @@
               : "Access has not returned usable redemption material yet.",
             usable ? "success" : "warning"
           );
+
         } catch (error) {
           if (
-            getOfferId(state.selectedOffer) !== offerId ||
-            requestId !== state.detailRequestId
+            requestId !== state.detailRequestId ||
+            getOfferId(state.selectedOffer) !== offerId
           ) {
             return;
           }
@@ -3358,6 +3302,7 @@
 
           if (returned.redemption) {
             renderClaimResult(returned.redemption);
+
           } else if (result) {
             result.textContent =
               error.message ||
@@ -3368,14 +3313,15 @@
             button.disabled = false;
             button.textContent = "Try Again";
           }
+
         } finally {
           state.claiming = false;
         }
       }
 
-      // ================================================================
-      // LOAD MEMBER AND ACCESS PERKS CATALOG
-      // ================================================================
+      // ============================================================
+      // LOAD MEMBER BENEFITS AND CATALOG
+      // ============================================================
 
       async function loadPortalBenefits() {
         if (state.loading) return;
@@ -3393,27 +3339,31 @@
 
         els.benefitsGrid.innerHTML = `
           <div class="status-state">
+
             <span class="loading">
+
               <span class="loading-dot"></span>
+
               Loading official Access offers...
+
             </span>
+
           </div>
         `;
 
         try {
           const params = new URLSearchParams({
-            per_page: "100",
+            per_page: "100"
           });
 
           if (state.postalCode) {
-            params.set(
-              "postal_code",
-              state.postalCode
-            );
+            params.set("postal_code", state.postalCode);
           }
 
           const data = await fetchJson(
-            API.portalBenefits + "?" + params.toString()
+            API.portalBenefits +
+            "?" +
+            params.toString()
           );
 
           if (isObject(data.member || data.profile)) {
@@ -3421,16 +3371,18 @@
           }
 
           const catalog =
-            data.accessCatalog || data.catalog || {};
+            data.accessCatalog ||
+            data.catalog ||
+            {};
 
           const access =
-            data.access || data.accessPerks || {};
+            data.access ||
+            data.accessPerks ||
+            {};
 
-          const member =
-            state.member || {};
+          const member = state.member || {};
 
-          const loaded =
-            catalog.loaded === true;
+          const loaded = catalog.loaded === true;
 
           state.access = {
             ...access,
@@ -3456,18 +3408,15 @@
               access.memberStatus ||
               "pending",
 
-            perks_ready:
-              loaded,
-
-            ready:
-              loaded,
+            perks_ready: loaded,
+            ready: loaded
           };
 
           const offers = [
             data.offers,
             data.accessOffers,
             catalog.offers,
-            data.partnerBenefits,
+            data.partnerBenefits
           ].find(Array.isArray) || [];
 
           state.allOffers = loaded
@@ -3479,11 +3428,10 @@
 
             loaded,
 
-            count:
-              state.allOffers.length,
+            count: state.allOffers.length,
 
             pagesFetched:
-              Number(catalog.pagesFetched || 0),
+              Number(catalog.pagesFetched || 0)
           };
 
           state.redemption = {
@@ -3493,7 +3441,7 @@
 
             ready:
               loaded &&
-              data.redemption?.ready === true,
+              data.redemption?.ready === true
           };
 
           state.merchants = loaded
@@ -3527,9 +3475,10 @@
                   slugify(name),
 
                 count:
-                  Number(category?.count || 0),
+                  Number(category?.count || 0)
               };
             });
+
           } else {
             buildCategoriesFromOffers();
           }
@@ -3547,22 +3496,26 @@
               ),
               "warning"
             );
+
           } else if (catalog.hitSafetyLimit) {
             showBanner(
               `${state.allOffers.length} offers loaded. More offers may remain.`,
               "warning"
             );
+
           } else if (!state.allOffers.length) {
             showBanner(
               "Access returned no offers. Try another ZIP code.",
               "warning"
             );
+
           } else {
             showBanner(
               `${state.allOffers.length} Access offers loaded successfully.`,
               "success"
             );
           }
+
         } catch (error) {
           if (error.status === 401) {
             redirectToLogin();
@@ -3604,7 +3557,7 @@
               "pending",
 
             ready: false,
-            perks_ready: false,
+            perks_ready: false
           };
 
           const message = normalizeText(
@@ -3618,7 +3571,7 @@
           state.merchants = [];
 
           state.redemption = {
-            ready: false,
+            ready: false
           };
 
           state.accessCatalog = {
@@ -3630,7 +3583,7 @@
 
             message,
 
-            count: 0,
+            count: 0
           };
 
           renderMember();
@@ -3645,6 +3598,7 @@
               ${escapeHtml(message)}
             </div>
           `;
+
         } finally {
           state.loading = false;
 
@@ -3653,9 +3607,9 @@
         }
       }
 
-      // ================================================================
-      // SEARCH AND FILTER ACTIONS
-      // ================================================================
+      // ============================================================
+      // SEARCH ACTIONS
+      // ============================================================
 
       function runSearch() {
         if (state.loading) return;
@@ -3693,9 +3647,9 @@
         applyFilters();
       }
 
-      // ================================================================
-      // LOG OUT
-      // ================================================================
+      // ============================================================
+      // MEMBER LOGOUT
+      // ============================================================
 
       async function logout() {
         const previous = els.logoutButton.textContent;
@@ -3711,8 +3665,8 @@
 
             headers: {
               Accept: "application/json",
-              "Cache-Control": "no-cache",
-            },
+              "Cache-Control": "no-cache"
+            }
           });
 
           if (!response.ok) {
@@ -3720,6 +3674,7 @@
           }
 
           window.location.replace("/login.html");
+
         } catch {
           els.logoutButton.disabled = false;
           els.logoutButton.textContent = previous;
@@ -3731,9 +3686,9 @@
         }
       }
 
-      // ================================================================
-      // EVENT LISTENERS
-      // ================================================================
+      // ============================================================
+      // PAGE EVENTS
+      // ============================================================
 
       function bindEvents() {
         els.logoutButton
@@ -3751,36 +3706,27 @@
         els.refreshButton
           .addEventListener("click", loadPortalBenefits);
 
-        els.searchInput.addEventListener(
-          "keydown",
-          event => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              runSearch();
-            }
+        els.searchInput.addEventListener("keydown", event => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            runSearch();
           }
-        );
+        });
 
-        els.postalCodeInput.addEventListener(
-          "keydown",
-          event => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              runSearch();
-            }
+        els.postalCodeInput.addEventListener("keydown", event => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            runSearch();
           }
-        );
+        });
 
-        els.categorySelect.addEventListener(
-          "change",
-          () => {
-            state.category = normalizeText(
-              els.categorySelect.value
-            );
+        els.categorySelect.addEventListener("change", () => {
+          state.category = normalizeText(
+            els.categorySelect.value
+          );
 
-            applyFilters();
-          }
-        );
+          applyFilters();
+        });
 
         document
           .querySelectorAll("[data-quick-category]")
@@ -3808,7 +3754,7 @@
 
               els.benefitsGrid.scrollIntoView({
                 behavior: "smooth",
-                block: "start",
+                block: "start"
               });
             });
           });
@@ -3816,32 +3762,28 @@
         els.modalCloseButton
           .addEventListener("click", closeModal);
 
-        els.modal.addEventListener(
-          "click",
-          event => {
-            if (event.target === els.modal) {
-              closeModal();
-            }
+        els.modal.addEventListener("click", event => {
+          if (event.target === els.modal) {
+            closeModal();
           }
-        );
+        });
 
-        window.addEventListener(
-          "keydown",
-          event => {
-            if (event.key === "Escape") {
-              closeModal();
-            }
+        window.addEventListener("keydown", event => {
+          if (event.key === "Escape") {
+            closeModal();
           }
-        );
+        });
       }
 
-      // ================================================================
-      // INITIALIZE MEMBER BENEFITS
-      // ================================================================
+      // ============================================================
+      // INITIALIZE CARD LEO REWARDS BENEFITS
+      // ============================================================
 
       bindEvents();
       loadPortalBenefits();
+
     })();
   </script>
+
 </body>
 </html>

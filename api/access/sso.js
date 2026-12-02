@@ -1,20 +1,7 @@
 // api/access/sso.js
 // ============================================================
 // CARD LEO REWARDS
-// FILE 105 — ACCESS PERKS SSO
-// ============================================================
-//
-// GET /api/access/sso
-// GET /api/access/sso?format=json
-//
-// Supports:
-// - Verified Card Leo member authentication
-// - Regular and lifetime founder memberships
-// - Access member enrollment verification
-// - Secure Access Perks launch
-// - JSON responses
-// - Member-friendly error pages
-//
+// FILE 107 — ACCESS PERKS SSO AND ENROLLMENT RETRY
 // ============================================================
 
 import crypto from "node:crypto";
@@ -38,7 +25,7 @@ const DEFAULT_LOGIN_URL = "/login.html";
 const MAX_REDIRECT_URL_LENGTH = 2048;
 
 // ============================================================
-// GENERAL UTILITIES
+// UTILITIES
 // ============================================================
 
 function normalizeString(value) {
@@ -49,8 +36,7 @@ function normalizeString(value) {
 }
 
 function getEnv(name, fallback = "") {
-  return normalizeString(process.env[name]) ||
-    fallback;
+  return normalizeString(process.env[name]) || fallback;
 }
 
 function escapeHtml(value) {
@@ -63,7 +49,7 @@ function escapeHtml(value) {
 }
 
 // ============================================================
-// JSON RESPONSES
+// API RESPONSES
 // ============================================================
 
 function sendJson(res, status, payload) {
@@ -74,9 +60,7 @@ function sendJson(res, status, payload) {
     "application/json; charset=utf-8"
   );
 
-  return res.end(
-    JSON.stringify(payload)
-  );
+  return res.end(JSON.stringify(payload));
 }
 
 function wantsJsonResponse(req) {
@@ -99,7 +83,7 @@ function wantsJsonResponse(req) {
 }
 
 // ============================================================
-// MEMBER-FRIENDLY ERROR RESPONSES
+// ENROLLMENT RETRY AND ERROR PAGE
 // ============================================================
 
 function sendError(
@@ -113,17 +97,11 @@ function sendError(
   if (wantsJsonResponse(req)) {
     return sendJson(res, status, {
       success: false,
-
       ok: false,
-
       authenticated: status !== 401,
-
       message,
-
       code,
-
       benefitsPage: DEFAULT_PORTAL_URL,
-
       ...extra,
     });
   }
@@ -143,6 +121,110 @@ function sendError(
     ? "Sign in"
     : "Back to benefits";
 
+  // A failed enrollment may be retried by its authenticated member.
+
+  const retryable =
+    code === "ACCESS_MEMBER_NOT_OPEN" &&
+    extra.accessMemberStatus === "SYNC_FAILED";
+
+  const retryMarkup = retryable
+    ? `
+      <p>
+        <button
+          id="retryAccess"
+          type="button"
+          class="button"
+        >
+          Retry Access enrollment
+        </button>
+      </p>
+
+      <p
+        id="retryStatus"
+        role="status"
+        aria-live="polite"
+      ></p>
+
+      <script>
+        const button =
+          document.getElementById("retryAccess");
+
+        const feedback =
+          document.getElementById("retryStatus");
+
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+
+          feedback.textContent =
+            "Checking your enrollment with Access...";
+
+          try {
+            const response = await fetch(
+              "/api/access/sync-member",
+              {
+                method: "POST",
+
+                credentials: "same-origin",
+
+                headers: {
+                  "Content-Type": "application/json",
+                  "Accept": "application/json"
+                },
+
+                body: JSON.stringify({
+                  action: "open"
+                })
+              }
+            );
+
+            const data = await response.json();
+
+            if (
+              response.ok &&
+              data.access?.perks_ready === true &&
+              String(
+                data.access?.member_status || ""
+              ).toUpperCase() === "OPEN"
+            ) {
+              feedback.textContent =
+                "Enrollment confirmed. Opening Access Perks...";
+
+              window.location.replace(
+                "/api/access/sso"
+              );
+
+              return;
+            }
+
+            feedback.textContent =
+              (
+                data.message ||
+                "Enrollment could not be confirmed."
+              ) +
+              (
+                data.code
+                  ? " Reference: " + data.code
+                  : ""
+              );
+
+            if (
+              response.status === 202 ||
+              response.status === 409
+            ) {
+              return;
+            }
+
+          } catch {
+            feedback.textContent =
+              "Unable to check enrollment. Please try again later.";
+          }
+
+          button.disabled = false;
+        });
+      </script>
+    `
+    : "";
+
   return res.end(`
     <!doctype html>
     <html lang="en">
@@ -156,14 +238,14 @@ function sendError(
         content="width=device-width, initial-scale=1"
       />
 
-      <title>
-        Access Perks | Card Leo Rewards
-      </title>
-
       <meta
         name="robots"
         content="noindex, nofollow"
       />
+
+      <title>
+        Access Perks | Card Leo Rewards
+      </title>
 
       <link
         rel="stylesheet"
@@ -184,6 +266,7 @@ function sendError(
           padding: 24px;
           font-family: system-ui, Arial, sans-serif;
           color: #f8f3e7;
+
           background:
             radial-gradient(
               circle at top right,
@@ -221,17 +304,32 @@ function sendError(
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          margin-top: 18px;
+          margin-top: 12px;
           padding: 13px 24px;
+          border: 0;
           border-radius: 999px;
           color: #080808;
+          font: inherit;
           font-weight: 800;
           text-decoration: none;
+
           background: linear-gradient(
             135deg,
             #f7d98b,
             #e7b64f
           );
+
+          cursor: pointer;
+        }
+
+        .button:disabled {
+          opacity: .6;
+          cursor: wait;
+        }
+
+        #retryStatus {
+          color: #f7d98b;
+          overflow-wrap: anywhere;
         }
 
       </style>
@@ -242,7 +340,9 @@ function sendError(
 
       <main>
 
-        <h1>Access Perks</h1>
+        <h1>
+          Access Perks
+        </h1>
 
         <p>
           ${escapeHtml(message)}
@@ -251,6 +351,8 @@ function sendError(
         <p class="reference">
           Reference: ${escapeHtml(code)}
         </p>
+
+        ${retryMarkup}
 
         <a
           class="button"
@@ -268,7 +370,7 @@ function sendError(
 }
 
 // ============================================================
-// ACCESS PERKS SSO CONFIGURATION
+// ACCESS SSO CONFIGURATION
 // ============================================================
 
 function getAccessDealsSsoUrl() {
@@ -326,24 +428,19 @@ function validateSsoConfiguration() {
 
   return {
     valid: Object.keys(errors).length === 0,
-
     errors,
-
     organizationKey,
-
     programKey,
-
     ssoUrl,
   };
 }
 
 // ============================================================
-// EXISTING ACCESS PROVIDER SSO CALCULATION
+// EXISTING ACCESS CVT CALCULATION
 // ============================================================
 
 function normalizeAccessSsoKey(value) {
-  return normalizeString(value)
-    .toUpperCase();
+  return normalizeString(value).toUpperCase();
 }
 
 function buildCvtSource({
@@ -392,9 +489,7 @@ function generateAccessCvt({
 }) {
   const source = buildCvtSource({
     organizationKey,
-
     programKey,
-
     memberKey,
   });
 
@@ -414,10 +509,7 @@ function buildAccessLaunchUrl({
 }) {
   const url = new URL(ssoUrl);
 
-  url.searchParams.set(
-    "cvt",
-    cvt
-  );
+  url.searchParams.set("cvt", cvt);
 
   const finalUrl = url.toString();
 
@@ -451,13 +543,10 @@ export function createAccessSsoHandler({
 
 } = {}) {
 
-  return async function handler(
-    req,
-    res
-  ) {
+  return async function handler(req, res) {
 
     // --------------------------------------------------------
-    // Private response headers
+    // PRIVATE RESPONSE HEADERS
     // --------------------------------------------------------
 
     res.setHeader(
@@ -481,15 +570,11 @@ export function createAccessSsoHandler({
     );
 
     // --------------------------------------------------------
-    // Validate request method
+    // REQUEST METHOD
     // --------------------------------------------------------
 
     if (req.method !== "GET") {
-
-      res.setHeader(
-        "Allow",
-        "GET"
-      );
+      res.setHeader("Allow", "GET");
 
       return sendError(
         req,
@@ -503,7 +588,7 @@ export function createAccessSsoHandler({
     try {
 
       // ------------------------------------------------------
-      // Authenticate existing Card Leo member
+      // AUTHENTICATE CARD LEO MEMBER
       // ------------------------------------------------------
 
       const context =
@@ -529,13 +614,14 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Verify active membership
+      // VERIFY MEMBERSHIP ELIGIBILITY
       // ------------------------------------------------------
 
       if (
         !eligibility.canAccessPortal ||
         !eligibility.canUseBenefits ||
         !eligibility.membershipActive ||
+
         (
           eligibility.membershipType === "founder" &&
           !eligibility.isLifetimeFounder
@@ -551,7 +637,7 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Load current Supabase member record
+      // LOAD CURRENT MEMBER RECORD
       // ------------------------------------------------------
 
       const client =
@@ -561,16 +647,9 @@ export function createAccessSsoHandler({
         data: member,
         error,
       } = await client
-
         .from("signups")
-
         .select("*")
-
-        .eq(
-          "id",
-          identity.id
-        )
-
+        .eq("id", identity.id)
         .maybeSingle();
 
       if (
@@ -587,7 +666,7 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Current Access membership information
+      // CURRENT ACCESS STATUS AND IDENTIFIER
       // ------------------------------------------------------
 
       const status = normalizeString(
@@ -597,10 +676,6 @@ export function createAccessSsoHandler({
       const memberKey = normalizeString(
         member.access_member_identifier
       );
-
-      // ------------------------------------------------------
-      // Verify membership snapshot
-      // ------------------------------------------------------
 
       const blockedStatuses = [
         "blocked",
@@ -617,6 +692,10 @@ export function createAccessSsoHandler({
         "cancelled",
       ];
 
+      // ------------------------------------------------------
+      // VERIFY CURRENT MEMBERSHIP SNAPSHOT
+      // ------------------------------------------------------
+
       if (
         [
           "status",
@@ -625,13 +704,8 @@ export function createAccessSsoHandler({
           "access_member_status",
         ].some(
           key =>
-            normalizeString(
-              member[key]
-            ).toLowerCase() !==
-
-            normalizeString(
-              identity[key]
-            ).toLowerCase()
+            normalizeString(member[key]).toLowerCase() !==
+            normalizeString(identity[key]).toLowerCase()
         ) ||
 
         blockedStatuses.includes(
@@ -654,20 +728,21 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Access provider enrollment status
+      // ACCESS ENROLLMENT STATUS
       // ------------------------------------------------------
 
       if (status !== OPEN_STATUS) {
 
-        const syncNeedsAttention =
-          status === "SYNC_FAILED" ||
-          status === "SYNC_PENDING";
+        const message =
+          status === "SYNC_FAILED"
 
-        const message = syncNeedsAttention
+            ? "Your Card Leo account is active. Retry your Access Perks enrollment below."
 
-          ? "Your Card Leo account is active, but Access Perks enrollment needs provider confirmation. Contact Card Leo support to complete synchronization."
+            : status === "SYNC_PENDING"
 
-          : "Your Access Perks membership is not currently open.";
+              ? "Access Perks enrollment is awaiting provider confirmation."
+
+              : "Your Access Perks membership is not currently open.";
 
         return sendError(
           req,
@@ -686,7 +761,7 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Verify Access Perks readiness
+      // ACCESS READINESS
       // ------------------------------------------------------
 
       if (
@@ -704,7 +779,7 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Verify permanent Access member identifier
+      // VERIFY PERMANENT MEMBER IDENTIFIER
       // ------------------------------------------------------
 
       if (!memberKey) {
@@ -720,7 +795,7 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Validate server configuration
+      // VALIDATE SSO CONFIGURATION
       // ------------------------------------------------------
 
       const config =
@@ -739,11 +814,10 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Create provider-authorized launch URL
+      // GENERATE ACCESS PERKS LAUNCH URL
       // ------------------------------------------------------
 
       const cvt = generateAccessCvt({
-
         organizationKey:
           config.organizationKey,
 
@@ -751,29 +825,24 @@ export function createAccessSsoHandler({
           config.programKey,
 
         memberKey,
-
       });
 
       const launchUrl = buildAccessLaunchUrl({
-
         ssoUrl:
           config.ssoUrl,
 
         cvt,
-
       });
 
       // ------------------------------------------------------
-      // JSON response
+      // JSON RESPONSE MODE
       // ------------------------------------------------------
 
       if (wantsJsonResponse(req)) {
-
         return sendJson(
           res,
           200,
           {
-
             success: true,
 
             ok: true,
@@ -803,18 +872,14 @@ export function createAccessSsoHandler({
                 normalizeString(member.last_name),
 
               fullName:
-
                 normalizeString(member.full_name) ||
 
                 [
                   member.first_name,
                   member.last_name,
                 ]
-
                   .map(normalizeString)
-
                   .filter(Boolean)
-
                   .join(" "),
 
               status:
@@ -856,13 +921,12 @@ export function createAccessSsoHandler({
 
             generatedAt:
               new Date().toISOString(),
-
           }
         );
       }
 
       // ------------------------------------------------------
-      // Redirect member into Access Perks
+      // LAUNCH ACCESS PERKS
       // ------------------------------------------------------
 
       res.statusCode = 302;
@@ -877,11 +941,10 @@ export function createAccessSsoHandler({
     } catch (error) {
 
       // ------------------------------------------------------
-      // Expired or invalid member session
+      // INVALID OR EXPIRED MEMBER LOGIN
       // ------------------------------------------------------
 
       if (error?.status === 401) {
-
         return sendError(
           req,
           res,
@@ -894,7 +957,7 @@ export function createAccessSsoHandler({
       }
 
       // ------------------------------------------------------
-      // Unexpected provider or server error
+      // UNEXPECTED PROVIDER OR SERVER ERROR
       // ------------------------------------------------------
 
       return sendError(
@@ -921,17 +984,10 @@ export default createAccessSsoHandler();
 // ============================================================
 
 export {
-
   normalizeAccessSsoKey,
-
   buildCvtSource,
-
   generateAccessCvt,
-
   buildAccessLaunchUrl,
-
   getAccessDealsSsoUrl,
-
   validateSsoConfiguration,
-
 };

@@ -1,52 +1,35 @@
 /**
- * File 60 — api/admin/financial-test-runs.js
+ * File 125 — api/admin/financial-test-runs.js
  *
- * Protected model execution and redacted evidence history for File 59.
- *
- * Requires:
- * - CARDLEO_FINANCIAL_TESTER_ENABLED=true
- * - File 4: lib/admin-auth.js
- * - File 59: lib/financial-sandbox.js
- * - clr_financial_test_runs from migration 007
+ * Card Leo Rewards
+ * Financial Testing & Interactive Scenario Reports
  *
  * GET:
  *   ?runId=UUID
- *
- * Or:
  *   ?status=passed&after=UUID&limit=25
+ *   ?scenarioId=UUID
  *
- * History is scoped to the requesting administrator.
- * List ordering is UUID ascending, not chronological.
- *
- * POST application/json:
- * {
- *   action: "run_model",
- *   requestId: "UUID",
- *   confirm: true,
- *   fixture: {
- *     startAt?,
- *     policy?,
- *     commands: [{ operation, input, expectError? }]
+ * POST:
+ *   {
+ *     action: "run_model",
+ *     requestId: "UUID",
+ *     confirm: true,
+ *     fixture: {
+ *       startAt?,
+ *       policy?,
+ *       commands: []
+ *     }
  *   }
- * }
  *
- * Supply 1..200 commands.
- * Reuse requestId for the SAME fixture only.
- *
- * Only clr_financial_test_runs is written.
- * No Stripe, Lithic, member/account writes, email or real payouts.
- *
- * stripe_mode="test" is a storage classification.
- * It does not prove a Stripe sandbox was exercised.
- *
- * A timeout can leave saved evidence.
- * Retrieve the same requestId before retrying.
+ * Interactive scenario reports require the verified
+ * staging environment and administrator permissions.
  */
 
 import { createHash } from "node:crypto";
 
 import {
   authenticateAdmin,
+  createTestingAdminAuth,
   AdminAuthError,
   ADMIN_PERMISSION_GROUPS
 } from "../../lib/admin-auth.js";
@@ -58,8 +41,21 @@ import {
   FINANCIAL_SANDBOX_SCOPE
 } from "../../lib/financial-sandbox.js";
 
-import { PROGRAM_RULES } from "../../lib/program-rules.js";
-import { adminRateLimit } from "../../lib/rate-limit.js";
+import {
+  createTestingPaymentsHandler
+} from "./testing-payments.js";
+
+import {
+  PROGRAM_RULES
+} from "../../lib/program-rules.js";
+
+import {
+  adminRateLimit
+} from "../../lib/rate-limit.js";
+
+/* ======================================================
+   CONFIGURATION
+====================================================== */
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -158,6 +154,8 @@ const MODEL_ERRORS = new Set([
 
 const OPERATIONS = [
   "register_member",
+  "link_referral",
+  "member_profile",
   "record_payment",
   "fail_monthly",
   "advance_to",
@@ -165,6 +163,10 @@ const OPERATIONS = [
   "simulate_payout",
   "distribute_pool"
 ];
+
+/* ======================================================
+   VALIDATION HELPERS
+====================================================== */
 
 const object = value =>
   value !== null &&
@@ -183,6 +185,7 @@ const count = value =>
 class TestRunError extends Error {
   constructor(status, code, message) {
     super(message);
+
     this.status = status;
     this.code = code;
   }
@@ -235,6 +238,10 @@ function id(value) {
   return value.toLowerCase();
 }
 
+/* ======================================================
+   CANONICAL FIXTURE VALIDATION
+====================================================== */
+
 function canonical(value, depth = 0) {
   if (depth > 16) {
     throw invalid();
@@ -285,17 +292,19 @@ function canonical(value, depth = 0) {
     }
 
     return Object.fromEntries(
-      names.map(
-        key => [
-          key,
-          canonical(value[key], depth + 1)
-        ]
-      )
+      names.map(key => [
+        key,
+        canonical(value[key], depth + 1)
+      ])
     );
   }
 
   throw invalid();
 }
+
+/* ======================================================
+   REQUEST BODY
+====================================================== */
 
 function parseBody(req) {
   const contentType =
@@ -341,6 +350,7 @@ function parseBody(req) {
   }
 
   const requestId = id(body.requestId);
+
   const fixture = canonical(body.fixture);
 
   keys(fixture, [
@@ -384,11 +394,16 @@ function parseBody(req) {
   return {
     requestId,
     fixture,
+
     digest: createHash("sha256")
       .update(serialized)
       .digest("hex")
   };
 }
+
+/* ======================================================
+   ORIGIN VALIDATION
+====================================================== */
 
 function ownOrigin(req, env) {
   let configured;
@@ -418,7 +433,9 @@ function ownOrigin(req, env) {
   ]);
 
   const origin = req.headers?.origin;
-  const site = req.headers?.["sec-fetch-site"];
+
+  const site =
+    req.headers?.["sec-fetch-site"];
 
   if (
     (
@@ -441,6 +458,10 @@ function ownOrigin(req, env) {
     );
   }
 }
+
+/* ======================================================
+   HISTORY FILTERS
+====================================================== */
 
 function filtersFor(query = {}) {
   keys(query, [
@@ -493,10 +514,19 @@ function filtersFor(query = {}) {
 
   return {
     status: query.status || null,
-    after: query.after ? id(query.after) : null,
+
+    after:
+      query.after
+        ? id(query.after)
+        : null,
+
     limit
   };
 }
+
+/* ======================================================
+   MODEL POLICY
+====================================================== */
 
 function safePolicy(value) {
   if (
@@ -535,6 +565,10 @@ function safePolicy(value) {
   };
 }
 
+/* ======================================================
+   FINANCIAL TEST EVIDENCE
+====================================================== */
+
 function evidenceFor(model, digest) {
   if (
     model?.scope !== FINANCIAL_SANDBOX_SCOPE ||
@@ -561,8 +595,11 @@ function evidenceFor(model, digest) {
       throw unavailable();
     }
 
-    const errorCode = item.errorCode ?? null;
-    const expectedError = item.expectedError ?? null;
+    const errorCode =
+      item.errorCode ?? null;
+
+    const expectedError =
+      item.expectedError ?? null;
 
     if (
       [errorCode, expectedError].some(
@@ -621,12 +658,17 @@ function evidenceFor(model, digest) {
 
   return {
     evidenceVersion: 1,
+
     scope: FINANCIAL_SANDBOX_SCOPE,
+
     executionMode: "in_memory",
+
     fixtureDigest: digest,
 
     modelVersion: FINANCIAL_SANDBOX_VERSION,
+
     rulesVersion: PROGRAM_RULES.version,
+
     modelStatus: model.status,
 
     policyAssumptions:
@@ -652,7 +694,9 @@ function evidenceFor(model, digest) {
         ).length,
 
       memberCount: snapshot.members.length,
+
       awardCount: snapshot.awards.length,
+
       totals
     },
 
@@ -664,6 +708,10 @@ function evidenceFor(model, digest) {
   };
 }
 
+/* ======================================================
+   STORED RUN SERIALIZATION
+====================================================== */
+
 function safeRun(row, ownerId) {
   if (
     !row ||
@@ -673,7 +721,11 @@ function safeRun(row, ownerId) {
     row.stripe_mode !== "test" ||
     !timestamp(row.created_at) ||
     (
-      ["passed", "failed", "canceled"].includes(row.status) &&
+      [
+        "passed",
+        "failed",
+        "canceled"
+      ].includes(row.status) &&
       !timestamp(row.finished_at)
     )
   ) {
@@ -682,6 +734,7 @@ function safeRun(row, ownerId) {
 
   const result = {
     id: row.id,
+
     status: row.status,
 
     createdAt:
@@ -698,21 +751,22 @@ function safeRun(row, ownerId) {
         : null,
 
     executionMode: "not_verified",
+
     evidenceAvailable: false,
+
     evidence: null,
 
     productionVerified: false,
+
     providerVerified: false,
+
     databaseVerified: false,
+
     stripeSandboxExecuted: false
   };
 
   const evidence = row.results;
 
-  /*
-   * Older or unrecognized rows expose metadata only.
-   * Never return raw stored JSON.
-   */
   if (
     !object(evidence) ||
     evidence.scope !== FINANCIAL_SANDBOX_SCOPE ||
@@ -734,12 +788,11 @@ function safeRun(row, ownerId) {
     evidence.realPaymentsExecuted !== false ||
     evidence.livePolicyApproved !== false ||
     !["PASS", "FAIL"].includes(evidence.modelStatus) ||
-    row.status !==
-      (
-        evidence.modelStatus === "PASS"
-          ? "passed"
-          : "failed"
-      ) ||
+    row.status !== (
+      evidence.modelStatus === "PASS"
+        ? "passed"
+        : "failed"
+    ) ||
     !object(evidence.summary) ||
     !Array.isArray(evidence.checks) ||
     evidence.checks.length < 1 ||
@@ -812,36 +865,54 @@ function safeRun(row, ownerId) {
         throw unavailable();
       }
 
-      return [key, summary.totals[key]];
+      return [
+        key,
+        summary.totals[key]
+      ];
     })
   );
 
   result.executionMode = "in_memory";
+
   result.evidenceAvailable = true;
 
   result.evidence = {
     evidenceVersion: 1,
+
     scope: FINANCIAL_SANDBOX_SCOPE,
+
     modelVersion: evidence.modelVersion,
+
     rulesVersion: evidence.rulesVersion,
+
     fixtureDigest: evidence.fixtureDigest,
+
     modelStatus: evidence.modelStatus,
 
     policyAssumptions:
       safePolicy(evidence.policyAssumptions),
 
     livePolicyApproved: false,
+
     productionVerified: false,
+
     providerVerified: false,
+
     databaseVerified: false,
+
     realPaymentsExecuted: false,
 
     summary: {
       commandCount: summary.commandCount,
+
       passedCommands: summary.passedCommands,
+
       failedCommands: summary.failedCommands,
+
       memberCount: summary.memberCount,
+
       awardCount: summary.awardCount,
+
       totals
     },
 
@@ -855,9 +926,163 @@ function safeRun(row, ownerId) {
   return result;
 }
 
+/* ======================================================
+   INTERACTIVE TESTING SCENARIO REPORT
+====================================================== */
+
+/**
+ * File 120 verifies the staging environment,
+ * administrator permissions, scenario ownership,
+ * and synthetic member records.
+ *
+ * The report is generated by replaying the persisted
+ * financial simulation events.
+ */
+
+async function scenarioReport(
+  req,
+  handlePayments,
+  now
+) {
+  const query = req.query || {};
+
+  keys(query, [
+    "scenarioId"
+  ]);
+
+  const scenarioId = id(query.scenarioId);
+
+  if (
+    req.body != null &&
+    (
+      !object(req.body) ||
+      Object.keys(req.body).length
+    )
+  ) {
+    throw invalid();
+  }
+
+  let response;
+
+  const adapter = {
+    statusCode: 200,
+
+    setHeader() {},
+
+    end(value) {
+      response = {
+        status: this.statusCode,
+        body: JSON.parse(value)
+      };
+    }
+  };
+
+  await handlePayments(
+    {
+      ...req,
+
+      query: {
+        scenarioId
+      }
+    },
+    adapter
+  );
+
+  if (!response) {
+    throw unavailable();
+  }
+
+  if (response.status !== 200) {
+    return response;
+  }
+
+  const payload = response.body;
+
+  const snapshot = payload.snapshot;
+
+  if (
+    payload.success !== true ||
+    payload.simulated !== true ||
+    payload.scenarioId !== scenarioId ||
+    snapshot?.scope !== FINANCIAL_SANDBOX_SCOPE ||
+    snapshot.version !== FINANCIAL_SANDBOX_VERSION ||
+    snapshot.productionVerified !== false ||
+    snapshot.providerVerified !== false ||
+    snapshot.databaseVerified !== false ||
+    !Array.isArray(snapshot.members) ||
+    !Array.isArray(snapshot.awards)
+  ) {
+    throw unavailable();
+  }
+
+  return {
+    status: 200,
+
+    body: {
+      ok: true,
+
+      success: true,
+
+      readOnly: true,
+
+      simulated: true,
+
+      report: {
+        evidenceVersion: 1,
+
+        scope: FINANCIAL_SANDBOX_SCOPE,
+
+        executionMode: "staging_scenario_replay",
+
+        scenarioId,
+
+        generatedAt:
+          new Date(now()).toISOString(),
+
+        modelVersion:
+          FINANCIAL_SANDBOX_VERSION,
+
+        rulesVersion:
+          PROGRAM_RULES.version,
+
+        summary: {
+          memberCount:
+            snapshot.members.length,
+
+          awardCount:
+            snapshot.awards.length,
+
+          totals:
+            snapshot.totals
+        },
+
+        snapshot,
+
+        livePolicyApproved: false,
+
+        realPaymentsExecuted: false,
+
+        stripeSandboxExecuted: false,
+
+        productionVerified: false,
+
+        providerVerified: false,
+
+        databaseVerified: false
+      }
+    }
+  };
+}
+
+/* ======================================================
+   MAIN API HANDLER
+====================================================== */
+
 export function createFinancialTestRunsHandler({
   env = process.env,
+
   authenticate = authenticateAdmin,
+
   rateLimit = adminRateLimit,
 
   getClient = async () =>
@@ -866,8 +1091,20 @@ export function createFinancialTestRunsHandler({
     ).supabaseAdmin,
 
   runModel = runFinancialSandbox,
+
   now = () => Date.now(),
-  timeoutMs = 5000
+
+  timeoutMs = 5000,
+
+  paymentsHandler = createTestingPaymentsHandler({
+    env,
+
+    authenticate:
+      createTestingAdminAuth({ env }),
+
+    rateLimit:
+      () => ({ allowed: true })
+  })
 } = {}) {
   if (
     !Number.isInteger(timeoutMs) ||
@@ -890,18 +1127,40 @@ export function createFinancialTestRunsHandler({
       "private, no-store, no-cache, must-revalidate"
     );
 
-    res.setHeader("CDN-Cache-Control", "no-store");
-    res.setHeader("Vercel-CDN-Cache-Control", "no-store");
-    res.setHeader("Vary", "Authorization");
-    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    res.setHeader(
+      "CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vercel-CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vary",
+      "Authorization"
+    );
+
+    res.setHeader(
+      "X-Robots-Tag",
+      "noindex, nofollow"
+    );
 
     const reply = (status, body) =>
       res.status(status).json({
         ...body,
+
         productionVerified: false,
+
         providerVerified: false,
+
         databaseVerified: false
       });
+
+    /* --------------------------------------------------
+       FEATURE STATUS
+    -------------------------------------------------- */
 
     if (
       env.CARDLEO_FINANCIAL_TESTER_ENABLED !== "true"
@@ -914,7 +1173,10 @@ export function createFinancialTestRunsHandler({
     }
 
     if (!["GET", "POST"].includes(req.method)) {
-      res.setHeader("Allow", "GET, POST");
+      res.setHeader(
+        "Allow",
+        "GET, POST"
+      );
 
       return reply(405, {
         ok: false,
@@ -924,6 +1186,10 @@ export function createFinancialTestRunsHandler({
     }
 
     let requestId = null;
+
+    /* --------------------------------------------------
+       DATABASE TIMEOUT
+    -------------------------------------------------- */
 
     async function bounded(operation) {
       let timer;
@@ -959,6 +1225,10 @@ export function createFinancialTestRunsHandler({
     }
 
     try {
+      /* ----------------------------------------------
+         RATE LIMIT
+      ---------------------------------------------- */
+
       if (
         rateLimit(req, res)?.allowed === false
       ) {
@@ -968,6 +1238,42 @@ export function createFinancialTestRunsHandler({
           "Too many test requests. Try again shortly."
         );
       }
+
+      /* ----------------------------------------------
+         INTERACTIVE SCENARIO REPORT
+      ---------------------------------------------- */
+
+      if (
+        req.method === "GET" &&
+        Object.hasOwn(
+          req.query || {},
+          "scenarioId"
+        )
+      ) {
+        const report = await bounded(
+          scenarioReport(
+            req,
+            paymentsHandler,
+            now
+          )
+        );
+
+        if (report.status === 401) {
+          res.setHeader(
+            "WWW-Authenticate",
+            "Bearer"
+          );
+        }
+
+        return reply(
+          report.status,
+          report.body
+        );
+      }
+
+      /* ----------------------------------------------
+         ADMIN AUTHENTICATION
+      ---------------------------------------------- */
 
       const admin = await bounded(
         authenticate(req, {
@@ -988,10 +1294,18 @@ export function createFinancialTestRunsHandler({
         );
       }
 
-      const client = await bounded(getClient());
+      const client = await bounded(
+        getClient()
+      );
+
+      /* ----------------------------------------------
+         GET FINANCIAL TEST HISTORY
+      ---------------------------------------------- */
 
       if (req.method === "GET") {
-        const filters = filtersFor(req.query || {});
+        const filters = filtersFor(
+          req.query || {}
+        );
 
         if (
           req.body != null &&
@@ -1006,7 +1320,14 @@ export function createFinancialTestRunsHandler({
         let query = client
           .from(TABLE)
           .select(COLUMNS)
-          .eq("requested_by_auth_user_id", admin.id);
+          .eq(
+            "requested_by_auth_user_id",
+            admin.id
+          );
+
+        /* --------------------------------------------
+           GET INDIVIDUAL TEST RUN
+        -------------------------------------------- */
 
         if (filters.runId) {
           const row = await read(
@@ -1029,14 +1350,23 @@ export function createFinancialTestRunsHandler({
 
           return reply(200, {
             ok: true,
+
             success: true,
+
             readOnly: true,
+
             run: safeRun(row, admin.id)
           });
         }
 
+        /* --------------------------------------------
+           GET TEST RUN LIST
+        -------------------------------------------- */
+
         query = query
-          .order("id", { ascending: true })
+          .order("id", {
+            ascending: true
+          })
           .limit(filters.limit + 1);
 
         if (filters.status) {
@@ -1065,10 +1395,16 @@ export function createFinancialTestRunsHandler({
         let previous = filters.after;
 
         const safeRows = rows.map(row => {
-          const value = safeRun(row, admin.id);
+          const value = safeRun(
+            row,
+            admin.id
+          );
 
           if (
-            (previous && value.id <= previous) ||
+            (
+              previous &&
+              value.id <= previous
+            ) ||
             (
               filters.status &&
               value.status !== filters.status
@@ -1078,6 +1414,7 @@ export function createFinancialTestRunsHandler({
           }
 
           previous = value.id;
+
           return value;
         });
 
@@ -1089,13 +1426,18 @@ export function createFinancialTestRunsHandler({
 
         return reply(200, {
           ok: true,
+
           success: true,
+
           readOnly: true,
+
           filters,
+
           rows: page,
 
           pagination: {
             limit: filters.limit,
+
             hasMore,
 
             nextCursor:
@@ -1104,26 +1446,43 @@ export function createFinancialTestRunsHandler({
                 : null
           },
 
-          order: "id_ascending_not_chronological",
-          scope: "requesting_administrator_history"
+          order:
+            "id_ascending_not_chronological",
+
+          scope:
+            "requesting_administrator_history"
         });
       }
 
+      /* ----------------------------------------------
+         EXECUTE FINANCIAL MODEL
+      ---------------------------------------------- */
+
       ownOrigin(req, env);
 
-      if (Object.keys(req.query || {}).length) {
+      if (
+        Object.keys(req.query || {}).length
+      ) {
         throw invalid();
       }
 
       const parsed = parseBody(req);
+
       requestId = parsed.requestId;
+
+      /* ----------------------------------------------
+         CHECK EXISTING REQUEST
+      ---------------------------------------------- */
 
       const previous = await read(
         client
           .from(TABLE)
           .select(COLUMNS)
           .eq("id", requestId)
-          .eq("requested_by_auth_user_id", admin.id)
+          .eq(
+            "requested_by_auth_user_id",
+            admin.id
+          )
           .maybeSingle()
       );
 
@@ -1135,7 +1494,10 @@ export function createFinancialTestRunsHandler({
           throw conflict();
         }
 
-        const run = safeRun(previous, admin.id);
+        const run = safeRun(
+          previous,
+          admin.id
+        );
 
         if (!run.evidenceAvailable) {
           throw conflict();
@@ -1143,18 +1505,32 @@ export function createFinancialTestRunsHandler({
 
         return reply(200, {
           ok: true,
+
           success: true,
+
           duplicate: true,
+
           saved: true,
+
           run
         });
       }
 
+      /* ----------------------------------------------
+         CALCULATE MODEL RESULTS
+      ---------------------------------------------- */
+
       const startedAt =
         new Date(now()).toISOString();
 
-      const model = runModel(parsed.fixture);
-      const evidence = evidenceFor(model, parsed.digest);
+      const model =
+        runModel(parsed.fixture);
+
+      const evidence =
+        evidenceFor(
+          model,
+          parsed.digest
+        );
 
       const finishedAt =
         new Date(now()).toISOString();
@@ -1163,10 +1539,19 @@ export function createFinancialTestRunsHandler({
         throw unavailable();
       }
 
+      /* ----------------------------------------------
+         SAVE FINANCIAL TEST EVIDENCE
+      ---------------------------------------------- */
+
       const row = {
         id: requestId,
-        requested_by_auth_user_id: admin.id,
-        sandbox_project_reference: MODEL_REFERENCE,
+
+        requested_by_auth_user_id:
+          admin.id,
+
+        sandbox_project_reference:
+          MODEL_REFERENCE,
+
         stripe_mode: "test",
 
         status:
@@ -1174,10 +1559,17 @@ export function createFinancialTestRunsHandler({
             ? "passed"
             : "failed",
 
-        source_version: SOURCE,
-        results: evidence,
-        started_at: startedAt,
-        finished_at: finishedAt
+        source_version:
+          SOURCE,
+
+        results:
+          evidence,
+
+        started_at:
+          startedAt,
+
+        finished_at:
+          finishedAt
       };
 
       const inserted = await bounded(
@@ -1191,13 +1583,20 @@ export function createFinancialTestRunsHandler({
           )
       );
 
+      /* ----------------------------------------------
+         CONCURRENT REQUEST PROTECTION
+      ---------------------------------------------- */
+
       if (inserted?.error?.code === "23505") {
         const concurrent = await read(
           client
             .from(TABLE)
             .select(COLUMNS)
             .eq("id", requestId)
-            .eq("requested_by_auth_user_id", admin.id)
+            .eq(
+              "requested_by_auth_user_id",
+              admin.id
+            )
             .maybeSingle()
         );
 
@@ -1209,7 +1608,10 @@ export function createFinancialTestRunsHandler({
           throw conflict();
         }
 
-        const run = safeRun(concurrent, admin.id);
+        const run = safeRun(
+          concurrent,
+          admin.id
+        );
 
         if (!run.evidenceAvailable) {
           throw conflict();
@@ -1217,9 +1619,13 @@ export function createFinancialTestRunsHandler({
 
         return reply(200, {
           ok: true,
+
           success: true,
+
           duplicate: true,
+
           saved: true,
+
           run
         });
       }
@@ -1232,25 +1638,45 @@ export function createFinancialTestRunsHandler({
         throw unavailable();
       }
 
+      /* ----------------------------------------------
+         SUCCESS RESPONSE
+      ---------------------------------------------- */
+
       return reply(201, {
         ok: true,
+
         success: true,
+
         duplicate: false,
+
         saved: true,
-        run: safeRun(inserted.data, admin.id)
+
+        run: safeRun(
+          inserted.data,
+          admin.id
+        )
       });
+
     } catch (error) {
+      /* ----------------------------------------------
+         ERROR RESPONSE
+      ---------------------------------------------- */
+
       const safe =
         error instanceof FinancialSandboxError
+
           ? new TestRunError(
               400,
               error.code,
               "The model fixture was rejected. " +
               "Use documented model fields and sim_ identifiers."
             )
+
           : error instanceof TestRunError ||
             error instanceof AdminAuthError
+
             ? error
+
             : unavailable();
 
       if (safe.status === 401) {
@@ -1262,13 +1688,17 @@ export function createFinancialTestRunsHandler({
 
       return reply(safe.status, {
         ok: false,
+
         success: false,
+
         code: safe.code,
+
         message: safe.message,
 
         ...(requestId
           ? {
               requestId,
+
               lookupBeforeRetry: true
             }
           : {})
@@ -1276,5 +1706,9 @@ export function createFinancialTestRunsHandler({
     }
   };
 }
+
+/* ======================================================
+   EXPORT
+====================================================== */
 
 export default createFinancialTestRunsHandler();

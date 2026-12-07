@@ -1,4380 +1,2317 @@
-// api/auth/me.js
+/**
+ * ============================================================================
+ * CARD LEO REWARDS
+ * FILE 133 — api/auth/me.js
+ * ============================================================================
+ *
+ * Member authentication, portal session and testing account integration.
+ *
+ * Supports:
+ * - Regular members
+ * - Lifetime founders
+ * - Testing Center members
+ * - Direct referrals
+ * - Second-level referrals
+ * - Simulated commissions
+ * - Simulated membership payments
+ * - Growth pool information
+ * - Access Perks readiness
+ * - Member card readiness
+ * - Server-verified sessions
+ *
+ * ============================================================================
+ */
 
-
+import { createHash } from "node:crypto";
 
 import {
-  ok as sendOk,
+  ok,
   methodNotAllowed,
   serverError,
-  setNoStore,
+  setNoStore
 } from "../../lib/responses.js";
 
 import {
-  clearAuthCookies,
-  getSessionCookieName,
+  clearAuthCookies
 } from "../../lib/cookies.js";
 
 import {
   logRequestStart,
   logRequestSuccess,
-  logRequestError,
-  logAuthEvent,
+  logRequestError
 } from "../../lib/logger.js";
 
-import { getAuthenticatedMember } from "../../lib/member-entitlements.js";
+import {
+  createMemberEntitlements,
+  MemberAccessError
+} from "../../lib/member-entitlements.js";
 
-// Original compatibility endpoint retained. Dependencies are injectable for tests.
-export function createAuthMeHandler({
-  client = null,
-  getClient = async () => (await import("../../lib/supabase-admin.js")).supabaseAdmin,
-  authenticate = getAuthenticatedMember,
-} = {}) {
-let supabaseAdmin = client;
+import {
+  requireTestingEnvironment,
+  TestingConfigurationError
+} from "../../lib/testing-config.js";
 
-function ok(res, data, message, options) {
-  const entitlements = data?.member?.entitlements;
-  if (entitlements) {
-    data.entitlements = entitlements;
-    data.membershipType = entitlements.membershipType;
-    data.isLifetimeFounder = entitlements.isLifetimeFounder;
-    if (data.profile) Object.assign(data.profile, { entitlements,
-      membershipType: entitlements.membershipType,
-      isLifetimeFounder: entitlements.isLifetimeFounder });
-    if (data.user) Object.assign(data.user, { entitlements,
-      membershipType: entitlements.membershipType,
-      isLifetimeFounder: entitlements.isLifetimeFounder });
-  }
-  return sendOk(res, data, message, options);
-}
-
-function verifiedFounder(member) {
-  const e = member?._verifiedEntitlements;
-  return e?.isLifetimeFounder === true && e.membershipActive === true &&
-    e.canAccessPortal === true;
-}
+import {
+  replayScenarioPayments
+} from "../admin/testing-payments.js";
 
 /* ==========================================================================
-   CARD LEO REWARDS
-   FILE #25 — ORIGINAL COMPATIBILITY UPDATE
-   AUTH / MEMBER COMPATIBILITY ENDPOINT
-
-   ROUTE
-   -----
-   GET /api/auth/me
-
-   PURPOSE
-   -------
-   Return one consistent authenticated member payload for every Card Leo
-   portal page.
-
-   THIS ENDPOINT NOW NORMALIZES
-   ----------------------------
-   - member identity
-   - authentication state
-   - payment readiness
-   - membership readiness
-   - portal readiness
-   - Access Perks readiness
-   - allowance readiness
-   - Card Leo virtual card readiness
-   - Growth Pool contribution status
-
-   IMPORTANT
-   ---------
-   This endpoint is READ ONLY.
-
-   It does not:
-   - charge Stripe
-   - create a card
-   - load allowance
-   - enroll Access members
-   - create Growth Pool contributions
-
+   CONSTANTS
 ============================================================================ */
 
-/* ==========================================================================
-   ROUTES
-============================================================================ */
+const UUID =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
-const DEFAULT_REDIRECT =
-  "/portal/index.html";
+const TEST_DOMAIN =
+  "@cardleo-test.invalid";
 
-const LOGIN_REDIRECT =
-  "/login.html";
-
-const PAYMENT_REDIRECT =
-  "/signup.html?status=payment_required";
-
-/* ==========================================================================
-   COOKIE NAMES
-============================================================================ */
-
-const SESSION_COOKIE_NAME =
-  "cardleo_session";
-
-const SESSION_TOKEN_COOKIE_NAME =
-  "cardleo_session_token";
-
-const AUTH_COOKIE_ALIASES = [
-  SESSION_COOKIE_NAME,
-  SESSION_TOKEN_COOKIE_NAME,
-
-  "cardleo_auth",
-  "cardleo_member",
-  "cardleo_member_id",
-  "cardleo_portal_session",
-  "card_leo_session",
-
-  "member_session",
-  "portal_session",
-  "session",
-
-  "token",
-  "access_token",
-  "refresh_token",
-
-  "sb-access-token",
-  "sb-refresh-token",
+const FINANCIAL_ACTIONS = [
+  "enrollment_payment",
+  "monthly_payment",
+  "founder_payment",
+  "failed_payment",
+  "reactivation",
+  "advance_clock",
+  "payout_check",
+  "payout_simulation",
+  "pool_close"
 ];
 
-const POSSIBLE_SESSION_COOKIE_NAMES = [
-  SESSION_COOKIE_NAME,
-  "cardleo_auth",
-  "cardleo_portal_session",
-  "card_leo_session",
-  "member_session",
-  "portal_session",
-  "session",
-];
-
-const POSSIBLE_TOKEN_COOKIE_NAMES = [
-  SESSION_TOKEN_COOKIE_NAME,
-  "session_token",
-  "auth_token",
-  "login_token",
-  "portal_token",
-  "token",
-];
-
-/* ==========================================================================
-   STATUS RULES
-============================================================================ */
-
-const ACTIVE_ACCOUNT_STATUSES = new Set([
-  "active",
-  "approved",
-  "paid",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
-  "auto_approved",
-]);
-
-const PAID_PAYMENT_STATUSES = new Set([
-  "paid",
-  "active",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
-]);
-
-const ACTIVE_MEMBERSHIP_STATUSES = new Set([
-  "active",
-  "activated",
-  "approved",
-  "paid",
-  "current",
-  "complete",
-  "completed",
-]);
-
-const PAYMENT_REQUIRED_STATUSES = new Set([
-  "",
-  "unpaid",
-  "payment_pending",
-  "pending_payment",
-  "requires_payment",
-  "incomplete",
-  "past_due",
-  "failed",
-  "payment_failed",
-]);
-
-const BLOCKED_ACCOUNT_STATUSES = new Set([
+const BLOCKED = new Set([
+  "blocked",
+  "banned",
   "disabled",
   "suspended",
   "paused",
   "denied",
+  "rejected",
   "closed",
-  "cancelled",
+  "deleted",
+  "fraud",
   "canceled",
+  "cancelled"
 ]);
 
-const BAD_PORTAL_REDIRECTS = new Set([
-  "",
-  "/",
-
-  "/login",
-  "/login.html",
-  "login",
-  "login.html",
-
-  "/member-login",
-  "member-login",
-
-  "/signup",
-  "/signup.html",
-  "signup",
-  "signup.html",
-
-  "/join",
-  "join",
-]);
+const LINKS = Object.freeze({
+  dashboard: "/portal/index.html",
+  rewards: "/portal/rewards.html",
+  card: "/portal/card.html",
+  benefits: "/portal/benefits.html",
+  activity: "/api/portal/activity",
+  growthPool: "/api/portal/growth-pool"
+});
 
 /* ==========================================================================
-   GENERIC HELPERS
+   NORMALIZATION
 ============================================================================ */
 
-function isObject(value) {
-  return (
-    Boolean(value) &&
-    typeof value === "object" &&
-    !Array.isArray(value)
+const text = value =>
+  typeof value === "string"
+    ? value.trim()
+    : "";
+
+const status = value =>
+  text(value).toLowerCase();
+
+const cents = value =>
+  Number.isSafeInteger(Number(value)) &&
+  Number(value) >= 0
+    ? Number(value)
+    : 0;
+
+const date = value =>
+  typeof value === "string" &&
+  Number.isFinite(Date.parse(value))
+    ? value
+    : null;
+
+const bool = value =>
+  value === true ||
+  value === 1 ||
+  ["true", "1", "yes", "on"].includes(
+    status(value)
+  );
+
+/* ==========================================================================
+   ERRORS
+============================================================================ */
+
+function fail(http, code, message) {
+  throw new MemberAccessError(
+    http,
+    code,
+    message
   );
 }
 
-function normalizeString(value) {
-  return String(value ?? "").trim();
+function unavailable() {
+  fail(
+    503,
+    "MEMBER_ACCESS_UNAVAILABLE",
+    "Unable to verify your membership right now."
+  );
 }
 
-function normalizeLower(value) {
-  return normalizeString(value).toLowerCase();
+function restricted() {
+  fail(
+    403,
+    "TESTING_MEMBER_UNAVAILABLE",
+    "This testing account is unavailable."
+  );
 }
 
-function normalizeEmail(value) {
-  return normalizeLower(value);
+/* ==========================================================================
+   TESTING ACCOUNT IDENTIFICATION
+============================================================================ */
+
+function synthetic(row) {
+  return (
+    status(row?.source) === "testing-center" ||
+    status(row?.email).endsWith(TEST_DOMAIN)
+  );
 }
 
-function normalizeStatus(value) {
-  return normalizeLower(value);
-}
+/* ==========================================================================
+   TESTING ENVIRONMENT
+============================================================================ */
 
-function normalizeTier(value) {
-  const tier =
-    normalizeLower(
-      value || "core"
-    );
-
+function testingDeployment(env) {
   if (
-    [
-      "core",
-      "silver",
-      "gold",
-      "platinum",
-      "vip",
-    ].includes(tier)
-  ) {
-    return tier;
-  }
-
-  return "core";
-}
-
-function normalizeBoolean(
-  value,
-  fallback = false
-) {
-  if (
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-
-  if (
-    typeof value === "number"
-  ) {
-    return value !== 0;
-  }
-
-  const normalized =
-    normalizeLower(value);
-
-  if (
-    [
-      "true",
-      "1",
-      "yes",
-      "y",
-      "on",
-    ].includes(normalized)
+    text(env.CARDLEO_TESTING_ENABLED) === "true"
   ) {
     return true;
   }
 
-  if (
-    [
-      "false",
-      "0",
-      "no",
-      "n",
-      "off",
-    ].includes(normalized)
-  ) {
-    return false;
-  }
+  const ref =
+    text(env.CARDLEO_TEST_SUPABASE_PROJECT_REF);
 
-  return fallback;
-}
-
-function normalizeNumber(
-  value,
-  fallback = 0
-) {
-  const number =
-    Number(value);
-
-  return Number.isFinite(number)
-    ? number
-    : fallback;
-}
-
-function normalizeInteger(
-  value,
-  fallback = 0
-) {
-  const number =
-    Number.parseInt(
-      String(value ?? ""),
-      10
-    );
-
-  return Number.isFinite(number)
-    ? number
-    : fallback;
-}
-
-function centsToDollars(value) {
-  return Number(
-    (
-      normalizeNumber(
-        value,
-        0
-      ) / 100
-    ).toFixed(2)
-  );
-}
-
-function titleCase(value) {
-  return normalizeString(value)
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(
-      /\b\w/g,
-      (character) =>
-        character.toUpperCase()
-    );
-}
-
-function safeDate(value) {
-  if (!value) {
-    return null;
-  }
-
-  const date =
-    new Date(value);
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return null;
-  }
-
-  return date.toISOString();
-}
-
-function getUnixNow() {
-  return Math.floor(
-    Date.now() / 1000
-  );
-}
-
-function getClientIp(req) {
-  const forwardedFor =
-    req.headers?.["x-forwarded-for"] ||
-    req.headers?.["x-real-ip"] ||
-    req.headers?.["cf-connecting-ip"];
-
-  if (
-    typeof forwardedFor === "string" &&
-    forwardedFor.trim()
-  ) {
-    return forwardedFor
-      .split(",")[0]
-      .trim();
-  }
-
-  return (
-    req.socket?.remoteAddress ||
-    null
-  );
-}
-
-/* ==========================================================================
-   DATABASE ERROR HELPERS
-============================================================================ */
-
-function isMissingOptionalTableOrColumn(
-  error
-) {
-  const code =
-    String(
-      error?.code ||
-      ""
-    );
-
-  const message =
-    String(
-      error?.message ||
-      ""
-    ).toLowerCase();
-
-  const details =
-    String(
-      error?.details ||
-      ""
-    ).toLowerCase();
-
-  return (
-    code === "42P01" ||
-    code === "42703" ||
-    code === "PGRST204" ||
-    code === "PGRST205" ||
-    message.includes(
-      "does not exist"
-    ) ||
-    message.includes(
-      "could not find"
-    ) ||
-    message.includes(
-      "schema cache"
-    ) ||
-    details.includes(
-      "does not exist"
-    ) ||
-    details.includes(
-      "could not find"
-    ) ||
-    details.includes(
-      "schema cache"
-    )
-  );
-}
-
-/* ==========================================================================
-   COOKIE HELPERS
-============================================================================ */
-
-function appendSetCookie(
-  res,
-  cookieValue
-) {
-  const existing =
-    res.getHeader(
-      "Set-Cookie"
-    );
-
-  if (!existing) {
-    res.setHeader(
-      "Set-Cookie",
-      cookieValue
-    );
-
-    return;
-  }
-
-  if (
-    Array.isArray(
-      existing
-    )
-  ) {
-    res.setHeader(
-      "Set-Cookie",
-      [
-        ...existing,
-        cookieValue,
-      ]
-    );
-
-    return;
-  }
-
-  res.setHeader(
-    "Set-Cookie",
-    [
-      existing,
-      cookieValue,
-    ]
-  );
-}
-
-function buildExpiredCookie(
-  name,
-  {
-    httpOnly = true,
-  } = {}
-) {
-  const parts = [
-    `${name}=`,
-    "Path=/",
-    "Max-Age=0",
-    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
-    "SameSite=Lax",
-  ];
-
-  if (httpOnly) {
-    parts.push(
-      "HttpOnly"
-    );
-  }
-
-  if (
-    process.env.NODE_ENV ===
-    "production"
-  ) {
-    parts.push(
-      "Secure"
-    );
-  }
-
-  return parts.join("; ");
-}
-
-function clearCookieAliases(
-  res
-) {
-  const configuredName =
-    typeof getSessionCookieName ===
-      "function"
-      ? normalizeString(
-          getSessionCookieName()
-        )
-      : "";
-
-  const names =
-    Array.from(
-      new Set(
-        [
-          configuredName,
-          ...AUTH_COOKIE_ALIASES,
-        ]
-          .map(
-            normalizeString
-          )
-          .filter(Boolean)
-      )
-    );
-
-  for (const name of names) {
-    appendSetCookie(
-      res,
-      buildExpiredCookie(
-        name,
-        {
-          httpOnly:
-            true,
-        }
-      )
-    );
-
-    appendSetCookie(
-      res,
-      buildExpiredCookie(
-        name,
-        {
-          httpOnly:
-            false,
-        }
-      )
-    );
-  }
-}
-
-function clearEveryAuthCookie(
-  res
-) {
-  try {
-    clearAuthCookies(
-      res
-    );
-  } catch {
-    // Continue clearing all aliases.
-  }
-
-  clearCookieAliases(
-    res
-  );
-}
-
-/* ==========================================================================
-   COOKIE PARSING
-============================================================================ */
-
-function parseCookieHeader(req) {
-  if (
-    req?.cookies &&
-    typeof req.cookies ===
-      "object"
-  ) {
-    return req.cookies;
-  }
-
-  const cookieHeader =
-    req?.headers?.cookie ||
-    "";
-
-  return String(cookieHeader)
-    .split(";")
-    .map(
-      (part) =>
-        part.trim()
-    )
-    .filter(Boolean)
-    .reduce(
-      (
-        cookies,
-        part
-      ) => {
-        const index =
-          part.indexOf("=");
-
-        if (index === -1) {
-          return cookies;
-        }
-
-        const name =
-          part
-            .slice(
-              0,
-              index
-            )
-            .trim();
-
-        const value =
-          part
-            .slice(
-              index + 1
-            )
-            .trim();
-
-        if (name) {
-          cookies[name] =
-            value;
-        }
-
-        return cookies;
-      },
-      {}
-    );
-}
-
-function decodeCookieValue(value) {
-  const raw =
-    String(value || "");
-
-  if (!raw) {
-    return "";
-  }
-
-  try {
-    return decodeURIComponent(
-      raw
-    );
-  } catch {
-    return raw;
-  }
-}
-
-function safeJsonParse(value) {
-  try {
-    const parsed =
-      JSON.parse(value);
-
-    return isObject(parsed)
-      ? parsed
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function safeBase64JsonParse(
-  value
-) {
-  const raw =
-    String(value || "");
-
-  if (!raw) {
-    return null;
-  }
-
-  const attempts = [
-    raw,
-
-    raw
-      .replace(
-        /-/g,
-        "+"
-      )
-      .replace(
-        /_/g,
-        "/"
-      ),
-  ];
-
-  for (
-    const attempt
-    of attempts
-  ) {
+  const origin = value => {
     try {
-      const padded =
-        attempt.padEnd(
-          Math.ceil(
-            attempt.length / 4
-          ) * 4,
-          "="
-        );
-
-      const decoded =
-        Buffer
-          .from(
-            padded,
-            "base64"
-          )
-          .toString(
-            "utf8"
-          );
-
-      const parsed =
-        JSON.parse(
-          decoded
-        );
-
-      if (
-        isObject(parsed)
-      ) {
-        return parsed;
-      }
+      return new URL(value).origin;
     } catch {
-      // Try next format.
+      return "";
     }
-  }
+  };
 
-  return null;
-}
+  const stage =
+    origin(env.CARDLEO_TEST_SITE_URL);
 
-function parseSessionValue(
-  rawValue
-) {
-  const decoded =
-    decodeCookieValue(
-      rawValue
+  const databaseMatches =
+    ref &&
+    [
+      env.SUPABASE_URL,
+      env.NEXT_PUBLIC_SUPABASE_URL,
+      env.VITE_SUPABASE_URL
+    ].some(
+      value =>
+        origin(value) ===
+        `https://${ref}.supabase.co`
     );
 
-  if (!decoded) {
-    return null;
-  }
-
-  const parsedJson =
-    safeJsonParse(
-      decoded
+  const websiteMatches =
+    stage &&
+    [
+      env.CARDLEO_SITE_URL,
+      env.APP_BASE_URL,
+      env.SITE_URL,
+      env.APP_URL,
+      env.NEXT_PUBLIC_SITE_URL,
+      env.NEXT_PUBLIC_APP_URL,
+      env.VITE_SITE_URL,
+      env.URL
+    ].some(
+      value => origin(value) === stage
     );
 
-  if (
-    isObject(
-      parsedJson
-    )
-  ) {
-    return parsedJson;
-  }
-
-  const parsedBase64 =
-    safeBase64JsonParse(
-      decoded
-    );
-
-  if (
-    isObject(
-      parsedBase64
-    )
-  ) {
-    return parsedBase64;
-  }
-
-  return null;
-}
-
-function readSessionCookie(req) {
-  const cookies =
-    parseCookieHeader(
-      req
-    );
-
-  const configuredName =
-    typeof getSessionCookieName ===
-      "function"
-      ? normalizeString(
-          getSessionCookieName()
-        )
-      : "";
-
-  const names =
-    Array.from(
-      new Set(
-        [
-          configuredName,
-          ...POSSIBLE_SESSION_COOKIE_NAMES,
-        ]
-          .map(
-            normalizeString
-          )
-          .filter(Boolean)
-      )
-    );
-
-  for (const name of names) {
-    if (
-      !cookies[name]
-    ) {
-      continue;
-    }
-
-    const parsed =
-      parseSessionValue(
-        cookies[name]
-      );
-
-    if (
-      isObject(parsed)
-    ) {
-      return {
-        name,
-
-        raw:
-          cookies[name],
-
-        value:
-          parsed,
-      };
-    }
-  }
-
-  return null;
-}
-
-function readSessionTokenCookie(
-  req
-) {
-  const cookies =
-    parseCookieHeader(
-      req
-    );
-
-  for (
-    const name
-    of POSSIBLE_TOKEN_COOKIE_NAMES
-  ) {
-    const raw =
-      cookies[name];
-
-    if (!raw) {
-      continue;
-    }
-
-    const token =
-      normalizeString(
-        decodeCookieValue(
-          raw
-        )
-      );
-
-    if (token) {
-      return {
-        name,
-        token,
-      };
-    }
-  }
-
-  return null;
-}
-
-/* ==========================================================================
-   SESSION EXPIRATION
-============================================================================ */
-
-function getSessionExpiresAt(
-  sessionCookie
-) {
-  const value =
-    sessionCookie?.value ||
-    sessionCookie ||
-    {};
-
-  const candidates = [
-    value.expires_at,
-    value.expiresAt,
-    value.exp,
-
-    value.session?.expires_at,
-    value.session?.expiresAt,
-  ];
-
-  for (
-    const candidate
-    of candidates
-  ) {
-    const number =
-      Number(candidate);
-
-    if (
-      Number.isFinite(number) &&
-      number >
-        0
-    ) {
-      return number;
-    }
-  }
-
-  return 0;
-}
-
-function isSessionExpired(
-  sessionCookie
-) {
-  const expiresAt =
-    getSessionExpiresAt(
-      sessionCookie
-    );
-
-  /*
-   * Existing Card Leo sessions are expected to contain expiration.
-   * Missing expiration is treated as invalid.
-   */
-
-  if (!expiresAt) {
-    return true;
-  }
-
-  return (
-    expiresAt <=
-    getUnixNow()
+  return Boolean(
+    databaseMatches || websiteMatches
   );
 }
 
 /* ==========================================================================
-   SESSION IDENTITY
+   MEMBER ACCOUNT RESTRICTIONS
 ============================================================================ */
 
-function getSessionIdentity(
-  sessionCookie
-) {
-  const value =
-    sessionCookie?.value ||
-    sessionCookie ||
-    {};
+function blocked(row) {
+  return [
+    row.status,
+    row.account_status,
+    row.membership_status,
+    row.approval_status
+  ].some(
+    value => BLOCKED.has(status(value))
+  );
+}
 
-  const member =
-    isObject(
-      value.member
+/* ==========================================================================
+   DATABASE READ
+============================================================================ */
+
+async function read(query) {
+  const result = await query.abortSignal(
+    AbortSignal.timeout(8000)
+  );
+
+  if (result.error) {
+    unavailable();
+  }
+
+  return result.data;
+}
+
+/* ==========================================================================
+   SCENARIO EVENT SEQUENCE
+============================================================================ */
+
+function sequenceKey(scenarioId, sequence) {
+  const hex = createHash("sha256")
+    .update(
+      `cardleo-testing-payment:${scenarioId}:${sequence}`
     )
-      ? value.member
-      : {};
+    .digest("hex");
 
-  const profile =
-    isObject(
-      value.profile
-    )
-      ? value.profile
-      : {};
+  return (
+    `${hex.slice(0, 8)}-` +
+    `${hex.slice(8, 12)}-` +
+    `5${hex.slice(13, 16)}-` +
+    `a${hex.slice(17, 20)}-` +
+    `${hex.slice(20, 32)}`
+  );
+}
 
-  const user =
-    isObject(
-      value.user
-    )
-      ? value.user
-      : {};
+/* ==========================================================================
+   TESTING SCENARIO MEMBER PROFILE
+============================================================================ */
 
-  const userMetadata =
-    isObject(
-      user.user_metadata
-    )
-      ? user.user_metadata
-      : {};
+async function scenarioProfile(client, row) {
+  if (
+    row.source !== "testing-center" ||
+    !UUID.test(row.id || "") ||
+    row.email !== `member-${row.id}${TEST_DOMAIN}` ||
+    ![
+      "signup.html",
+      "founders.html"
+    ].includes(row.signup_page) ||
+    blocked(row)
+  ) {
+    restricted();
+  }
 
-  const ids = [
-    value.signupId,
-    value.signup_id,
+  const registry = await read(
+    client
+      .from("clr_testing_members")
+      .select("signup_id,scenario_id")
+      .eq("signup_id", row.id)
+      .maybeSingle()
+  );
 
-    value.memberId,
-    value.member_id,
+  if (
+    registry?.signup_id !== row.id ||
+    !UUID.test(registry.scenario_id || "")
+  ) {
+    restricted();
+  }
 
-    value.recordId,
-    value.id,
+  const scenarioId =
+    registry.scenario_id;
 
-    member.id,
-    member.signupId,
-    member.signup_id,
-    member.memberId,
-    member.member_id,
+  const scenario = await read(
+    client
+      .from("clr_testing_scenarios")
+      .select("id,status,created_at")
+      .eq("id", scenarioId)
+      .maybeSingle()
+  );
 
-    profile.id,
-    profile.signupId,
-    profile.signup_id,
-    profile.memberId,
-    profile.member_id,
+  if (
+    scenario?.id !== scenarioId ||
+    scenario.status !== "active"
+  ) {
+    restricted();
+  }
 
-    userMetadata.signupId,
-    userMetadata.signup_id,
-    userMetadata.memberId,
-    userMetadata.member_id,
+  const [registrations, events] =
+    await Promise.all([
+      read(
+        client
+          .from("clr_testing_members")
+          .select(
+            "signup_id," +
+            "member:signups(" +
+            "id,email,source,state,signup_page," +
+            "first_name,last_name,referral_code)"
+          )
+          .eq("scenario_id", scenarioId)
+          .limit(501)
+      ),
 
-    user.id,
-  ]
-    .map(
-      normalizeString
-    )
-    .filter(Boolean);
+      read(
+        client
+          .from("clr_testing_events")
+          .select(
+            "request_key,event_type,status,input,result"
+          )
+          .eq("scenario_id", scenarioId)
+          .in(
+            "event_type",
+            FINANCIAL_ACTIONS
+          )
+          .limit(501)
+      )
+    ]);
 
-  const portalUserIds = [
-    value.portalUserId,
-    value.portal_user_id,
+  if (
+    !Array.isArray(registrations) ||
+    registrations.length > 500 ||
+    !Array.isArray(events) ||
+    events.length > 500
+  ) {
+    unavailable();
+  }
 
-    member.portalUserId,
-    member.portal_user_id,
+  const roster = new Map();
 
-    profile.portalUserId,
-    profile.portal_user_id,
+  const names = new Map();
 
-    user.portalUserId,
-    user.portal_user_id,
+  /* ------------------------------------------------------------------------
+     REGISTERED MEMBERS
+  ------------------------------------------------------------------------ */
 
-    userMetadata.portalUserId,
-    userMetadata.portal_user_id,
-  ]
-    .map(
-      normalizeString
-    )
-    .filter(Boolean);
+  for (const entry of registrations) {
+    const member = entry.member;
 
-  const email =
-    normalizeEmail(
-      value.email ||
-      value.userEmail ||
-      member.email ||
-      profile.email ||
-      user.email ||
-      userMetadata.email
+    if (
+      member?.id !== entry.signup_id ||
+      !UUID.test(member?.id || "") ||
+      roster.has(member.id) ||
+      member.source !== "testing-center" ||
+      member.email !==
+        `member-${member.id}${TEST_DOMAIN}` ||
+      ![
+        "signup.html",
+        "founders.html"
+      ].includes(member.signup_page)
+    ) {
+      unavailable();
+    }
+
+    roster.set(member.id, {
+      id: member.id,
+
+      state: member.state,
+
+      membershipType:
+        member.signup_page === "founders.html"
+          ? "founder"
+          : "regular",
+
+      referrerId: null
+    });
+
+    names.set(`sim_${member.id}`, {
+      id: member.id,
+
+      firstName:
+        text(member.first_name),
+
+      lastName:
+        text(member.last_name),
+
+      referralCode:
+        text(member.referral_code)
+    });
+  }
+
+  if (!roster.has(row.id)) {
+    restricted();
+  }
+
+  /* ------------------------------------------------------------------------
+     REFERRAL RELATIONSHIPS
+  ------------------------------------------------------------------------ */
+
+  const ids = [...roster.keys()];
+
+  for (
+    let index = 0;
+    index < ids.length;
+    index += 50
+  ) {
+    const links = await read(
+      client
+        .from("clr_referral_links")
+        .select(
+          "recruited_signup_id,referrer_signup_id"
+        )
+        .in(
+          "recruited_signup_id",
+          ids.slice(index, index + 50)
+        )
     );
 
-  const token =
-    normalizeString(
-      value.token ||
-      value.sessionToken ||
-      value.session_token ||
-      value.authToken ||
-      value.auth_token ||
-      value.loginToken ||
-      value.login_token ||
-      value.portalToken ||
-      value.portal_token ||
-      value.session?.token ||
-      value.session?.access_token
-    );
+    if (!Array.isArray(links)) {
+      unavailable();
+    }
+
+    for (const link of links) {
+      if (
+        !roster.has(link.recruited_signup_id) ||
+        !roster.has(link.referrer_signup_id) ||
+        roster.get(
+          link.recruited_signup_id
+        ).referrerId
+      ) {
+        unavailable();
+      }
+
+      roster.get(
+        link.recruited_signup_id
+      ).referrerId =
+        link.referrer_signup_id;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     VERIFY FINANCIAL EVENT HISTORY
+  ------------------------------------------------------------------------ */
+
+  events.sort(
+    (a, b) =>
+      a.input?.sequence -
+      b.input?.sequence
+  );
+
+  for (const [index, event] of events.entries()) {
+    if (
+      event.status !== "succeeded" ||
+      event.input?.sequence !== index + 1 ||
+      event.request_key !==
+        sequenceKey(scenarioId, index + 1) ||
+      !FINANCIAL_ACTIONS.includes(
+        event.event_type
+      ) ||
+      event.event_type !==
+        event.input?.command?.action ||
+      !Array.isArray(event.input?.roster) ||
+      event.input.roster.some(
+        member =>
+          !roster.has(member.id) ||
+          (
+            member.referrerId &&
+            !roster.has(member.referrerId)
+          )
+      )
+    ) {
+      unavailable();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     REPLAY SIMULATED PAYMENTS
+  ------------------------------------------------------------------------ */
+
+  const model = replayScenarioPayments(
+    scenario,
+
+    events,
+
+    [...roster.values()].sort(
+      (a, b) => a.id.localeCompare(b.id)
+    )
+  );
+
+  const profile = model.getMemberProfile({
+    memberId: `sim_${row.id}`
+  });
+
+  const identify = member => ({
+    ...member,
+    ...names.get(member.id),
+    modelId: member.id
+  });
+
+  const sponsor =
+    profile.member.referrerId
+      ? names.get(profile.member.referrerId)
+      : null;
 
   return {
-    ids:
-      Array.from(
-        new Set(
-          ids
-        )
-      ),
+    simulated: true,
 
-    portalUserIds:
-      Array.from(
-        new Set(
-          portalUserIds
-        )
-      ),
+    scenarioId,
 
-    email,
+    simulatedAt:
+      model.getSnapshot().now,
 
-    token,
+    member:
+      identify(profile.member),
+
+    sponsor,
+
+    directReferrals:
+      profile.directReferrals.map(identify),
+
+    teamReferrals:
+      profile.teamReferrals.map(identify),
+
+    earnings:
+      profile.earnings,
+
+    awards:
+      profile.awards,
+
+    payments:
+      profile.payments,
+
+    providerVerified: false,
+
+    productionVerified: false
   };
 }
 
 /* ==========================================================================
-   MEMBER STATUS / PAYMENT
+   SHARED TESTING MEMBER READER
+
+   Used by the authenticated member portal endpoints.
 ============================================================================ */
 
-function getDisplayName(member) {
-  const fullName =
-    normalizeString(
-      member?.full_name ||
-      member?.fullName
-    );
+export async function getTestingMemberView(
+  req,
+  {
+    env = process.env,
 
-  if (fullName) {
-    return fullName;
-  }
+    verifyTesting = () =>
+      requireTestingEnvironment({ env }),
 
-  return (
-    [
-      member?.first_name,
-      member?.last_name,
-    ]
-      .map(
-        normalizeString
-      )
-      .filter(Boolean)
-      .join(" ") ||
-    "Card Leo Member"
-  );
-}
-
-function isPaymentPaid(member) {
-  if (verifiedFounder(member)) return true;
-  const paymentStatus =
-    normalizeStatus(
-      member
-        ?.payment_status
-    );
-
-  return (
-    PAID_PAYMENT_STATUSES.has(
-      paymentStatus
-    )
-  );
-}
-
-function isPaymentRequired(member) {
-  if (member?._verifiedEntitlements?.membershipType === "founder") return false;
-  if (!member) {
-    return true;
-  }
-
-  const paymentStatus =
-    normalizeStatus(
-      member.payment_status
-    );
-
-  /*
-   * If payment_status exists, it is the primary authority.
-   */
-
-  if (paymentStatus) {
-    return (
-      !PAID_PAYMENT_STATUSES.has(
-        paymentStatus
-      )
-    );
-  }
-
-  /*
-   * Legacy fallback only when payment_status is absent.
-   */
-
-  const membershipStatus =
-    normalizeStatus(
-      member
-        .membership_status
-    );
-
-  if (
-    PAYMENT_REQUIRED_STATUSES.has(
-      membershipStatus
-    )
-  ) {
-    return true;
-  }
-
-  const status =
-    normalizeStatus(
-      member.status
-    );
-
-  if (
-    BLOCKED_ACCOUNT_STATUSES.has(
-      status
-    )
-  ) {
-    return true;
-  }
-
-  return !(
-    ACTIVE_ACCOUNT_STATUSES.has(
-      status
-    ) &&
-    ACTIVE_MEMBERSHIP_STATUSES.has(
-      membershipStatus
-    )
-  );
-}
-
-function hasPortalAccessForMember(
-  member
+    now = () => Date.now()
+  } = {}
 ) {
-  if (!member) {
-    return false;
+  if (!testingDeployment(env)) {
+    return null;
   }
 
-  if (member._verifiedEntitlements?.canAccessPortal === false) return false;
-  const entitlement = member._verifiedEntitlements;
-  if (entitlement?.membershipType === "founder") return verifiedFounder(member);
+  const {
+    configuration,
+    client
+  } = await verifyTesting();
 
-  const status =
-    normalizeStatus(
-      member.status
-    );
+  const origin =
+    req.headers?.origin;
 
-  const paymentStatus =
-    normalizeStatus(
-      member.payment_status
-    );
-
-  const membershipStatus =
-    normalizeStatus(
-      member.membership_status
-    );
+  const site =
+    req.headers?.["sec-fetch-site"];
 
   if (
-    BLOCKED_ACCOUNT_STATUSES.has(
-      status
+    (
+      origin !== undefined &&
+      origin !== configuration.siteOrigin
+    ) ||
+    (
+      site !== undefined &&
+      !["same-origin", "none"].includes(site)
     )
   ) {
-    return false;
+    restricted();
   }
 
-  /*
-   * EXPLICIT PAYMENT STATE
-   *
-   * An approved account alone must NOT unlock the portal when payment_status
-   * says unpaid/payment_pending/etc.
-   */
+  const auth = createMemberEntitlements({
+    env,
+    getClient: async () => client,
+    now
+  });
 
-  if (paymentStatus) {
-    if (
-      !PAID_PAYMENT_STATUSES.has(
-        paymentStatus
-      )
-    ) {
-      return false;
-    }
+  const context =
+    await auth.getAuthenticatedMember(req);
 
-    return (
-      ACTIVE_ACCOUNT_STATUSES.has(
-        status
-      ) ||
-      ACTIVE_MEMBERSHIP_STATUSES.has(
-        membershipStatus
-      )
-    );
+  if (
+    context.authenticationSource !==
+      "saved_member_session" ||
+    context.entitlements?.canAccessPortal !== true
+  ) {
+    restricted();
   }
 
-  /*
-   * LEGACY FALLBACK
-   *
-   * Used only for very old records without payment_status.
-   */
-
-  return (
-    ACTIVE_ACCOUNT_STATUSES.has(
-      status
-    ) &&
-    ACTIVE_MEMBERSHIP_STATUSES.has(
-      membershipStatus
-    )
+  const row = await read(
+    client
+      .from("signups")
+      .select("*")
+      .eq("id", context.member.id)
+      .maybeSingle()
   );
-}
 
-function doesMemberRequirePayment(
-  member
-) {
-  return isPaymentRequired(
-    member
-  );
-}
-
-function normalizeMemberStatus(
-  member
-) {
-  if (!member) {
-    return "pending";
+  if (row?.id !== context.member.id) {
+    unavailable();
   }
 
-  if (
-    hasPortalAccessForMember(
-      member
-    )
-  ) {
-    return "active";
-  }
+  const view =
+    await scenarioProfile(client, row);
 
-  if (
-    doesMemberRequirePayment(
-      member
-    )
-  ) {
-    return "payment_required";
-  }
-
-  const status =
-    normalizeStatus(
-      member.status
-    );
-
-  if (
-    [
-      "pending",
-      "reviewing",
-    ].includes(status)
-  ) {
-    return "pending";
-  }
-
-  if (
-    [
-      "disabled",
-      "suspended",
-      "paused",
-    ].includes(status)
-  ) {
-    return "suspended";
-  }
-
-  return (
-    status ||
-    "pending"
-  );
+  return {
+    view,
+    row,
+    context
+  };
 }
 
 /* ==========================================================================
-   PORTAL REDIRECT
+   SAFE PORTAL REDIRECT
 ============================================================================ */
 
-function resolvePortalLoginUrl(
-  member
-) {
-  const raw =
-    normalizeString(
-      member
-        ?.portal_login_url
+function safeRedirect(value) {
+  const raw = text(value);
+
+  if (
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    /[\\\r\n]/.test(raw)
+  ) {
+    return LINKS.dashboard;
+  }
+
+  try {
+    const url = new URL(
+      raw,
+      "https://cardleorewards.local"
     );
 
-  const normalized =
-    raw.toLowerCase();
-
-  if (
-    BAD_PORTAL_REDIRECTS.has(
-      normalized
-    )
-  ) {
-    return DEFAULT_REDIRECT;
-  }
-
-  if (!raw) {
-    return DEFAULT_REDIRECT;
-  }
-
-  if (
-    raw.startsWith("/") &&
-    !raw.startsWith("//")
-  ) {
     if (
-      !raw.startsWith(
-        "/portal"
+      url.origin ===
+        "https://cardleorewards.local" &&
+      (
+        url.pathname === "/portal" ||
+        url.pathname.startsWith("/portal/")
       )
     ) {
-      return DEFAULT_REDIRECT;
+      return (
+        url.pathname +
+        url.search +
+        url.hash
+      );
     }
 
-    return raw;
+    return LINKS.dashboard;
+  } catch {
+    return LINKS.dashboard;
   }
+}
 
-  return DEFAULT_REDIRECT;
+/* ==========================================================================
+   RESPONSE COMPATIBILITY
+============================================================================ */
+
+function pair(key, snake, value) {
+  return {
+    [key]: value,
+    [snake]: value
+  };
+}
+
+function moneyPair(key, snake, value) {
+  return {
+    ...pair(
+      `${key}Cents`,
+      `${snake}_cents`,
+      value
+    ),
+
+    ...pair(
+      key,
+      snake,
+      value / 100
+    )
+  };
 }
 
 /* ==========================================================================
    ACCESS PERKS
 ============================================================================ */
 
-function getAccessMemberStatus(
-  member
-) {
-  return normalizeString(
-    member
-      ?.access_member_status ||
-    "pending"
-  );
-}
-
-function getAccessPerksReady(
-  member
-) {
-  const explicit =
-    member
-      ?.access_perks_ready;
-
-  if (
-    typeof explicit ===
-    "boolean"
-  ) {
-    return explicit;
-  }
-
-  return (
-    getAccessMemberStatus(
-      member
-    ).toUpperCase() ===
-    "OPEN"
-  );
-}
-
-function buildAccessState(
-  member
-) {
-  const memberIdentifier =
-    normalizeString(
-      member
-        ?.access_member_identifier
-    );
+function accessState(row, active) {
+  const identifier =
+    text(row?.access_member_identifier);
 
   const memberStatus =
-    getAccessMemberStatus(
-      member
-    );
+    status(row?.access_member_status) ||
+    "pending";
 
-  const ready = hasPortalAccessForMember(member) &&
-    getAccessPerksReady(member);
-
-  const syncError =
-    normalizeString(
-      member
-        ?.access_sync_error
+  const ready =
+    active &&
+    (
+      typeof row?.access_perks_ready === "boolean"
+        ? row.access_perks_ready
+        : memberStatus === "open"
     );
 
   return {
-    member_identifier:
-      memberIdentifier,
-
-    memberIdentifier,
+    ...pair(
+      "memberIdentifier",
+      "member_identifier",
+      identifier
+    ),
 
     member_customer_identifier:
-      memberIdentifier,
+      identifier,
 
-    member_status:
-      memberStatus,
+    ...pair(
+      "memberStatus",
+      "member_status",
+      memberStatus
+    ),
 
-    memberStatus,
+    status: memberStatus,
 
-    status:
-      memberStatus,
+    ...pair(
+      "syncedAt",
+      "synced_at",
+      date(row?.access_synced_at)
+    ),
 
-    synced_at:
-      member
-        ?.access_synced_at ||
-      null,
+    ...pair(
+      "suspendedAt",
+      "suspended_at",
+      date(row?.access_suspended_at)
+    ),
 
-    syncedAt:
-      member
-        ?.access_synced_at ||
-      null,
+    ...pair(
+      "syncError",
+      "sync_error",
+      text(row?.access_sync_error)
+    ),
 
-    suspended_at:
-      member
-        ?.access_suspended_at ||
-      null,
+    ...pair(
+      "perksReady",
+      "perks_ready",
+      ready
+    ),
 
-    suspendedAt:
-      member
-        ?.access_suspended_at ||
-      null,
-
-    sync_error:
-      syncError,
-
-    syncError,
-
-    perks_ready:
-      ready,
-
-    perksReady:
-      ready,
-
-    benefits_ready:
-      ready,
-
-    benefitsReady:
-      ready,
+    ...pair(
+      "benefitsReady",
+      "benefits_ready",
+      ready
+    ),
 
     ready,
 
-    requires_sync:
-      !ready,
+    ...pair(
+      "requiresSync",
+      "requires_sync",
+      !ready
+    ),
 
-    requiresSync:
-      !ready,
-
-    portal_url:
-      "/portal/benefits.html",
-
-    portalUrl:
-      "/portal/benefits.html",
+    ...pair(
+      "portalUrl",
+      "portal_url",
+      LINKS.benefits
+    )
   };
 }
 
 /* ==========================================================================
-   HYDRATE MEMBER
+   MEMBER CARD
 ============================================================================ */
 
-function hydrateMember(row) {
-  if (
-    !row?.id
-  ) {
-    return null;
-  }
-
-  return {
-    ...row,
-
-    full_name:
-      row.full_name ||
-      [
-        row.first_name,
-        row.last_name,
-      ]
-        .map(
-          normalizeString
-        )
-        .filter(Boolean)
-        .join(" "),
-
-    goals:
-      row.goals ||
-      "",
-
-    referral_name:
-      row.referral_name ||
-      "",
-
-    referral_email:
-      row.referral_email ||
-      "",
-
-    referral_code:
-      row.referral_code ||
-      "",
-
-    tier:
-      row.tier ||
-      "core",
-
-    email_verified:
-      normalizeBoolean(
-        row.email_verified,
-        false
-      ),
-
-    email_verified_at:
-      row.email_verified_at ||
-      null,
-
-    payment_status:
-      row.payment_status ||
-      "",
-
-    membership_status:
-      row.membership_status ||
-      "",
-
-    approval_status:
-      row.approval_status ||
-      "",
-
-    activation_fee_amount:
-      normalizeNumber(
-        row.activation_fee_amount,
-        25
-      ),
-
-    monthly_fee_amount:
-      normalizeNumber(
-        row.monthly_fee_amount,
-        20
-      ),
-
-    billing_day:
-      normalizeInteger(
-        row.billing_day,
-        10
-      ),
-
-    access_member_identifier:
-      row.access_member_identifier ||
-      "",
-
-    access_member_status:
-      row.access_member_status ||
-      "pending",
-
-    access_synced_at:
-      row.access_synced_at ||
-      null,
-
-    access_suspended_at:
-      row.access_suspended_at ||
-      null,
-
-    access_sync_error:
-      row.access_sync_error ||
-      "",
-
-    access_perks_ready:
-      normalizeBoolean(
-        row.access_perks_ready,
-        false
-      ),
-  };
-}
-
-/* ==========================================================================
-   SIGNUPS LOOKUP
-
-   IMPORTANT
-   ---------
-   We intentionally use select("*").
-
-   Your actual Card Leo signups table contains many columns, but not every
-   guessed/newer column exists.
-
-   Selecting "*" prevents ONE missing optional column such as approval_status
-   from causing the endpoint to throw away valid payment_status or
-   membership_status data.
-============================================================================ */
-
-async function queryMemberBy({
-  column,
-  value,
-}) {
-  if (
-    !column ||
-    !value
-  ) {
-    return {
-      data:
-        null,
-
-      error:
-        null,
-    };
-  }
-
-  return supabaseAdmin
-    .from(
-      "signups"
-    )
-    .select("*")
-    .eq(
-      column,
-      value
-    )
-    .limit(1)
-    .maybeSingle();
-}
-
-async function queryMemberByEmail(
-  email
-) {
-  const safeEmail =
-    normalizeEmail(
-      email
-    );
-
-  if (!safeEmail) {
-    return {
-      data:
-        null,
-
-      error:
-        null,
-    };
-  }
-
-  return supabaseAdmin
-    .from(
-      "signups"
-    )
-    .select("*")
-    .ilike(
-      "email",
-      safeEmail
-    )
-    .limit(1)
-    .maybeSingle();
-}
-
-/* ==========================================================================
-   TOKEN LOOKUP
-
-   Token columns may not all exist in the real signups table.
-
-   Therefore we test them individually rather than building one PostgREST
-   OR expression that fails when any single column is missing.
-============================================================================ */
-
-async function queryMemberByToken(
-  token
-) {
-  const safeToken =
-    normalizeString(
-      token
-    );
-
-  if (!safeToken) {
-    return {
-      data:
-        null,
-
-      error:
-        null,
-
-      matchedBy:
-        "",
-    };
-  }
-
-  const columns = [
-    "session_token",
-    "auth_token",
-    "login_token",
-    "portal_token",
-  ];
-
-  let lastError =
-    null;
-
-  for (
-    const column
-    of columns
-  ) {
-    const {
-      data,
-      error,
-    } =
-      await queryMemberBy({
-        column,
-
-        value:
-          safeToken,
-      });
-
-    if (!error) {
-      if (
-        data?.id
-      ) {
-        return {
-          data,
-
-          error:
-            null,
-
-          matchedBy:
-            column,
-        };
-      }
-
-      continue;
-    }
-
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      continue;
-    }
-
-    lastError =
-      error;
-  }
-
-  return {
-    data:
-      null,
-
-    error:
-      lastError,
-
-    matchedBy:
-      "",
-  };
-}
-
-/* ==========================================================================
-   FIND MEMBER FROM SESSION
-============================================================================ */
-
-// Legacy lookup retained for reference only. The handler never authenticates
-// through this helper; it uses getAuthenticatedMember before owned lookups.
-async function findMemberFromSession(
-  req,
-  sessionCookie
-) {
-  const tokenCookie =
-    readSessionTokenCookie(
-      req
-    );
-
-  const identity =
-    getSessionIdentity(
-      sessionCookie
-    );
-
-  const sessionToken =
-    normalizeString(
-      tokenCookie?.token ||
-      identity.token
-    );
-
-  let lastError =
-    null;
-
-  /* ------------------------------------------------------------------------
-     MEMBER ID FIRST
-
-     This is the strongest and safest identity lookup.
-  ------------------------------------------------------------------------ */
-
-  for (
-    const id
-    of identity.ids
-  ) {
-    const {
-      data,
-      error,
-    } =
-      await queryMemberBy({
-        column:
-          "id",
-
-        value:
-          id,
-      });
-
-    if (error) {
-      lastError =
-        error;
-
-      continue;
-    }
-
-    if (
-      data?.id
-    ) {
-      return {
-        member:
-          hydrateMember(
-            data
-          ),
-
-        error:
-          null,
-
-        identity,
-
-        matchedBy:
-          "id",
-      };
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     PORTAL USER ID
-  ------------------------------------------------------------------------ */
-
-  for (
-    const portalUserId
-    of identity.portalUserIds
-  ) {
-    const {
-      data,
-      error,
-    } =
-      await queryMemberBy({
-        column:
-          "portal_user_id",
-
-        value:
-          portalUserId,
-      });
-
-    if (error) {
-      if (
-        isMissingOptionalTableOrColumn(
-          error
-        )
-      ) {
-        continue;
-      }
-
-      lastError =
-        error;
-
-      continue;
-    }
-
-    if (
-      data?.id
-    ) {
-      return {
-        member:
-          hydrateMember(
-            data
-          ),
-
-        error:
-          null,
-
-        identity,
-
-        matchedBy:
-          "portal_user_id",
-      };
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     EMAIL
-  ------------------------------------------------------------------------ */
-
-  if (
-    identity.email
-  ) {
-    const {
-      data,
-      error,
-    } =
-      await queryMemberByEmail(
-        identity.email
-      );
-
-    if (error) {
-      lastError =
-        error;
-    } else if (
-      data?.id
-    ) {
-      return {
-        member:
-          hydrateMember(
-            data
-          ),
-
-        error:
-          null,
-
-        identity,
-
-        matchedBy:
-          "email",
-      };
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     TOKEN FALLBACK
-
-     Token is checked last because ID/email are much more reliable and token
-     columns may be absent in older signups schemas.
-  ------------------------------------------------------------------------ */
-
-  if (
-    sessionToken
-  ) {
-    const tokenResult =
-      await queryMemberByToken(
-        sessionToken
-      );
-
-    if (
-      tokenResult.error
-    ) {
-      lastError =
-        tokenResult.error;
-    }
-
-    if (
-      tokenResult
-        .data
-        ?.id
-    ) {
-      return {
-        member:
-          hydrateMember(
-            tokenResult.data
-          ),
-
-        error:
-          null,
-
-        identity,
-
-        matchedBy:
-          tokenResult
-            .matchedBy ||
-          "session_token",
-      };
-    }
-  }
-
-  return {
-    member:
-      null,
-
-    error:
-      lastError,
-
-    identity,
-
-    matchedBy:
-      "",
-  };
-}
-
-/* ==========================================================================
-   OPTIONAL MEMBER CARD
-============================================================================ */
-
-async function getMemberCard(
-  memberId
-) {
-  if (!memberId) {
-    return null;
-  }
-
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "member_cards"
-      )
-      .select("*")
-      .eq(
-        "member_id",
-        memberId
-      )
-      .limit(1)
-      .maybeSingle();
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return null;
-    }
-
-    throw error;
-  }
-
-  return data || null;
-}
-
-function buildCardState(
-  row
-) {
-  if (!row) {
-    return {
-      exists:
-        false,
-
-      ready:
-        false,
-
-      card_status:
-        "not_created",
-
-      cardStatus:
-        "not_created",
-
-      card_type:
-        "virtual",
-
-      cardType:
-        "virtual",
-
-      provider:
-        "lithic",
-
-      last_four:
-        "",
-
-      lastFour:
-        "",
-
-      paused:
-        false,
-
-      allowance_balance_cents:
-        0,
-
-      allowanceBalanceCents:
-        0,
-
-      allowance_balance:
-        0,
-
-      allowanceBalance:
-        0,
-
-      total_allowance_loaded_cents:
-        0,
-
-      totalAllowanceLoadedCents:
-        0,
-
-      total_allowance_loaded:
-        0,
-
-      totalAllowanceLoaded:
-        0,
-
-      portal_url:
-        "/portal/card.html",
-
-      portalUrl:
-        "/portal/card.html",
-    };
-  }
-
+function cardState(row) {
   const cardStatus =
-    normalizeStatus(
-      row.card_status ||
-      row.status ||
-      "not_created"
-    );
-
-  const active =
-    [
-      "active",
-      "open",
-      "created",
-      "ready",
-    ].includes(
-      cardStatus
-    );
-
-  const balanceCents =
-    normalizeInteger(
-      row.allowance_balance_cents,
-      0
-    );
-
-  const lifetimeLoadedCents =
-    normalizeInteger(
-      row.total_allowance_loaded_cents ??
-      row.lifetime_loaded_cents,
-      0
-    );
+    status(
+      row?.card_status ||
+      row?.status
+    ) || "not_created";
 
   return {
-    exists:
-      true,
+    exists: Boolean(row),
 
     ready:
-      active,
+      Boolean(row) &&
+      [
+        "active",
+        "open",
+        "created",
+        "ready"
+      ].includes(cardStatus),
 
-    id:
-      row.id ||
-      null,
+    id: row?.id || null,
 
     provider:
-      normalizeString(
-        row.provider ||
-        "lithic"
-      ),
+      text(row?.provider) || "lithic",
 
-    card_status:
-      cardStatus,
+    ...pair(
+      "cardStatus",
+      "card_status",
+      cardStatus
+    ),
 
-    cardStatus,
+    ...pair(
+      "cardType",
+      "card_type",
+      text(row?.card_type) || "virtual"
+    ),
 
-    card_type:
-      normalizeString(
-        row.card_type ||
-        "virtual"
-      ),
-
-    cardType:
-      normalizeString(
-        row.card_type ||
-        "virtual"
-      ),
-
-    last_four:
-      normalizeString(
-        row.last_four
-      ),
-
-    lastFour:
-      normalizeString(
-        row.last_four
-      ),
+    ...pair(
+      "lastFour",
+      "last_four",
+      text(row?.last_four)
+    ),
 
     paused:
-      normalizeBoolean(
-        row.card_paused,
-        false
-      ),
+      bool(row?.card_paused),
 
-    allowance_balance_cents:
-      balanceCents,
+    ...moneyPair(
+      "allowanceBalance",
+      "allowance_balance",
+      cents(row?.allowance_balance_cents)
+    ),
 
-    allowanceBalanceCents:
-      balanceCents,
+    ...moneyPair(
+      "totalAllowanceLoaded",
+      "total_allowance_loaded",
+      cents(
+        row?.total_allowance_loaded_cents ??
+        row?.lifetime_loaded_cents
+      )
+    ),
 
-    allowance_balance:
-      centsToDollars(
-        balanceCents
-      ),
+    ...pair(
+      "createdAt",
+      "created_at",
+      date(row?.created_at)
+    ),
 
-    allowanceBalance:
-      centsToDollars(
-        balanceCents
-      ),
+    ...pair(
+      "updatedAt",
+      "updated_at",
+      date(row?.updated_at)
+    ),
 
-    total_allowance_loaded_cents:
-      lifetimeLoadedCents,
-
-    totalAllowanceLoadedCents:
-      lifetimeLoadedCents,
-
-    total_allowance_loaded:
-      centsToDollars(
-        lifetimeLoadedCents
-      ),
-
-    totalAllowanceLoaded:
-      centsToDollars(
-        lifetimeLoadedCents
-      ),
-
-    created_at:
-      safeDate(
-        row.created_at
-      ),
-
-    createdAt:
-      safeDate(
-        row.created_at
-      ),
-
-    updated_at:
-      safeDate(
-        row.updated_at
-      ),
-
-    updatedAt:
-      safeDate(
-        row.updated_at
-      ),
-
-    portal_url:
-      "/portal/card.html",
-
-    portalUrl:
-      "/portal/card.html",
+    ...pair(
+      "portalUrl",
+      "portal_url",
+      LINKS.card
+    )
   };
 }
 
 /* ==========================================================================
-   OPTIONAL ALLOWANCE
-
-   Supports either:
-     member_allowances
-   or:
-     member_allowance
-
-   so the API stays compatible while your allowance schema is finalized.
+   MEMBER ALLOWANCE
 ============================================================================ */
 
-async function queryAllowanceTable(
-  table,
-  memberId
-) {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(table)
-      .select("*")
-      .eq(
-        "member_id",
-        memberId
-      )
-      .limit(1)
-      .maybeSingle();
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return {
-        data:
-          null,
-
-        available:
-          false,
-      };
-    }
-
-    throw error;
-  }
-
-  return {
-    data:
-      data ||
-      null,
-
-    available:
-      true,
-  };
-}
-
-async function getMemberAllowance(
-  memberId
-) {
-  if (!memberId) {
-    return null;
-  }
-
-  const tables = [
-    "member_allowances",
-    "member_allowance",
-  ];
-
-  for (
-    const table
-    of tables
-  ) {
-    const result =
-      await queryAllowanceTable(
-        table,
-        memberId
-      );
-
-    if (
-      result.available
-    ) {
-      return result.data;
-    }
-  }
-
-  return null;
-}
-
-function buildAllowanceState(
-  row,
-  card
-) {
-  const availableBalanceCents =
-    normalizeInteger(
-      row?.available_balance_cents ??
-      row?.allowance_balance_cents ??
-      card
-        ?.allowanceBalanceCents,
-      0
-    );
-
-  const approvedWaitingCents =
-    normalizeInteger(
-      row
-        ?.approved_waiting_cents ??
-      row
-        ?.approved_allowance_cents,
-      0
-    );
-
-  const pendingCents =
-    normalizeInteger(
-      row
-        ?.pending_earnings_cents ??
-      row
-        ?.pending_cents,
-      0
-    );
-
-  const processingCents =
-    normalizeInteger(
-      row
-        ?.processing_cents,
-      0
-    );
-
-  const lifetimeLoadedCents =
-    normalizeInteger(
-      row
-        ?.lifetime_loaded_cents ??
-      card
-        ?.totalAllowanceLoadedCents,
-      0
-    );
-
-  const lifetimeSpentCents =
-    normalizeInteger(
-      row
-        ?.lifetime_spent_cents,
-      0
-    );
+function allowanceState(row, card) {
+  const available = cents(
+    row?.available_balance_cents ??
+    row?.allowance_balance_cents ??
+    card?.allowanceBalanceCents
+  );
 
   return {
     exists:
       Boolean(row),
 
-    pending_earnings_cents:
-      pendingCents,
+    ...moneyPair(
+      "pendingEarnings",
+      "pending_earnings",
+      cents(
+        row?.pending_earnings_cents ??
+        row?.pending_cents
+      )
+    ),
 
-    pendingEarningsCents:
-      pendingCents,
+    ...moneyPair(
+      "approvedWaiting",
+      "approved_waiting",
+      cents(
+        row?.approved_waiting_cents ??
+        row?.approved_allowance_cents
+      )
+    ),
 
-    pending_earnings:
-      centsToDollars(
-        pendingCents
-      ),
+    ...moneyPair(
+      "availableBalance",
+      "available_balance",
+      available
+    ),
 
-    pendingEarnings:
-      centsToDollars(
-        pendingCents
-      ),
+    ...moneyPair(
+      "processing",
+      "processing",
+      cents(row?.processing_cents)
+    ),
 
-    approved_waiting_cents:
-      approvedWaitingCents,
+    ...moneyPair(
+      "lifetimeLoaded",
+      "lifetime_loaded",
+      cents(
+        row?.lifetime_loaded_cents ??
+        card?.totalAllowanceLoadedCents
+      )
+    ),
 
-    approvedWaitingCents:
-      approvedWaitingCents,
+    ...moneyPair(
+      "lifetimeSpent",
+      "lifetime_spent",
+      cents(row?.lifetime_spent_cents)
+    ),
 
-    approved_waiting:
-      centsToDollars(
-        approvedWaitingCents
-      ),
+    ...pair(
+      "readyForCardLoad",
+      "ready_for_card_load",
+      available > 0
+    ),
 
-    approvedWaiting:
-      centsToDollars(
-        approvedWaitingCents
-      ),
-
-    available_balance_cents:
-      availableBalanceCents,
-
-    availableBalanceCents:
-      availableBalanceCents,
-
-    available_balance:
-      centsToDollars(
-        availableBalanceCents
-      ),
-
-    availableBalance:
-      centsToDollars(
-        availableBalanceCents
-      ),
-
-    processing_cents:
-      processingCents,
-
-    processingCents,
-
-    processing:
-      centsToDollars(
-        processingCents
-      ),
-
-    lifetime_loaded_cents:
-      lifetimeLoadedCents,
-
-    lifetimeLoadedCents,
-
-    lifetime_loaded:
-      centsToDollars(
-        lifetimeLoadedCents
-      ),
-
-    lifetimeLoaded:
-      centsToDollars(
-        lifetimeLoadedCents
-      ),
-
-    lifetime_spent_cents:
-      lifetimeSpentCents,
-
-    lifetimeSpentCents,
-
-    lifetime_spent:
-      centsToDollars(
-        lifetimeSpentCents
-      ),
-
-    lifetimeSpent:
-      centsToDollars(
-        lifetimeSpentCents
-      ),
-
-    ready_for_card_load:
-      availableBalanceCents >
-      0,
-
-    readyForCardLoad:
-      availableBalanceCents >
-      0,
-
-    portal_url:
-      "/portal/rewards.html",
-
-    portalUrl:
-      "/portal/rewards.html",
+    ...pair(
+      "portalUrl",
+      "portal_url",
+      LINKS.rewards
+    )
   };
 }
 
 /* ==========================================================================
-   GROWTH POOL CONTRIBUTION
+   GROWTH POOL
 ============================================================================ */
 
-async function getGrowthPoolContribution(
-  memberId
-) {
-  if (!memberId) {
-    return null;
-  }
-
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        "growth_pool_transactions"
-      )
-      .select("*")
-      .eq(
-        "growth_pool_id",
-        1
-      )
-      .eq(
-        "member_id",
-        memberId
-      )
-      .eq(
-        "transaction_type",
-        "member_activation"
-      )
-      .in(
-        "status",
-        [
-          "completed",
-          "paid",
-          "succeeded",
-        ]
-      )
-      .order(
-        "created_at",
-        {
-          ascending:
-            true,
-        }
-      )
-      .limit(1)
-      .maybeSingle();
-
-  if (error) {
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      return null;
-    }
-
-    throw error;
-  }
-
-  return data || null;
-}
-
-function buildGrowthPoolState(
-  row
-) {
-  if (!row) {
-    return {
-      contributed:
-        false,
-
-      contribution_amount_cents:
-        0,
-
-      contributionAmountCents:
-        0,
-
-      contribution_amount:
-        0,
-
-      contributionAmount:
-        0,
-
-      status:
-        "not_contributed",
-
-      contributed_at:
-        null,
-
-      contributedAt:
-        null,
-
-      portal_url:
-        "/portal/rewards.html",
-
-      portalUrl:
-        "/portal/rewards.html",
-    };
-  }
-
-  const amountCents =
-    normalizeInteger(
-      row.amount_cents,
-      Math.round(
-        normalizeNumber(
-          row.amount,
-          2
-        ) *
-        100
-      )
-    );
+function poolState(row) {
+  const amount =
+    row
+      ? cents(
+          row.amount_cents ??
+          Math.round(
+            Number(row.amount ?? 2) * 100
+          )
+        )
+      : 0;
 
   return {
     contributed:
-      true,
+      Boolean(row),
 
-    contribution_amount_cents:
-      amountCents,
-
-    contributionAmountCents:
-      amountCents,
-
-    contribution_amount:
-      centsToDollars(
-        amountCents
-      ),
-
-    contributionAmount:
-      centsToDollars(
-        amountCents
-      ),
+    ...moneyPair(
+      "contributionAmount",
+      "contribution_amount",
+      amount
+    ),
 
     status:
-      normalizeStatus(
-        row.status ||
-        "completed"
-      ),
+      row
+        ? status(row.status) || "completed"
+        : "not_contributed",
 
-    transaction_id:
-      row.id ||
-      null,
+    ...pair(
+      "transactionId",
+      "transaction_id",
+      row?.id || null
+    ),
 
-    transactionId:
-      row.id ||
-      null,
+    ...pair(
+      "contributedAt",
+      "contributed_at",
+      date(
+        row?.processed_at ||
+        row?.created_at
+      )
+    ),
 
-    contributed_at:
-      safeDate(
-        row.processed_at ||
-        row.created_at
-      ),
-
-    contributedAt:
-      safeDate(
-        row.processed_at ||
-        row.created_at
-      ),
-
-    portal_url:
-      "/portal/rewards.html",
-
-    portalUrl:
-      "/portal/rewards.html",
+    ...pair(
+      "portalUrl",
+      "portal_url",
+      LINKS.rewards
+    )
   };
 }
 
 /* ==========================================================================
-   MEMBER SANITIZATION
+   MEMBER PROFILE
 ============================================================================ */
 
-function sanitizeMember(
-  member,
+function memberState(
+  row,
+  entitlements,
   {
-    access = null,
-    card = null,
-    allowance = null,
-    growthPool = null,
-  } = {}
-) {
-  if (!member) {
-    return null;
+    access,
+    card,
+    allowance,
+    growthPool,
+    simulation = null
   }
+) {
+  const membershipType =
+    simulation?.member.membershipType ||
+    entitlements.membershipType;
 
-  const tier =
-    normalizeTier(
-      member.tier ||
-      "core"
-    );
+  const founder =
+    !simulation &&
+    entitlements.isLifetimeFounder === true &&
+    entitlements.membershipActive === true;
 
-  const status =
-    normalizeStatus(
-      member.status ||
-      "pending"
-    );
-
-  const paymentStatus =
-    normalizeStatus(
-      member
-        .payment_status ||
-      ""
-    );
-
-  const membershipStatus =
-    normalizeStatus(
-      member
-        .membership_status ||
-      ""
-    );
+  const active =
+    !simulation &&
+    entitlements.membershipActive === true &&
+    entitlements.canAccessPortal === true &&
+    !blocked(row);
 
   const portalAccess =
-    hasPortalAccessForMember(
-      member
-    );
+    Boolean(simulation) || active;
 
   const requiresPayment =
-    doesMemberRequirePayment(
-      member
-    );
+    !simulation &&
+    !active &&
+    membershipType !== "founder" &&
+    !blocked(row) &&
+    entitlements.canAccessPortal === true;
 
-  const portalLoginUrl =
-    resolvePortalLoginUrl(
-      member
-    );
+  const fullName =
+    text(row.full_name) ||
+    [
+      text(row.first_name),
+      text(row.last_name)
+    ].filter(Boolean).join(" ") ||
+    "Card Leo Member";
 
-  const accessState =
-    access ||
-    buildAccessState(
-      member
-    );
+  const memberStatus =
+    active
+      ? "active"
+      : status(row.status) || "pending";
+
+  const tier =
+    [
+      "core",
+      "silver",
+      "gold",
+      "platinum",
+      "vip"
+    ].includes(status(row.tier))
+      ? status(row.tier)
+      : "core";
+
+  const redirect =
+    simulation
+      ? LINKS.dashboard
+      : safeRedirect(row.portal_login_url);
+
+  const verified =
+    simulation
+      ? null
+      : {
+          ...entitlements,
+
+          payoutEligible: null,
+
+          requiresPayoutChecks: true
+        };
+
+  const membershipStatus =
+    founder
+      ? "active"
+      : status(row.membership_status);
+
+  const paymentStatus =
+    founder
+      ? "paid"
+      : status(row.payment_status);
 
   return {
-    /* ----------------------------------------------------------------------
+    /* --------------------------------------------------------------------
        IDENTITY
-    ---------------------------------------------------------------------- */
+    -------------------------------------------------------------------- */
 
-    entitlements: member._verifiedEntitlements || null,
-    membershipType: member._verifiedEntitlements?.membershipType || "regular",
-    membership_type: member._verifiedEntitlements?.membershipType || "regular",
-    isLifetimeFounder: verifiedFounder(member),
-    is_lifetime_founder: verifiedFounder(member),
-    founderState: member._verifiedEntitlements?.founderState || null,
-    founderSeatNumber: member._verifiedEntitlements?.founderSeatNumber || null,
-    state: member._verifiedEntitlements?.founderState || member.state || "",
-    founderReviewRequired: member._verifiedEntitlements?.membershipType === "founder" &&
-      !verifiedFounder(member),
+    id: row.id,
 
-    id:
-      member.id ||
-      null,
+    memberId: row.id,
 
-    signupId:
-      member.id ||
-      null,
+    member_id: row.id,
 
-    signup_id:
-      member.id ||
-      null,
+    signupId: row.id,
 
-    memberId:
-      member.id ||
-      null,
+    signup_id: row.id,
 
-    member_id:
-      member.id ||
-      null,
+    email: status(row.email),
 
-    portalUserId:
-      member
-        .portal_user_id ||
-      null,
+    ...pair(
+      "firstName",
+      "first_name",
+      text(row.first_name)
+    ),
 
-    portal_user_id:
-      member
-        .portal_user_id ||
-      null,
+    ...pair(
+      "lastName",
+      "last_name",
+      text(row.last_name)
+    ),
 
-    email:
-      normalizeEmail(
-        member.email
-      ) ||
-      null,
+    ...pair(
+      "fullName",
+      "full_name",
+      fullName
+    ),
 
-    firstName:
-      member.first_name ||
-      "",
+    name: fullName,
 
-    first_name:
-      member.first_name ||
-      "",
+    phone: text(row.phone),
 
-    lastName:
-      member.last_name ||
-      "",
-
-    last_name:
-      member.last_name ||
-      "",
-
-    fullName:
-      getDisplayName(
-        member
-      ),
-
-    full_name:
-      getDisplayName(
-        member
-      ),
-
-    name:
-      getDisplayName(
-        member
-      ),
-
-    phone:
-      member.phone ||
-      "",
-
-    city:
-      member.city ||
-      "",
+    city: text(row.city),
 
     state:
-      member.state ||
-      "",
+      entitlements.founderState ||
+      text(row.state),
 
     interest:
-      member.interest ||
-      "",
+      text(row.interest),
 
     goals:
-      member.goals ||
-      "",
+      text(row.goals),
 
-    /* ----------------------------------------------------------------------
-       REFERRAL
-    ---------------------------------------------------------------------- */
+    /* --------------------------------------------------------------------
+       REFERRALS
+    -------------------------------------------------------------------- */
 
-    referralName:
-      member.referral_name ||
-      "",
+    ...pair(
+      "referralName",
+      "referral_name",
+      text(row.referral_name)
+    ),
 
-    referral_name:
-      member.referral_name ||
-      "",
+    ...pair(
+      "referralEmail",
+      "referral_email",
+      text(row.referral_email)
+    ),
 
-    referralEmail:
-      member.referral_email ||
-      "",
+    ...pair(
+      "referralCode",
+      "referral_code",
+      text(row.referral_code)
+    ),
 
-    referral_email:
-      member.referral_email ||
-      "",
+    /* --------------------------------------------------------------------
+       ACCOUNT STATUS
+    -------------------------------------------------------------------- */
 
-    referralCode:
-      member.referral_code ||
-      "",
+    status:
+      founder
+        ? "active"
+        : status(row.status) || "pending",
 
-    referral_code:
-      member.referral_code ||
-      "",
+    ...pair(
+      "memberStatus",
+      "member_status",
+      memberStatus
+    ),
 
-    /* ----------------------------------------------------------------------
-       STATUS
-    ---------------------------------------------------------------------- */
+    ...pair(
+      "paymentStatus",
+      "payment_status",
+      paymentStatus
+    ),
 
-    status,
+    ...pair(
+      "membershipStatus",
+      "membership_status",
+      membershipStatus
+    ),
 
-    payment_status:
-      paymentStatus,
+    ...pair(
+      "approvalStatus",
+      "approval_status",
+      status(row.approval_status)
+    ),
 
-    paymentStatus,
+    ...pair(
+      "paymentPaid",
+      "payment_paid",
+      active
+    ),
 
-    membership_status:
-      membershipStatus,
+    ...pair(
+      "portalAccess",
+      "portal_access",
+      portalAccess
+    ),
 
-    membershipStatus,
+    ...pair(
+      "requiresPayment",
+      "requires_payment",
+      requiresPayment
+    ),
 
-    member_status:
-      normalizeMemberStatus(
-        member
-      ),
+    ...pair(
+      "paymentRequired",
+      "payment_required",
+      requiresPayment
+    ),
 
-    memberStatus:
-      normalizeMemberStatus(
-        member
-      ),
+    active,
 
-    payment_paid:
-      isPaymentPaid(
-        member
-      ),
+    benefitsActive: active,
 
-    paymentPaid:
-      isPaymentPaid(
-        member
-      ),
+    /* --------------------------------------------------------------------
+       MEMBERSHIP AND FOUNDERS
+    -------------------------------------------------------------------- */
 
-    requires_payment:
-      requiresPayment,
+    ...pair(
+      "membershipType",
+      "membership_type",
+      membershipType
+    ),
 
-    requiresPayment,
+    ...pair(
+      "isLifetimeFounder",
+      "is_lifetime_founder",
+      founder
+    ),
 
-    payment_required:
-      requiresPayment,
+    founderState:
+      simulation
+        ? null
+        : entitlements.founderState || null,
 
-    paymentRequired:
-      requiresPayment,
+    founderSeatNumber:
+      simulation
+        ? null
+        : entitlements.founderSeatNumber || null,
 
-    portal_access:
-      portalAccess,
+    founderReviewRequired:
+      !simulation &&
+      membershipType === "founder" &&
+      !founder,
 
-    portalAccess,
+    entitlements: verified,
 
-    /* ----------------------------------------------------------------------
+    /* --------------------------------------------------------------------
        BILLING
-    ---------------------------------------------------------------------- */
+    -------------------------------------------------------------------- */
 
-    activation_fee_amount:
-      normalizeNumber(
-        member
-          .activation_fee_amount,
-        25
-      ),
+    ...pair(
+      "activationFeeAmount",
+      "activation_fee_amount",
+      membershipType === "founder"
+        ? 0
+        : Number(row.activation_fee_amount ?? 25)
+    ),
 
-    activationFeeAmount:
-      normalizeNumber(
-        member
-          .activation_fee_amount,
-        25
-      ),
+    ...pair(
+      "monthlyFeeAmount",
+      "monthly_fee_amount",
+      membershipType === "founder"
+        ? 0
+        : Number(row.monthly_fee_amount ?? 20)
+    ),
 
-    monthly_fee_amount:
-      normalizeNumber(
-        member
-          .monthly_fee_amount,
-        20
-      ),
+    ...pair(
+      "billingDay",
+      "billing_day",
+      membershipType === "founder"
+        ? null
+        : Number(row.billing_day ?? 10)
+    ),
 
-    monthlyFeeAmount:
-      normalizeNumber(
-        member
-          .monthly_fee_amount,
-        20
-      ),
+    /* --------------------------------------------------------------------
+       PORTAL
+    -------------------------------------------------------------------- */
 
-    billing_day:
-      member._verifiedEntitlements?.membershipType === "founder" ? null : normalizeInteger(
-        member.billing_day,
-        10
-      ),
+    ...pair(
+      "portalUserId",
+      "portal_user_id",
+      row.portal_user_id || null
+    ),
 
-    billingDay:
-      member._verifiedEntitlements?.membershipType === "founder" ? null : normalizeInteger(
-        member.billing_day,
-        10
-      ),
+    ...pair(
+      "portalLoginUrl",
+      "portal_login_url",
+      redirect
+    ),
 
-    /* ----------------------------------------------------------------------
-       TIER
-    ---------------------------------------------------------------------- */
+    ...pair(
+      "accessLevel",
+      "access_level",
+      "member"
+    ),
 
     tier,
 
     tierLabel:
-      titleCase(
-        tier
-      ),
+      tier[0].toUpperCase() +
+      tier.slice(1),
 
-    /* ----------------------------------------------------------------------
-       PORTAL
-    ---------------------------------------------------------------------- */
+    /* --------------------------------------------------------------------
+       ACCESS PERKS
+    -------------------------------------------------------------------- */
 
-    portalLoginUrl,
+    access,
 
-    portal_login_url:
-      portalLoginUrl,
+    ...pair(
+      "accessMemberIdentifier",
+      "access_member_identifier",
+      access.memberIdentifier
+    ),
 
-    accessLevel:
-      "member",
+    ...pair(
+      "accessMemberStatus",
+      "access_member_status",
+      access.memberStatus
+    ),
 
-    access_level:
-      "member",
+    ...pair(
+      "accessPerksReady",
+      "access_perks_ready",
+      access.ready
+    ),
 
-    /* ----------------------------------------------------------------------
-       ACCESS
-    ---------------------------------------------------------------------- */
+    ...pair(
+      "benefitsReady",
+      "benefits_ready",
+      access.ready
+    ),
 
-    access:
-      accessState,
+    /* --------------------------------------------------------------------
+       CARD AND REWARDS
+    -------------------------------------------------------------------- */
 
-    accessMemberIdentifier:
-      accessState
-        .memberIdentifier,
+    card,
 
-    access_member_identifier:
-      accessState
-        .member_identifier,
+    ...pair(
+      "cardReady",
+      "card_ready",
+      card.ready
+    ),
 
-    accessMemberStatus:
-      accessState
-        .memberStatus,
+    allowance,
 
-    access_member_status:
-      accessState
-        .member_status,
+    ...pair(
+      "growthPool",
+      "growth_pool",
+      growthPool
+    ),
 
-    accessPerksReady:
-      accessState
-        .perksReady,
+    /* --------------------------------------------------------------------
+       EMAIL VERIFICATION
+    -------------------------------------------------------------------- */
 
-    access_perks_ready:
-      accessState
-        .perks_ready,
+    ...pair(
+      "emailVerified",
+      "email_verified",
+      bool(row.email_verified)
+    ),
 
-    benefitsReady:
-      accessState
-        .benefitsReady,
+    ...pair(
+      "emailVerifiedAt",
+      "email_verified_at",
+      date(row.email_verified_at)
+    ),
 
-    benefits_ready:
-      accessState
-        .benefits_ready,
-
-    /* ----------------------------------------------------------------------
-       CARD / ALLOWANCE / GROWTH POOL
-    ---------------------------------------------------------------------- */
-
-    card:
-      card ||
-      null,
-
-    cardReady:
-      Boolean(
-        card?.ready
-      ),
-
-    card_ready:
-      Boolean(
-        card?.ready
-      ),
-
-    allowance:
-      allowance ||
-      null,
-
-    growthPool:
-      growthPool ||
-      null,
-
-    growth_pool:
-      growthPool ||
-      null,
-
-    /* ----------------------------------------------------------------------
-       EMAIL
-    ---------------------------------------------------------------------- */
-
-    emailVerified:
-      normalizeBoolean(
-        member.email_verified,
-        false
-      ),
-
-    email_verified:
-      normalizeBoolean(
-        member.email_verified,
-        false
-      ),
-
-    emailVerifiedAt:
-      member
-        .email_verified_at ||
-      null,
-
-    email_verified_at:
-      member
-        .email_verified_at ||
-      null,
-
-    /* ----------------------------------------------------------------------
+    /* --------------------------------------------------------------------
        DATES
-    ---------------------------------------------------------------------- */
+    -------------------------------------------------------------------- */
 
-    createdAt:
-      safeDate(
-        member.created_at
-      ),
-
-    created_at:
-      safeDate(
-        member.created_at
-      ),
+    ...pair(
+      "createdAt",
+      "created_at",
+      date(row.created_at)
+    ),
 
     joinedAt:
-      safeDate(
-        member.created_at
-      ),
+      date(row.created_at),
 
-    updatedAt:
-      safeDate(
-        member.updated_at
-      ),
+    ...pair(
+      "updatedAt",
+      "updated_at",
+      date(row.updated_at)
+    ),
 
-    updated_at:
-      safeDate(
-        member.updated_at
-      ),
+    role: "member",
 
-    role:
-      "member",
+    /* --------------------------------------------------------------------
+       TESTING ACCOUNT
+    -------------------------------------------------------------------- */
+
+    simulated:
+      Boolean(simulation),
+
+    ...(
+      simulation
+        ? {
+            scenarioId:
+              simulation.scenarioId,
+
+            simulationOnly: true,
+
+            simulatedMembershipStatus:
+              simulation.member.benefitsActive
+                ? "active"
+                : simulation.member.missedPeriods.length
+                  ? "suspended"
+                  : "pending",
+
+            simulatedEarnings:
+              simulation.earnings
+          }
+        : {}
+    )
   };
 }
 
 /* ==========================================================================
-   BUILD USER
+   USER RESPONSE
 ============================================================================ */
 
-function buildUser(
-  safeMember
-) {
-  if (!safeMember) {
-    return null;
-  }
-
+function userState(member) {
   return {
-    id:
-      safeMember.id,
+    id: member.id,
 
-    email:
-      safeMember.email,
+    email: member.email,
 
-    role:
-      "member",
+    role: "member",
+
+    membershipType:
+      member.membershipType,
+
+    isLifetimeFounder:
+      member.isLifetimeFounder,
+
+    entitlements:
+      member.entitlements,
 
     user_metadata: {
       full_name:
-        safeMember.fullName,
+        member.fullName,
 
       first_name:
-        safeMember.firstName,
+        member.firstName,
 
       last_name:
-        safeMember.lastName,
+        member.lastName,
 
       status:
-        safeMember.status,
+        member.status,
 
       payment_status:
-        safeMember.paymentStatus,
+        member.paymentStatus,
 
       membership_status:
-        safeMember.membershipStatus,
+        member.membershipStatus,
 
       member_status:
-        safeMember.memberStatus,
+        member.memberStatus,
 
       requires_payment:
-        safeMember.requiresPayment,
+        member.requiresPayment,
 
       portal_access:
-        safeMember.portalAccess,
+        member.portalAccess,
 
       signup_id:
-        safeMember.id,
+        member.id,
 
       member_id:
-        safeMember.id,
+        member.id,
 
       portal_user_id:
-        safeMember.portalUserId,
+        member.portalUserId,
 
       access_member_identifier:
-        safeMember
-          .accessMemberIdentifier,
+        member.accessMemberIdentifier,
 
       access_member_status:
-        safeMember
-          .accessMemberStatus,
+        member.accessMemberStatus,
 
       access_perks_ready:
-        safeMember
-          .accessPerksReady,
+        member.accessPerksReady,
 
       card_ready:
-        safeMember
-          .cardReady,
+        member.cardReady,
+
+      simulated:
+        member.simulated
     },
 
     app_metadata: {
-      provider:
-        "cardleo-signups",
-
-      role:
-        "member",
-    },
-  };
-}
-
-/* ==========================================================================
-   BUILD PROFILE
-============================================================================ */
-
-function buildProfile(
-  safeMember
-) {
-  if (!safeMember) {
-    return null;
-  }
-
-  return {
-    id:
-      safeMember.id,
-
-    member_id:
-      safeMember.id,
-
-    signup_id:
-      safeMember.id,
-
-    email:
-      safeMember.email,
-
-    full_name:
-      safeMember.fullName,
-
-    first_name:
-      safeMember.firstName,
-
-    last_name:
-      safeMember.lastName,
-
-    phone:
-      safeMember.phone,
-
-    city:
-      safeMember.city,
-
-    state:
-      safeMember.state,
-
-    interest:
-      safeMember.interest,
-
-    goals:
-      safeMember.goals,
-
-    referral_name:
-      safeMember.referralName,
-
-    referral_email:
-      safeMember.referralEmail,
-
-    referral_code:
-      safeMember.referralCode,
-
-    tier:
-      safeMember.tier,
-
-    role:
-      "member",
-
-    status:
-      safeMember.status,
-
-    payment_status:
-      safeMember.paymentStatus,
-
-    membership_status:
-      safeMember.membershipStatus,
-
-    member_status:
-      safeMember.memberStatus,
-
-    requires_payment:
-      safeMember.requiresPayment,
-
-    portal_access:
-      safeMember.portalAccess,
-
-    activation_fee_amount:
-      safeMember
-        .activationFeeAmount,
-
-    monthly_fee_amount:
-      safeMember
-        .monthlyFeeAmount,
-
-    billing_day:
-      safeMember.billingDay,
-
-    portal_login_url:
-      safeMember.portalLoginUrl,
-
-    access_member_identifier:
-      safeMember
-        .accessMemberIdentifier,
-
-    access_member_status:
-      safeMember
-        .accessMemberStatus,
-
-    access_perks_ready:
-      safeMember
-        .accessPerksReady,
-
-    benefits_ready:
-      safeMember
-        .benefitsReady,
-
-    card_ready:
-      safeMember
-        .cardReady,
-
-    card:
-      safeMember.card,
-
-    allowance:
-      safeMember.allowance,
-
-    growth_pool:
-      safeMember.growthPool,
-
-    email_verified:
-      safeMember.emailVerified,
-
-    email_verified_at:
-      safeMember.emailVerifiedAt,
-
-    created_at:
-      safeMember.createdAt,
-
-    updated_at:
-      safeMember.updatedAt,
-  };
-}
-
-/* ==========================================================================
-   PORTAL READINESS
-============================================================================ */
-
-function buildPortalReadiness({
-  member,
-  access,
-  card,
-  allowance,
-}) {
-  const paymentReady =
-    isPaymentPaid(
-      member
-    );
-
-  const membershipReady =
-    hasPortalAccessForMember(
-      member
-    );
-
-  const accessReady =
-    Boolean(
-      access?.ready
-    );
-
-  const cardReady =
-    Boolean(
-      card?.ready
-    );
-
-  const allowanceReady =
-    normalizeInteger(
-      allowance
-        ?.availableBalanceCents,
-      0
-    ) >
-    0;
-
-  return {
-    authenticated:
-      true,
-
-    payment_ready:
-      paymentReady,
-
-    paymentReady,
-
-    membership_ready:
-      membershipReady,
-
-    membershipReady,
-
-    access_ready:
-      accessReady,
-
-    accessReady,
-
-    benefits_ready:
-      accessReady,
-
-    benefitsReady:
-      accessReady,
-
-    card_ready:
-      cardReady,
-
-    cardReady,
-
-    allowance_ready:
-      allowanceReady,
-
-    allowanceReady,
-
-    fully_ready:
-      paymentReady &&
-      membershipReady &&
-      accessReady,
-
-    fullyReady:
-      paymentReady &&
-      membershipReady &&
-      accessReady,
-  };
-}
-
-/* ==========================================================================
-   RESPONSE BUILDERS
-============================================================================ */
-
-function unauthenticatedResponse(
-  res,
-  message =
-    "No active session.",
-  extra = {}
-) {
-  return ok(
-    res,
-
-    {
-      authenticated:
-        false,
-
-      user:
-        null,
-
-      profile:
-        null,
-
-      member:
-        null,
-
-      session:
-        null,
-
-      role:
-        "",
-
-      readiness: {
-        authenticated:
-          false,
-
-        payment_ready:
-          false,
-
-        membership_ready:
-          false,
-
-        access_ready:
-          false,
-
-        benefits_ready:
-          false,
-
-        card_ready:
-          false,
-
-        allowance_ready:
-          false,
-
-        fully_ready:
-          false,
-      },
-
-      redirectTo:
-        LOGIN_REDIRECT,
-
-      ...extra,
-    },
-
-    message
-  );
-}
-
-function paymentRequiredResponse(
-  res,
-  member,
-  message =
-    "Membership payment is required."
-) {
-  const access =
-    buildAccessState(
-      member
-    );
-
-  const safeMember =
-    sanitizeMember(
-      member,
-      {
-        access,
-
-        card:
-          buildCardState(
-            null
-          ),
-
-        allowance:
-          buildAllowanceState(
-            null,
-            null
-          ),
-
-        growthPool:
-          buildGrowthPoolState(
-            null
-          ),
-      }
-    );
-
-  return ok(
-    res,
-
-    {
-      authenticated:
-        false,
-
-      user:
-        null,
-
-      profile:
-        buildProfile(
-          safeMember
-        ),
-
-      member:
-        safeMember,
-
-      session:
-        null,
-
-      role:
-        "",
-
-      status:
-        safeMember?.status ||
-        "",
-
-      payment_status:
-        safeMember
-          ?.paymentStatus ||
-        "",
-
-      membership_status:
-        safeMember
-          ?.membershipStatus ||
-        "",
-
-      member_status:
-        safeMember
-          ?.memberStatus ||
-        "payment_required",
-
-      requires_payment:
-        true,
-
-      requiresPayment:
-        true,
-
-      payment_required:
-        true,
-
-      paymentRequired:
-        true,
-
-      access,
-
-      readiness: {
-        authenticated:
-          false,
-
-        payment_ready:
-          false,
-
-        paymentReady:
-          false,
-
-        membership_ready:
-          false,
-
-        membershipReady:
-          false,
-
-        access_ready:
-          false,
-
-        accessReady:
-          false,
-
-        benefits_ready:
-          false,
-
-        benefitsReady:
-          false,
-
-        card_ready:
-          false,
-
-        cardReady:
-          false,
-
-        allowance_ready:
-          false,
-
-        allowanceReady:
-          false,
-
-        fully_ready:
-          false,
-
-        fullyReady:
-          false,
-      },
-
-      redirectTo:
-        PAYMENT_REDIRECT,
-    },
-
-    message,
-
-    {
-      redirectTo:
-        PAYMENT_REDIRECT,
+      provider: "cardleo-signups",
+      role: "member"
     }
-  );
+  };
 }
 
 /* ==========================================================================
-   ACTIVE SESSION RESPONSE
+   ACCOUNT READINESS
 ============================================================================ */
 
-function activeSessionResponse(
-  res,
-  {
-    member,
-    sessionCookie,
-    card,
-    allowance,
-    growthPool,
-  }
-) {
+function readiness(member, authenticated) {
+  const payment =
+    authenticated &&
+    member.paymentPaid;
+
+  const membership =
+    authenticated &&
+    member.active;
+
   const access =
-    buildAccessState(
-      member
-    );
+    authenticated &&
+    member.access.ready;
 
-  const safeMember =
-    sanitizeMember(
-      member,
-      {
-        access,
-        card,
-        allowance,
-        growthPool,
-      }
-    );
+  const card =
+    authenticated &&
+    member.card.ready;
 
-  const user =
-    buildUser(
-      safeMember
-    );
+  return {
+    authenticated,
 
-  const profile =
-    buildProfile(
-      safeMember
-    );
+    ...pair(
+      "paymentReady",
+      "payment_ready",
+      payment
+    ),
 
-  const value =
-    sessionCookie?.value ||
-    {};
+    ...pair(
+      "membershipReady",
+      "membership_ready",
+      membership
+    ),
 
-  const now =
-    getUnixNow();
+    ...pair(
+      "accessReady",
+      "access_ready",
+      access
+    ),
 
-  const expiresAt =
-    getSessionExpiresAt(
-      sessionCookie
-    );
+    ...pair(
+      "benefitsReady",
+      "benefits_ready",
+      access
+    ),
 
-  const redirectTo =
-    resolvePortalLoginUrl(
-      member
-    );
+    ...pair(
+      "cardReady",
+      "card_ready",
+      card
+    ),
 
-  const readiness =
-    buildPortalReadiness({
-      member,
-      access,
-      card,
-      allowance,
-    });
+    ...pair(
+      "allowanceReady",
+      "allowance_ready",
+      authenticated &&
+      member.allowance.availableBalanceCents > 0
+    ),
+
+    ...pair(
+      "fullyReady",
+      "fully_ready",
+      payment &&
+      membership &&
+      access
+    )
+  };
+}
+
+/* ==========================================================================
+   AUTHENTICATION RESPONSE
+============================================================================ */
+
+function response(
+  res,
+  member,
+  row,
+  context,
+  now,
+  simulation = null
+) {
+  const authenticated =
+    member.portalAccess;
+
+  const review =
+    member.founderReviewRequired &&
+    context.entitlements.canAccessPortal;
+
+  const redirect =
+    authenticated
+      ? member.portalLoginUrl
+      : review
+        ? "/founders.html"
+        : member.requiresPayment
+          ? "/signup.html?status=payment_required"
+          : "/login.html";
+
+  const expires =
+    context.authenticationSource ===
+      "saved_member_session"
+      ? Math.floor(
+          Date.parse(row.session_expires_at) / 1000
+        )
+      : null;
+
+  const remaining =
+    expires
+      ? Math.max(
+          0,
+          expires - Math.floor(now() / 1000)
+        )
+      : 0;
+
+  const access =
+    member.access;
 
   return ok(
     res,
 
     {
-      /* --------------------------------------------------------------------
-         AUTH
-      -------------------------------------------------------------------- */
-
       authenticated:
-        true,
+        authenticated || review,
 
       role:
-        "member",
+        authenticated || review
+          ? "member"
+          : "",
 
-      user,
+      member,
 
-      profile,
+      user:
+        authenticated
+          ? userState(member)
+          : null,
 
-      member:
-        safeMember,
+      profile: member,
 
-      /* --------------------------------------------------------------------
-         STATUS
-      -------------------------------------------------------------------- */
+      entitlements:
+        member.entitlements,
+
+      membershipType:
+        member.membershipType,
+
+      isLifetimeFounder:
+        member.isLifetimeFounder,
 
       status:
-        safeMember.status,
+        member.status,
 
       payment_status:
-        safeMember.paymentStatus,
+        member.paymentStatus,
 
       membership_status:
-        safeMember
-          .membershipStatus,
+        member.membershipStatus,
 
       member_status:
-        safeMember.memberStatus,
+        member.memberStatus,
 
-      requires_payment:
-        false,
+      ...pair(
+        "portalAccess",
+        "portal_access",
+        authenticated
+      ),
 
-      requiresPayment:
-        false,
+      ...pair(
+        "requiresPayment",
+        "requires_payment",
+        member.requiresPayment
+      ),
 
-      payment_required:
-        false,
+      ...pair(
+        "paymentRequired",
+        "payment_required",
+        member.requiresPayment
+      ),
 
-      paymentRequired:
-        false,
-
-      /* --------------------------------------------------------------------
-         ACCESS PERKS
-      -------------------------------------------------------------------- */
+      founderReviewRequired:
+        review,
 
       access,
 
       accessPerks: {
-        ready:
-          access.ready,
-
-        status:
-          access.member_status,
-
-        member_identifier:
-          access
-            .member_identifier,
-
-        memberIdentifier:
-          access
-            .memberIdentifier,
-
-        synced_at:
-          access.synced_at,
-
-        syncedAt:
-          access.syncedAt,
-
-        suspended_at:
-          access.suspended_at,
-
-        sync_error:
-          access.sync_error,
-
-        perks_ready:
-          access.perks_ready,
-
-        benefits_ready:
-          access
-            .benefits_ready,
-
-        portal_url:
-          "/portal/benefits.html",
+        ...access,
+        portal_url: LINKS.benefits
       },
 
       benefits: {
-        ready:
-          access.ready,
+        ready: access.ready,
 
         access_perks_ready:
-          access.perks_ready,
+          access.ready,
 
         benefits_ready:
-          access
-            .benefits_ready,
+          access.ready,
 
         href:
-          "/portal/benefits.html",
+          LINKS.benefits
       },
 
-      /* --------------------------------------------------------------------
-         CARD
-      -------------------------------------------------------------------- */
+      card:
+        member.card,
 
-      card,
+      ...pair(
+        "cardReady",
+        "card_ready",
+        member.cardReady
+      ),
 
-      cardReady:
-        Boolean(
-          card?.ready
-        ),
+      allowance:
+        member.allowance,
 
-      card_ready:
-        Boolean(
-          card?.ready
-        ),
+      ...pair(
+        "growthPool",
+        "growth_pool",
+        member.growthPool
+      ),
 
-      /* --------------------------------------------------------------------
-         ALLOWANCE
-      -------------------------------------------------------------------- */
+      readiness:
+        readiness(member, authenticated),
 
-      allowance,
+      session:
+        authenticated
+          ? {
+              provider:
+                "cardleo-signups",
 
-      /* --------------------------------------------------------------------
-         GROWTH POOL
-      -------------------------------------------------------------------- */
+              token_type:
+                "custom",
 
-      growthPool,
+              remember:
+                false,
 
-      growth_pool:
-        growthPool,
+              ...pair(
+                "expiresAt",
+                "expires_at",
+                expires
+              ),
 
-      /* --------------------------------------------------------------------
-         READINESS
-      -------------------------------------------------------------------- */
-
-      readiness,
-
-      /* --------------------------------------------------------------------
-         SESSION
-      -------------------------------------------------------------------- */
-
-      session: {
-        provider:
-          "cardleo-signups",
-
-        token_type:
-          "custom",
-
-        remember:
-          Boolean(
-            value.remember
-          ),
-
-        expires_at:
-          expiresAt ||
-          null,
-
-        expiresAt:
-          expiresAt ||
-          null,
-
-        expires_in:
-          expiresAt
-            ? Math.max(
-                0,
-                expiresAt -
-                now
+              ...pair(
+                "expiresIn",
+                "expires_in",
+                remaining
               )
-            : 0,
+            }
+          : null,
 
-        expiresIn:
-          expiresAt
-            ? Math.max(
-                0,
-                expiresAt -
-                now
-              )
-            : 0,
-      },
+      links:
+        LINKS,
 
-      /* --------------------------------------------------------------------
-         LINKS
-      -------------------------------------------------------------------- */
-
-      links: {
-        dashboard:
-          "/portal/index.html",
-
-        rewards:
-          "/portal/rewards.html",
-
-        card:
-          "/portal/card.html",
-
-        benefits:
-          "/portal/benefits.html",
-
-        activity:
-          "/api/portal/activity",
-
-        growthPool:
-          "/api/portal/growth-pool",
-      },
-
-      redirectTo,
+      redirectTo:
+        redirect,
 
       fetchedAt:
-        new Date()
-          .toISOString(),
+        new Date(now()).toISOString(),
+
+      simulated:
+        Boolean(simulation),
+
+      ...(
+        simulation
+          ? {
+              scenarioId:
+                simulation.scenarioId,
+
+              simulationOnly: true,
+
+              simulation
+            }
+          : {}
+      )
     },
 
-    "Session active.",
+    authenticated
+      ? "Session active."
+      : review
+        ? "Your founder membership requires review."
+        : member.requiresPayment
+          ? "Membership payment is required before portal access."
+          : "Your account is not active.",
 
     {
-      redirectTo,
+      redirectTo: redirect
     }
   );
 }
 
 /* ==========================================================================
-   HANDLER
+   CLEAR INVALID SESSION
 ============================================================================ */
 
-async function handler(
-  req,
-  res
-) {
-  setNoStore(
-    res
-  );
-  res.setHeader("Vary", "Cookie, Authorization");
-  res.setHeader("CDN-Cache-Control", "no-store");
-  res.setHeader("Vercel-CDN-Cache-Control", "no-store");
-
-  logRequestStart(
-    req,
-    {
-      scope:
-        "auth_me",
-    }
-  );
-
-  /* ------------------------------------------------------------------------
-     METHOD
-  ------------------------------------------------------------------------ */
-
-  if (
-    req.method !==
-    "GET"
-  ) {
-    return methodNotAllowed(
-      res,
-      ["GET"],
-      "Method not allowed. Use GET."
-    );
+function clearSession(res) {
+  try {
+    clearAuthCookies(res);
+  } catch {
+    // Continue clearing compatibility cookies.
   }
 
-  try {
-    /* ======================================================================
-       SESSION COOKIE
-    ====================================================================== */
+  const existing =
+    res.getHeader("Set-Cookie");
 
-    // Identity must come from a server-verified session, never an ID/email
-    // asserted by a decoded browser cookie. Legacy helpers above stay intact.
-    const context = await authenticate(req);
-    supabaseAdmin ||= await getClient();
-    if (!context?.member?.id || !context?.entitlements) {
-      throw Object.assign(new Error("Please sign in again."), {
-        status: 401, code: "MEMBER_LOGIN_REQUIRED",
-      });
-    }
-    const { data: row, error: lookupError } = await queryMemberBy({
-      column: "id", value: context.member.id,
-    });
-    if (lookupError || !row || row.id !== context.member.id) {
-      throw Object.assign(new Error("Unable to verify your account right now."), {
-        status: 503, code: "MEMBER_ACCESS_UNAVAILABLE",
-      });
-    }
-    // Do not combine a founder decision with a changed account snapshot.
-    for (const field of ["status", "payment_status", "membership_status"]) {
-      if (normalizeStatus(row[field]) !== normalizeStatus(context.member[field])) {
-        throw Object.assign(new Error("Your membership changed. Please try again."), {
-          status: 503, code: "MEMBER_SNAPSHOT_CHANGED",
-        });
-      }
-    }
-    const member = hydrateMember(row);
-    const entitlement = Object.freeze({ ...context.entitlements,
-      payoutEligible: null, requiresPayoutChecks: true });
-    Object.defineProperty(member, "_verifiedEntitlements", { value: entitlement });
-    if (entitlement.membershipType === "founder") {
-      member.activation_fee_amount = 0;
-      member.monthly_fee_amount = 0;
-      member.state = entitlement.founderState;
-      if (verifiedFounder(member)) {
-        member.status = "active";
-        member.payment_status = "paid";
-        member.membership_status = "active";
-      }
-    }
-    const matchedBy = context.authenticationSource || "verified_session";
-    // Browser session metadata cannot authorize access or choose the expiry.
-    const expiresAt = context.authenticationSource === "saved_member_session"
-      ? Math.floor(Date.parse(row.session_expires_at) / 1000) : 0;
-    const sessionCookie = { name: SESSION_COOKIE_NAME, value: {
-      authenticated: true, remember: false,
-      expires_at: Number.isFinite(expiresAt) ? expiresAt : 0,
-    } };
+  const cookies =
+    existing
+      ? (
+          Array.isArray(existing)
+            ? existing
+            : [existing]
+        )
+      : [];
 
-    if (entitlement.membershipType === "founder" && !verifiedFounder(member) &&
-        entitlement.canAccessPortal) {
-      const access = buildAccessState(member);
-      access.ready = access.perks_ready = access.perksReady = false;
-      access.benefits_ready = access.benefitsReady = false;
-      return ok(res, {
-        authenticated: true, role: "member",
-        member: sanitizeMember(member, { access }),
-        user: null, profile: null, access,
-        requiresPayment: false, requires_payment: false,
-        paymentRequired: false, payment_required: false,
-        founderReviewRequired: true, redirectTo: "/founders.html",
-      }, "Your founder membership requires review. No regular membership charge is required.",
-      { redirectTo: "/founders.html" });
-    }
+  const expired = [
+    "cardleo_session",
+    "cardleo_session_token",
+    "cardleo_auth"
+  ].map(
+    name =>
+      `${name}=; Path=/; Max-Age=0; ` +
+      "HttpOnly; Secure; SameSite=Lax"
+  );
 
-    /* ======================================================================
-       PAYMENT / ACCESS GATE
-    ====================================================================== */
+  res.setHeader(
+    "Set-Cookie",
+    [
+      ...cookies,
+      ...expired
+    ]
+  );
+}
 
+/* ==========================================================================
+   OPTIONAL LEGACY DATABASE TABLES
+============================================================================ */
+
+async function optional(query) {
+  const result = await (
+    typeof query.abortSignal === "function"
+      ? query.abortSignal(
+          AbortSignal.timeout(8000)
+        )
+      : query
+  );
+
+  if (result.error) {
     if (
-      !hasPortalAccessForMember(
-        member
-      )
+      [
+        "42P01",
+        "42703",
+        "PGRST204",
+        "PGRST205"
+      ].includes(result.error.code)
     ) {
-      const requiresPayment =
-        doesMemberRequirePayment(
-          member
-        );
+      return {
+        row: null,
+        available: false
+      };
+    }
 
-      logAuthEvent(
-        "Session blocked for inactive or unpaid account.",
-        {
-          email:
-            member.email,
+    unavailable();
+  }
 
-          memberId:
-            member.id,
+  return {
+    row: result.data || null,
+    available: true
+  };
+}
 
-          status:
-            normalizeStatus(
-              member.status
-            ),
+/* ==========================================================================
+   AUTH ME HANDLER
+============================================================================ */
 
-          paymentStatus:
-            normalizeStatus(
-              member
-                .payment_status
-            ),
+export function createAuthMeHandler({
+  env = process.env,
 
-          membershipStatus:
-            normalizeStatus(
-              member
-                .membership_status
-            ),
+  client = null,
 
-          requiresPayment,
+  getClient = async () =>
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
 
-          ip:
-            getClientIp(
-              req
-            ),
-        }
+  authenticate = null,
+
+  verifyTesting = () =>
+    requireTestingEnvironment({ env }),
+
+  now = () => Date.now()
+} = {}) {
+  return async function handler(req, res) {
+    /* --------------------------------------------------------------------
+       RESPONSE HEADERS
+    -------------------------------------------------------------------- */
+
+    setNoStore(res);
+
+    res.setHeader(
+      "Vary",
+      "Cookie, Authorization"
+    );
+
+    res.setHeader(
+      "CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vercel-CDN-Cache-Control",
+      "no-store"
+    );
+
+    /* --------------------------------------------------------------------
+       REQUEST METHOD
+    -------------------------------------------------------------------- */
+
+    if (req.method !== "GET") {
+      res.setHeader(
+        "Allow",
+        "GET"
       );
 
-      /* --------------------------------------------------------------------
-         PAYMENT REQUIRED
+      return methodNotAllowed(
+        res,
 
-         IMPORTANT:
-         We do NOT clear the member's session here.
+        ["GET"],
 
-         This allows an existing signup to be sent to payment instead of
-         being forced through the create-account form again.
-      -------------------------------------------------------------------- */
+        "Method not allowed. Use GET."
+      );
+    }
 
-      if (
-        requiresPayment
-      ) {
-        return paymentRequiredResponse(
+    try {
+      logRequestStart(req, {
+        scope: "auth_me"
+      });
+
+      /* ==================================================================
+         TESTING CENTER MEMBER SESSION
+      ================================================================== */
+
+      const testing =
+        await getTestingMemberView(req, {
+          env,
+          verifyTesting,
+          now
+        });
+
+      if (testing) {
+        const {
+          row,
+          context,
+          view
+        } = testing;
+
+        const member = memberState(
+          row,
+
+          context.entitlements,
+
+          {
+            access:
+              accessState(null, false),
+
+            card:
+              cardState(null),
+
+            allowance:
+              allowanceState(null, null),
+
+            growthPool:
+              poolState(null),
+
+            simulation:
+              view
+          }
+        );
+
+        return response(
           res,
           member,
-          "Membership payment is required before portal access."
+          row,
+          context,
+          now,
+          view
         );
       }
 
-      /* --------------------------------------------------------------------
-         BLOCKED / SUSPENDED
-      -------------------------------------------------------------------- */
+      /* ==================================================================
+         REGULAR MEMBER SESSION
+      ================================================================== */
 
-      clearEveryAuthCookie(
-        res
+      const db =
+        client ||
+        await getClient();
+
+      const authenticateMember =
+        authenticate ||
+        createMemberEntitlements({
+          env,
+
+          getClient:
+            async () => db,
+
+          now
+        }).getAuthenticatedMember;
+
+      const context =
+        await authenticateMember(req);
+
+      if (
+        !UUID.test(context?.member?.id || "") ||
+        !context.entitlements
+      ) {
+        fail(
+          401,
+
+          "MEMBER_LOGIN_REQUIRED",
+
+          "Please sign in again."
+        );
+      }
+
+      /* ------------------------------------------------------------------
+         RETRIEVE VERIFIED MEMBER
+      ------------------------------------------------------------------ */
+
+      const row = await read(
+        db
+          .from("signups")
+          .select("*")
+          .eq("id", context.member.id)
+          .limit(1)
+          .maybeSingle()
       );
 
-      return unauthenticatedResponse(
-        res,
-        "Your account is not active.",
+      if (row?.id !== context.member.id) {
+        unavailable();
+      }
+
+      if (synthetic(row)) {
+        restricted();
+      }
+
+      /* ------------------------------------------------------------------
+         VERIFY CONSISTENT MEMBER STATUS
+      ------------------------------------------------------------------ */
+
+      for (
+        const key of [
+          "status",
+          "payment_status",
+          "membership_status"
+        ]
+      ) {
+        if (
+          status(row[key]) !==
+          status(context.member[key])
+        ) {
+          fail(
+            503,
+
+            "MEMBER_SNAPSHOT_CHANGED",
+
+            "Your membership changed. Please try again."
+          );
+        }
+      }
+
+      const entitlements =
+        context.entitlements;
+
+      const active =
+        entitlements.membershipActive === true &&
+        entitlements.canAccessPortal === true &&
+        !blocked(row);
+
+      let cardRow = null;
+
+      let allowanceRow = null;
+
+      let poolRow = null;
+
+      /* ==================================================================
+         LOAD ACTIVE MEMBER SERVICES
+      ================================================================== */
+
+      if (active) {
+        const [card, pool] =
+          await Promise.all([
+            optional(
+              db
+                .from("member_cards")
+                .select("*")
+                .eq("member_id", row.id)
+                .limit(1)
+                .maybeSingle()
+            ),
+
+            optional(
+              db
+                .from("growth_pool_transactions")
+                .select("*")
+                .eq("growth_pool_id", 1)
+                .eq("member_id", row.id)
+                .eq(
+                  "transaction_type",
+                  "member_activation"
+                )
+                .in(
+                  "status",
+                  [
+                    "completed",
+                    "paid",
+                    "succeeded"
+                  ]
+                )
+                .order(
+                  "created_at",
+                  {
+                    ascending: true
+                  }
+                )
+                .limit(1)
+                .maybeSingle()
+            )
+          ]);
+
+        cardRow =
+          card.row;
+
+        poolRow =
+          pool.row;
+
+        for (
+          const table of [
+            "member_allowances",
+            "member_allowance"
+          ]
+        ) {
+          const result =
+            await optional(
+              db
+                .from(table)
+                .select("*")
+                .eq("member_id", row.id)
+                .limit(1)
+                .maybeSingle()
+            );
+
+          if (result.available) {
+            allowanceRow =
+              result.row;
+
+            break;
+          }
+        }
+      }
+
+      /* ==================================================================
+         BUILD MEMBER RESPONSE
+      ================================================================== */
+
+      const card =
+        cardState(cardRow);
+
+      const member = memberState(
+        row,
+
+        entitlements,
+
         {
-          status:
-            normalizeStatus(
-              member.status
+          access:
+            accessState(row, active),
+
+          card,
+
+          allowance:
+            allowanceState(
+              allowanceRow,
+              card
             ),
 
-          payment_status:
-            normalizeStatus(
-              member
-                .payment_status
-            ),
-
-          membership_status:
-            normalizeStatus(
-              member
-                .membership_status
-            ),
-
-          redirectTo:
-            LOGIN_REDIRECT,
+          growthPool:
+            poolState(poolRow)
         }
       );
-    }
 
-    /* ======================================================================
-       LOAD PORTAL READINESS DATA
-    ====================================================================== */
+      /* ------------------------------------------------------------------
+         ACCOUNT RESTRICTIONS
+      ------------------------------------------------------------------ */
 
-    const [
-      cardRow,
-      allowanceRow,
-      growthPoolRow,
-    ] =
-      await Promise.all([
-        getMemberCard(
-          member.id
-        ),
+      if (
+        blocked(row) ||
+        entitlements.canAccessPortal !== true
+      ) {
+        clearSession(res);
+      }
 
-        getMemberAllowance(
-          member.id
-        ),
+      /* ------------------------------------------------------------------
+         SUCCESS
+      ------------------------------------------------------------------ */
 
-        getGrowthPoolContribution(
-          member.id
-        ),
-      ]);
-
-    const card =
-      buildCardState(
-        cardRow
-      );
-
-    const allowance =
-      buildAllowanceState(
-        allowanceRow,
-        card
-      );
-
-    const growthPool =
-      buildGrowthPoolState(
-        growthPoolRow
-      );
-
-    const access =
-      buildAccessState(
-        member
-      );
-
-    /* ======================================================================
-       LOG AUTH SUCCESS
-    ====================================================================== */
-
-    logAuthEvent(
-      "Session check successful.",
-      {
-        email:
-          member.email,
+      logRequestSuccess(req, {
+        scope: "auth_me",
 
         memberId:
-          member.id,
+          row.id
+      });
 
-        matchedBy:
-          matchedBy ||
-          "",
-
-        status:
-          normalizeStatus(
-            member.status
-          ),
-
-        paymentStatus:
-          normalizeStatus(
-            member
-              .payment_status
-          ),
-
-        membershipStatus:
-          normalizeStatus(
-            member
-              .membership_status
-          ),
-
-        accessMemberStatus:
-          access.memberStatus,
-
-        accessPerksReady:
-          access.ready,
-
-        cardReady:
-          card.ready,
-
-        allowanceBalanceCents:
-          allowance
-            .availableBalanceCents,
-
-        growthPoolContributed:
-          growthPool
-            .contributed,
-
-        ip:
-          getClientIp(
-            req
-          ),
-      }
-    );
-
-    logRequestSuccess(
-      req,
-      {
-        scope:
-          "auth_me",
-
-        memberId:
-          member.id,
-
-        email:
-          member.email,
-
-        matchedBy:
-          matchedBy ||
-          "",
-
-        paymentReady:
-          isPaymentPaid(
-            member
-          ),
-
-        accessReady:
-          access.ready,
-
-        cardReady:
-          card.ready,
-
-        growthPoolContributed:
-          growthPool
-            .contributed,
-      }
-    );
-
-    /* ======================================================================
-       ACTIVE RESPONSE
-    ====================================================================== */
-
-    return activeSessionResponse(
-      res,
-      {
+      return response(
+        res,
         member,
+        row,
+        context,
+        now
+      );
+    } catch (error) {
+      /* ==================================================================
+         ERROR HANDLING
+      ================================================================== */
 
-        sessionCookie,
+      const recognized =
+        error instanceof TestingConfigurationError ||
+        error instanceof MemberAccessError;
 
-        card,
+      const code =
+        recognized
+          ? error.code
+          : "MEMBER_ACCESS_UNAVAILABLE";
 
-        allowance,
+      const http =
+        recognized
+          ? error.status
+          : 503;
 
-        growthPool,
+      if (
+        http === 401 ||
+        http === 403
+      ) {
+        clearSession(res);
       }
-    );
-  } catch (error) {
-    const status = Number(error?.status);
-    if ([401, 403, 503].includes(status)) {
-      if (status === 401) clearEveryAuthCookie(res);
-      return res.status(status).json({
-        success: false, ok: false, authenticated: false,
-        code: normalizeString(error.code) || "MEMBER_ACCESS_UNAVAILABLE",
-        message: status === 401 ? "Please sign in to your Card Leo account." :
-          status === 403 ? "Your account does not allow this request." :
-          "Unable to verify your membership right now. Please try again.",
+
+      logRequestError(
+        req,
+
+        new Error(code),
+
+        {
+          scope: "auth_me"
+        }
+      );
+
+      if (
+        ![401, 403, 503].includes(http)
+      ) {
+        return serverError(
+          res,
+
+          "Unable to verify your membership right now."
+        );
+      }
+
+      return res.status(http).json({
+        success: false,
+
+        ok: false,
+
+        authenticated: false,
+
+        code,
+
+        message:
+          http === 401
+            ? "Please sign in to your Card Leo account."
+            : http === 403
+              ? "Your account does not allow this request."
+              : "Unable to verify your membership right now. Please try again."
       });
     }
-    // Retain the session on temporary service failures; do not log raw rows/tokens.
-    logRequestError(req, new Error("Member session lookup failed."), {
-      scope: "auth_me_unexpected",
-    });
-    return serverError(res,
-      "Something went wrong while checking the current session.");
-  }
+  };
 }
-return handler;
-}
+
+/* ==========================================================================
+   DEFAULT EXPORT
+============================================================================ */
 
 export default createAuthMeHandler();

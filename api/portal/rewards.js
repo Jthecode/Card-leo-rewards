@@ -1,9 +1,51 @@
-// api/portal/rewards.js
+/**
+ * ============================================================================
+ * CARD LEO REWARDS
+ * FILE 137 — api/portal/rewards.js
+ * ============================================================================
+ *
+ * MEMBER REWARDS API
+ *
+ * GET /api/portal/rewards
+ *
+ * Supports:
+ * - Regular members
+ * - Lifetime founders
+ * - Testing Center accounts
+ * - $7 direct referral rewards
+ * - $1 second-level referral rewards
+ * - $100 recruitment bonuses
+ * - Founder pool distributions
+ * - Reward transaction history
+ * - Membership payment history
+ * - Held and available rewards
+ * - Payout history
+ * - Member card information
+ * - Historical opening balances
+ * - Simulated financial scenarios
+ *
+ * ============================================================================
+ */
 
 import {
-  getAuthenticatedMember as verifyAuthenticatedMember,
+  createMemberEntitlements
 } from "../../lib/member-entitlements.js";
-import { getRewardDashboard as loadRewardDashboard } from "../../lib/rewards.js";
+
+import {
+  getRewardDashboard as loadRewardDashboard
+} from "../../lib/rewards.js";
+
+import {
+  getTestingMemberView
+} from "../auth/me.js";
+
+import {
+  requireTestingEnvironment
+} from "../../lib/testing-config.js";
+
+import {
+  PROGRAM_RULES
+} from "../../lib/program-rules.js";
 
 import {
   ok,
@@ -11,2421 +53,841 @@ import {
   forbidden,
   methodNotAllowed,
   serverError,
-  setNoStore,
+  setNoStore
 } from "../../lib/responses.js";
 
 import {
-  clearAuthCookies,
-  safeJsonParse,
-  getSessionCookieName,
+  clearAuthCookies
 } from "../../lib/cookies.js";
 
 import {
   logRequestStart,
   logRequestSuccess,
-  logRequestError,
+  logRequestError
 } from "../../lib/logger.js";
 
-// File 82: original portal contracts retained; verified ledger is authoritative.
-export function createPortalRewardsHandler({
-  authenticate = verifyAuthenticatedMember,
-  getClient = async () => (await import("../../lib/supabase-admin.js")).supabaseAdmin,
-  getDashboard = loadRewardDashboard,
-} = {}) {
-let supabaseAdmin;
-const verifiedMemberships = new WeakMap();
+/* ==========================================================================
+   CONFIGURATION
+============================================================================ */
 
-function redactMetadata(value) {
-  if (Array.isArray(value)) return value.map(redactMetadata);
-  if (!isObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key,
-    /token|password|secret|authorization|cookie|api[-_]?key|payload|response|headers/i.test(key)
-      ? "[REDACTED]" : redactMetadata(child)]));
-}
+const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 50;
 
-function rewardsUnavailable() {
-  return Object.assign(new Error("Verified reward information is unavailable."), {
-    status: 503, code: "REWARDS_UNAVAILABLE",
-  });
-}
+const PORTAL = "/portal/index.html";
+const CARD = "/portal/card.html";
+const TIMEZONE = "America/New_York";
+
+const INACTIVE = new Set([
+  "inactive",
+  "disabled",
+  "suspended",
+  "paused",
+  "denied",
+  "closed",
+  "cancelled",
+  "canceled",
+  "unpaid",
+  "past_due",
+  "blocked",
+  "banned",
+  "deleted",
+  "fraud"
+]);
+
+const ACTIVE = new Set([
+  "active",
+  "approved",
+  "invited",
+  "paid",
+  "current",
+  "complete",
+  "completed",
+  "succeeded",
+  "auto_approved",
+  "activated"
+]);
+
+const STATES = [
+  "held",
+  "available",
+  "reserved",
+  "processing",
+  "paid",
+  "reversed"
+];
+
+const ACCOUNT_MONEY = [
+  "totalRewardsEarned",
+  "totalRewardsPaid",
+  "totalDirectReferralEarned",
+  "totalOverrideEarned",
+  "totalRecruitmentBonusEarned",
+  "companyBuildingPending",
+  "companyBuildingReleased",
+  "totalCardleoAllocated",
+  "totalMemberRevenueProcessed"
+];
+
+const AWARD_TYPES = {
+  direct: "direct_referral_bonus",
+  second_level: "override_referral_bonus",
+  bonus: "recruitment_bonus",
+  founder_pool: "founder_pool_award"
+};
+
+/* ==========================================================================
+   NORMALIZATION
+============================================================================ */
+
+const text = value =>
+  String(value ?? "").trim();
+
+const status = value =>
+  text(value).toLowerCase();
+
+const object = value =>
+  value !== null &&
+  typeof value === "object" &&
+  !Array.isArray(value);
+
+const money = value =>
+  Number.isFinite(Number(value))
+    ? Math.round(Number(value) * 100) / 100
+    : 0;
+
+const date = value =>
+  value && Number.isFinite(Date.parse(value))
+    ? new Date(value).toISOString()
+    : null;
+
+const title = value =>
+  text(value)
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map(
+      part =>
+        part[0].toUpperCase() +
+        part.slice(1).toLowerCase()
+    )
+    .join(" ");
+
+const first = (...values) =>
+  values.find(
+    value =>
+      value !== null &&
+      value !== undefined &&
+      value !== ""
+  ) ?? "";
+
+const pair = (camel, snake, value) => ({
+  [camel]: value,
+  [snake]: value
+});
+
+const missing = error =>
+  [
+    "42P01",
+    "42703",
+    "PGRST204",
+    "PGRST205"
+  ].includes(error?.code);
+
+const unavailable = () =>
+  Object.assign(
+    new Error(
+      "Verified reward information is unavailable."
+    ),
+    {
+      status: 503,
+      code: "REWARDS_UNAVAILABLE"
+    }
+  );
+
+/* ==========================================================================
+   FINANCIAL VALIDATION
+============================================================================ */
 
 function verifiedMoney(value) {
-  const amount = Number(value);
-  const cents = Math.round(amount * 100);
-  if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(cents) ||
-      Math.abs(amount * 100 - cents) > 0.000001) throw rewardsUnavailable();
-  return cents / 100;
+  if (
+    (
+      typeof value !== "number" &&
+      !(
+        typeof value === "string" &&
+        value.trim()
+      )
+    ) ||
+    !Number.isFinite(Number(value)) ||
+    Number(value) < 0 ||
+    !Number.isSafeInteger(
+      Math.round(Number(value) * 100)
+    ) ||
+    Math.abs(
+      Number(value) * 100 -
+      Math.round(Number(value) * 100)
+    ) > 0.000001
+  ) {
+    throw unavailable();
+  }
+
+  return Math.round(Number(value) * 100) / 100;
 }
 
-// Historical opening balances come from File 80 and are scoped to the
-// authenticated signup. Keep them visible without authorizing a payout.
-function normalizeOpeningBalance(opening, memberId) {
+/* ==========================================================================
+   SENSITIVE DATA REDACTION
+============================================================================ */
+
+function redact(value) {
+  if (Array.isArray(value)) {
+    return value.map(redact);
+  }
+
+  if (!object(value)) {
+    return value;
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).map(
+      ([key, child]) => [
+        key,
+        /token|password|secret|authorization|cookie|api[-_]?key|payload|response|headers/i.test(key)
+          ? "[REDACTED]"
+          : redact(child)
+      ]
+    )
+  );
+}
+
+/* ==========================================================================
+   HISTORICAL OPENING BALANCES
+============================================================================ */
+
+function openingBalance(value, memberId) {
   const fallback = {
     memberId,
-    status: opening?.memberId === memberId &&
-      opening.status === "not_recorded" ? "not_recorded" : "unavailable",
+
+    status:
+      value?.memberId === memberId &&
+      value.status === "not_recorded"
+        ? "not_recorded"
+        : "unavailable",
+
     historicalOnly: true,
-    payoutEligible: null,
+    payoutEligible: null
   };
 
   if (
-    !opening ||
-    opening.memberId !== memberId ||
-    opening.status !== "recorded" ||
-    opening.currency !== "USD" ||
-    opening.historicalOnly !== true ||
-    opening.mergedIntoCurrentLedger !== false ||
-    opening.payableCents !== null ||
-    !["pending_review", "reconciled"].includes(opening.reconciliationStatus) ||
-    ![opening.directCents, opening.teamCents, opening.totalCents].every(
-      value => Number.isSafeInteger(value) && value >= 0
+    !value ||
+    value.memberId !== memberId ||
+    value.status !== "recorded" ||
+    value.currency !== "USD" ||
+    value.historicalOnly !== true ||
+    value.mergedIntoCurrentLedger !== false ||
+    value.payableCents !== null ||
+    ![
+      "pending_review",
+      "reconciled"
+    ].includes(value.reconciliationStatus) ||
+    ![
+      value.directCents,
+      value.teamCents,
+      value.totalCents
+    ].every(
+      amount =>
+        Number.isSafeInteger(amount) &&
+        amount >= 0
     ) ||
-    opening.directCents + opening.teamCents !== opening.totalCents
+    value.directCents + value.teamCents !==
+      value.totalCents
   ) {
     return fallback;
   }
 
   return {
-    memberId,
+    ...fallback,
     status: "recorded",
     currency: "USD",
-    directCents: opening.directCents,
-    teamCents: opening.teamCents,
-    totalCents: opening.totalCents,
-    directEarnings: opening.directCents / 100,
-    teamEarnings: opening.teamCents / 100,
-    totalEarnings: opening.totalCents / 100,
-    reconciliationStatus: opening.reconciliationStatus,
-    historicalOnly: true,
+
+    directCents: value.directCents,
+    teamCents: value.teamCents,
+    totalCents: value.totalCents,
+
+    directEarnings: value.directCents / 100,
+    teamEarnings: value.teamCents / 100,
+    totalEarnings: value.totalCents / 100,
+
+    reconciliationStatus:
+      value.reconciliationStatus,
+
     mergedIntoCurrentLedger: false,
-    payableCents: null,
-    payoutEligible: null,
-  };
-}
-
-async function getCanonicalDashboard(member, limit) {
-  const dashboard = await getDashboard({ memberId: member.id }, { recentLimit: limit });
-  const e = verifiedMemberships.get(member);
-  if (dashboard?.ledgerSource !== "clr" || dashboard.historicalOnly !== false ||
-      dashboard.account?.memberId !== member.id || !dashboard.entitlements ||
-      ["membershipType", "membershipActive", "isLifetimeFounder", "canAccessPortal", "canUseBenefits",
-       "founderState", "founderSeatNumber"].some(k => dashboard.entitlements[k] !== e[k])) {
-    throw rewardsUnavailable();
-  }
-  for (const key of ["recentTransactions", "recentPayouts", "recentPayments", "cycles"]) {
-    if (!Array.isArray(dashboard[key])) throw rewardsUnavailable();
-    for (const row of dashboard[key]) {
-      if (row.memberId !== member.id || row.ledgerSource !== "clr") throw rewardsUnavailable();
-    }
-  }
-  for (const key of ["totalRewardsEarned", "totalRewardsPaid", "totalDirectReferralEarned",
-    "totalOverrideEarned", "totalRecruitmentBonusEarned", "companyBuildingPending",
-    "companyBuildingReleased", "totalCardleoAllocated", "totalMemberRevenueProcessed"]) {
-    verifiedMoney(dashboard.account[key]);
-  }
-  for (const status of ["held", "available", "reserved", "processing", "paid", "reversed"]) {
-    const cents = dashboard.account.rewardTotalsCentsByStatus?.[status];
-    if (!Number.isSafeInteger(cents) || cents < 0) throw rewardsUnavailable();
-  }
-  return dashboard;
-}
-
-async function getLegacyHistory(member, limit) {
-  // Historical profile IDs are explicit database links, never signup-ID guesses.
-  const profileId = normalizeText(member.portal_user_id);
-  const args = { memberId: member.id, profileId,
-    columns: ["member_id", "signup_id", "profile_id"] };
-  const result = await Promise.allSettled([
-    queryOptionalSingleByMemberColumns({ ...args, table: "reward_accounts" }),
-    ...["reward_transactions", "reward_payouts", "membership_payments", "membership_cycles"]
-      .map(table => queryOptionalListByMemberColumns({ ...args, table, limit, orderColumn: "created_at" })),
-  ]);
-  const value = (i, fallback) => result[i].status === "fulfilled" ? result[i].value : fallback;
-  return {
-    historicalOnly: true, ledgerSource: "legacy_history", mergedIntoCurrentBalances: false,
-    available: result.every(r => r.status === "fulfilled"),
-    rewardAccount: value(0, null) ? normalizeRewardAccount(value(0, null), member) : null,
-    transactions: redactMetadata(value(1, []).map(mapRewardTransactionRow)),
-    payouts: redactMetadata(value(2, []).map(mapPayoutRow)),
-    membershipPayments: value(3, []).map(mapPaymentRow),
-    cycles: value(4, []).map(mapCycleRow),
+    payableCents: null
   };
 }
 
 /* ==========================================================================
-   CARD LEO REWARDS
-   MEMBER REWARDS + ALLOWANCE CARD BRIDGE
-
-   ROUTE
-   -----
-   GET /api/portal/rewards
-
-   PURPOSE
-   -------
-   1. Authenticate Card Leo member
-   2. Load member reward account
-   3. Load member reward transactions
-   4. Load member payouts
-   5. Load membership payments
-   6. Load membership cycles
-   7. Load Access Perks status
-   8. Load Card Leo member_cards state
-   9. Load allowance_transactions
-   10. Read verified personal rewards, including recruitment bonuses and awarded founder shares
-   11. Identify approved allowance transactions ready for card funding
-   12. Return safe member-facing card and allowance information
-
-   MEMBER REWARD RULES
-   -------------------
-   Direct referral:
-   +$7.00 to the qualifying member
-
-   Team / override referral:
-   +$1.00 to the qualifying member
-
-   IMPORTANT
-   ---------
-   Growth Pool contributions are company-level accounting.
-   Only an actual member-owned founder_pool award enters member rewards.
-   The $2 contribution from a monthly payment never becomes personal allowance.
-
-   Company-wide pool totals are not exposed through this route.
-   Member-owned founder pool awards are reported separately.
-
-   Unawarded company pool contributions are NOT included in:
-   - memberAllowanceEarned
-   - memberAllowancePaid
-   - memberAllowanceAvailable
-   - availableRewardsBalance
-   - Card Leo virtual card balance
-   - allowance funding
-   - member reward transactions
-   - member notices
-   - member reward summaries
-
-   Company/admin Growth Pool accounting must remain in the appropriate
-   admin/company-side routes and database records.
+   MEMBERSHIP ENTITLEMENTS
 ============================================================================ */
 
-/* ==========================================================================
-   CONFIG
-============================================================================ */
+function entitled(row, entitlements) {
+  if (
+    !entitlements.canAccessPortal ||
+    !entitlements.membershipActive ||
+    !entitlements.canUseBenefits
+  ) {
+    return false;
+  }
 
-const DEFAULT_PORTAL_PATH =
-  "/portal/index.html";
+  if (entitlements.membershipType === "founder") {
+    return entitlements.isLifetimeFounder === true;
+  }
 
-const DEFAULT_CARD_PATH =
-  "/portal/card.html";
+  const values = [
+    row.status,
+    row.payment_status,
+    row.membership_status,
+    row.approval_status
+  ].map(status);
 
-const DEFAULT_TIMEZONE =
-  "America/New_York";
-
-const DEFAULT_LIMIT =
-  10;
-
-const MAX_LIMIT =
-  50;
-
-const MEMBER_CARDS_TABLE =
-  "member_cards";
-
-const ALLOWANCE_TRANSACTIONS_TABLE =
-  "allowance_transactions";
-
-/* ==========================================================================
-   ALLOWANCE STATUSES
-============================================================================ */
-
-const FUNDABLE_ALLOWANCE_STATUSES =
-  new Set([
-    "approved",
-    "ready",
-    "ready_to_fund",
-    "queued",
-  ]);
-
-const PROCESSING_ALLOWANCE_STATUSES =
-  new Set([
-    "processing",
-    "submitted",
-  ]);
-
-const FUNDED_ALLOWANCE_STATUSES =
-  new Set([
-    "funded",
-    "completed",
-    "complete",
-    "settled",
-    "succeeded",
-  ]);
-
-const FAILED_ALLOWANCE_STATUSES =
-  new Set([
-    "failed",
-    "declined",
-    "cancelled",
-    "canceled",
-    "reversed",
-  ]);
-
-/* ==========================================================================
-   MEMBER STATUSES
-============================================================================ */
-
-const ACTIVE_STATUSES =
-  new Set([
-    "active",
-    "approved",
-    "invited",
-    "paid",
-    "current",
-    "complete",
-    "completed",
-    "succeeded",
-    "auto_approved",
-  ]);
-
-const PAID_PAYMENT_STATUSES =
-  new Set([
-    "paid",
-    "active",
-    "current",
-    "succeeded",
-    "complete",
-    "completed",
-  ]);
-
-const ACTIVE_MEMBERSHIP_STATUSES =
-  new Set([
-    "active",
-    "activated",
-    "approved",
-    "paid",
-    "current",
-  ]);
-
-const INACTIVE_STATUSES =
-  new Set([
-    "inactive",
-    "disabled",
-    "suspended",
-    "paused",
-    "denied",
-    "closed",
-    "cancelled",
-    "canceled",
-    "unpaid",
-    "past_due",
-  ]);
-
-/* ==========================================================================
-   SESSION COOKIES
-============================================================================ */
-
-const SESSION_COOKIE_NAMES = [
-  "cardleo_session",
-  "cardleo_auth",
-  "cardleo_portal_session",
-  "card_leo_session",
-  "member_session",
-  "portal_session",
-  "session",
-];
-
-/* ==========================================================================
-   BASIC HELPERS
-============================================================================ */
-
-function isObject(value) {
   return (
-    Boolean(value) &&
-    typeof value === "object" &&
-    !Array.isArray(value)
+    !values.some(value => INACTIVE.has(value)) &&
+    values.some(value => ACTIVE.has(value))
   );
 }
 
-function normalizeText(value) {
-  return String(value ?? "").trim();
+/* ==========================================================================
+   ACCESS PERKS PAYLOAD
+============================================================================ */
+
+function accessPayload(row, active) {
+  const identifier =
+    text(row.access_member_identifier);
+
+  const memberStatus =
+    text(row.access_member_status) ||
+    "pending";
+
+  const ready =
+    active &&
+    Boolean(identifier) &&
+    ![
+      "suspend",
+      "suspended"
+    ].includes(status(memberStatus)) &&
+    (
+      typeof row.access_perks_ready === "boolean"
+        ? row.access_perks_ready
+        : status(memberStatus) === "open"
+    );
+
+  return {
+    member_identifier: identifier,
+    member_customer_identifier: identifier,
+
+    member_status: memberStatus,
+    status: memberStatus,
+
+    synced_at:
+      row.access_synced_at || null,
+
+    suspended_at:
+      row.access_suspended_at || null,
+
+    sync_error:
+      row.access_sync_error
+        ? "Access member synchronization needs review."
+        : "",
+
+    perks_ready: ready,
+    benefits_ready: ready,
+    ready
+  };
 }
 
-function normalizeEmail(value) {
-  return normalizeText(value).toLowerCase();
-}
+/* ==========================================================================
+   MEMBER PROFILE
+============================================================================ */
 
-function normalizeStatus(value) {
-  return normalizeText(
-    value || ""
-  ).toLowerCase();
-}
+function memberPayload(
+  row,
+  entitlements,
+  access,
+  active,
+  view = null
+) {
+  const type =
+    view?.member.membershipType ||
+    entitlements.membershipType;
 
-function normalizeTier(value) {
+  const founder =
+    !view &&
+    active &&
+    entitlements.isLifetimeFounder === true;
+
+  const fullName =
+    text(row.full_name) ||
+    [
+      text(row.first_name),
+      text(row.last_name)
+    ].filter(Boolean).join(" ") ||
+    "Card Leo Member";
+
   const tier =
-    normalizeText(
-      value || "core"
-    ).toLowerCase();
-
-  if (
     [
       "core",
       "silver",
       "gold",
       "platinum",
-      "vip",
-    ].includes(tier)
-  ) {
-    return tier;
-  }
-
-  return "core";
-}
-
-function titleCase(value) {
-  return String(value || "")
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .map(
-      (part) =>
-        part.charAt(0).toUpperCase() +
-        part.slice(1).toLowerCase()
-    )
-    .join(" ");
-}
-
-function money(value) {
-  const num =
-    Number(value || 0);
-
-  return Number.isFinite(num)
-    ? Number(num.toFixed(2))
-    : 0;
-}
-
-function toCents(value) {
-  const num =
-    Number(value || 0);
-
-  return Number.isFinite(num)
-    ? Math.round(num * 100)
-    : 0;
-}
-
-function centsToMoney(value) {
-  const cents =
-    Number(value || 0);
-
-  return Number.isFinite(cents)
-    ? money(cents / 100)
-    : 0;
-}
-
-function getRowAmountCents(row) {
-  const explicitCents =
-    Number(
-      row?.amount_cents
-    );
-
-  if (
-    Number.isFinite(explicitCents) &&
-    explicitCents !== 0
-  ) {
-    return Math.round(
-      explicitCents
-    );
-  }
-
-  return toCents(
-    row?.amount || 0
-  );
-}
-
-function safeDate(value) {
-  if (!value) {
-    return null;
-  }
-
-  const date =
-    new Date(value);
-
-  return Number.isNaN(
-    date.getTime()
-  )
-    ? null
-    : date.toISOString();
-}
-
-function getUnixNow() {
-  return Math.floor(
-    Date.now() / 1000
-  );
-}
-
-function toPositiveInteger(
-  value,
-  fallback = DEFAULT_LIMIT
-) {
-  const num =
-    Number(value);
-
-  if (
-    !Number.isFinite(num) ||
-    num <= 0
-  ) {
-    return fallback;
-  }
-
-  return Math.min(
-    Math.floor(num),
-    MAX_LIMIT
-  );
-}
-
-function firstNonEmpty(
-  ...values
-) {
-  for (
-    const value of values
-  ) {
-    if (
-      value !== undefined &&
-      value !== null &&
-      String(value).trim() !== ""
-    ) {
-      return value;
-    }
-  }
-
-  return "";
-}
-
-function getClientIp(req) {
-  const forwardedFor =
-    req.headers?.["x-forwarded-for"] ||
-    req.headers?.["x-real-ip"] ||
-    req.headers?.["cf-connecting-ip"];
-
-  if (
-    typeof forwardedFor === "string" &&
-    forwardedFor.trim()
-  ) {
-    return forwardedFor
-      .split(",")[0]
-      .trim();
-  }
-
-  return (
-    req.socket?.remoteAddress ||
-    null
-  );
-}
-
-/* ==========================================================================
-   COOKIE HELPERS
-============================================================================ */
-
-function parseCookies(req) {
-  if (
-    req?.cookies &&
-    typeof req.cookies ===
-      "object"
-  ) {
-    return req.cookies;
-  }
-
-  const header =
-    req?.headers?.cookie ||
-    "";
-
-  return String(header)
-    .split(";")
-    .map(
-      (part) =>
-        part.trim()
-    )
-    .filter(Boolean)
-    .reduce(
-      (
-        cookies,
-        part
-      ) => {
-        const index =
-          part.indexOf("=");
-
-        if (
-          index === -1
-        ) {
-          return cookies;
-        }
-
-        const name =
-          part
-            .slice(
-              0,
-              index
-            )
-            .trim();
-
-        const value =
-          part
-            .slice(
-              index + 1
-            )
-            .trim();
-
-        if (!name) {
-          return cookies;
-        }
-
-        try {
-          cookies[name] =
-            decodeURIComponent(
-              value
-            );
-        } catch {
-          cookies[name] =
-            value;
-        }
-
-        return cookies;
-      },
-      {}
-    );
-}
-
-function parseJsonObject(
-  value
-) {
-  if (
-    isObject(value)
-  ) {
-    return value;
-  }
-
-  const raw =
-    normalizeText(value);
-
-  if (!raw) {
-    return null;
-  }
-
-  const parsed =
-    safeJsonParse(
-      raw,
-      null
-    );
-
-  if (
-    isObject(parsed)
-  ) {
-    return parsed;
-  }
-
-  try {
-    const decoded =
-      Buffer
-        .from(
-          raw,
-          "base64"
-        )
-        .toString(
-          "utf8"
-        );
-
-    const parsedBase64 =
-      safeJsonParse(
-        decoded,
-        null
-      );
-
-    if (
-      isObject(
-        parsedBase64
-      )
-    ) {
-      return parsedBase64;
-    }
-  } catch {
-    // Ignore invalid base64.
-  }
-
-  try {
-    const normalized =
-      raw
-        .replace(
-          /-/g,
-          "+"
-        )
-        .replace(
-          /_/g,
-          "/"
-        );
-
-    const padded =
-      normalized.padEnd(
-        Math.ceil(
-          normalized.length /
-          4
-        ) * 4,
-        "="
-      );
-
-    const decoded =
-      Buffer
-        .from(
-          padded,
-          "base64"
-        )
-        .toString(
-          "utf8"
-        );
-
-    const parsedBase64Url =
-      safeJsonParse(
-        decoded,
-        null
-      );
-
-    if (
-      isObject(
-        parsedBase64Url
-      )
-    ) {
-      return parsedBase64Url;
-    }
-  } catch {
-    // Ignore invalid base64url.
-  }
-
-  return null;
-}
-
-function readSessionCookie(
-  req
-) {
-  const cookies =
-    parseCookies(req);
-
-  const configuredName =
-    typeof getSessionCookieName ===
-    "function"
-      ? getSessionCookieName()
-      : "";
-
-  const names =
-    Array.from(
-      new Set(
-        [
-          configuredName,
-          ...SESSION_COOKIE_NAMES,
-        ]
-          .map(
-            normalizeText
-          )
-          .filter(Boolean)
-      )
-    );
-
-  for (
-    const name of names
-  ) {
-    const raw =
-      cookies[name];
-
-    if (!raw) {
-      continue;
-    }
-
-    const parsed =
-      parseJsonObject(
-        raw
-      );
-
-    if (
-      isObject(parsed)
-    ) {
-      return {
-        cookieName:
-          name,
-
-        raw,
-
-        data:
-          parsed,
-      };
-    }
-  }
-
-  return null;
-}
-
-function getSessionExpiresAt(
-  sessionMeta
-) {
-  const session =
-    sessionMeta?.data ||
-    {};
-
-  const candidates = [
-    session.expires_at,
-    session.expiresAt,
-    session.exp,
-    session.session?.expires_at,
-    session.session?.expiresAt,
-  ];
-
-  for (
-    const candidate
-    of candidates
-  ) {
-    const num =
-      Number(candidate);
-
-    if (
-      Number.isFinite(num) &&
-      num > 0
-    ) {
-      return num;
-    }
-  }
-
-  return 0;
-}
-
-function isSessionExpired(
-  sessionMeta
-) {
-  const expiresAt =
-    getSessionExpiresAt(
-      sessionMeta
-    );
-
-  if (!expiresAt) {
-    return true;
-  }
-
-  return (
-    expiresAt <=
-    getUnixNow()
-  );
-}
-
-function getSessionMemberId(
-  sessionMeta
-) {
-  const session =
-    sessionMeta?.data ||
-    {};
-
-  const member =
-    isObject(
-      session.member
-    )
-      ? session.member
-      : {};
-
-  const profile =
-    isObject(
-      session.profile
-    )
-      ? session.profile
-      : {};
-
-  const user =
-    isObject(
-      session.user
-    )
-      ? session.user
-      : {};
-
-  const metadata =
-    isObject(
-      user.user_metadata
-    )
-      ? user.user_metadata
-      : {};
-
-  return normalizeText(
-    member.id ||
-      member.signupId ||
-      member.signup_id ||
-      member.memberId ||
-      member.member_id ||
-      profile.id ||
-      profile.signupId ||
-      profile.signup_id ||
-      profile.memberId ||
-      profile.member_id ||
-      user.id ||
-      metadata.signupId ||
-      metadata.signup_id ||
-      metadata.memberId ||
-      metadata.member_id ||
-      session.signupId ||
-      session.signup_id ||
-      session.memberId ||
-      session.member_id ||
-      session.id
-  );
-}
-
-function getSessionEmail(
-  sessionMeta
-) {
-  const session =
-    sessionMeta?.data ||
-    {};
-
-  const member =
-    isObject(
-      session.member
-    )
-      ? session.member
-      : {};
-
-  const profile =
-    isObject(
-      session.profile
-    )
-      ? session.profile
-      : {};
-
-  const user =
-    isObject(
-      session.user
-    )
-      ? session.user
-      : {};
-
-  const metadata =
-    isObject(
-      user.user_metadata
-    )
-      ? user.user_metadata
-      : {};
-
-  return normalizeEmail(
-    member.email ||
-      profile.email ||
-      user.email ||
-      metadata.email ||
-      session.email ||
-      session.userEmail
-  );
-}
-
-/* ==========================================================================
-   SUPABASE OPTIONAL TABLE SUPPORT
-============================================================================ */
-
-function isMissingOptionalTableOrColumn(
-  error
-) {
-  const code =
-    String(
-      error?.code ||
-      ""
-    );
-
-  const message =
-    String(
-      error?.message ||
-      ""
-    ).toLowerCase();
-
-  const details =
-    String(
-      error?.details ||
-      ""
-    ).toLowerCase();
-
-  return (
-    code === "42P01" ||
-    code === "42703" ||
-    code === "PGRST204" ||
-    code === "PGRST205" ||
-
-    message.includes(
-      "does not exist"
-    ) ||
-
-    message.includes(
-      "could not find"
-    ) ||
-
-    message.includes(
-      "schema cache"
-    ) ||
-
-    details.includes(
-      "does not exist"
-    ) ||
-
-    details.includes(
-      "could not find"
-    ) ||
-
-    details.includes(
-      "schema cache"
-    )
-  );
-}
-
-/* ==========================================================================
-   MEMBER DISPLAY
-============================================================================ */
-
-function getDisplayName(
-  member
-) {
-  const fullName =
-    normalizeText(
-      member?.full_name
-    );
-
-  if (fullName) {
-    return fullName;
-  }
-
-  const joined =
-    [
-      member?.first_name,
-      member?.last_name,
-    ]
-      .map(
-        normalizeText
-      )
-      .filter(Boolean)
-      .join(" ");
-
-  return (
-    joined ||
-    "Card Leo Member"
-  );
-}
-
-/* ==========================================================================
-   PORTAL ACCESS
-============================================================================ */
-
-function hasPortalAccess(
-  member
-) {
-  if (!member) {
-    return false;
-  }
-
-  const entitlement = verifiedMemberships.get(member);
-  if (!entitlement || !entitlement.canAccessPortal || !entitlement.membershipActive ||
-      !entitlement.canUseBenefits) return false;
-  if (entitlement.membershipType === "founder") return entitlement.isLifetimeFounder === true;
-
-  const status =
-    normalizeStatus(
-      member.status
-    );
-
-  const paymentStatus =
-    normalizeStatus(
-      member.payment_status
-    );
-
-  const membershipStatus =
-    normalizeStatus(
-      member.membership_status
-    );
-
-  const approvalStatus =
-    normalizeStatus(
-      member.approval_status
-    );
-
-  if (
-    INACTIVE_STATUSES.has(
-      status
-    ) ||
-    INACTIVE_STATUSES.has(
-      paymentStatus
-    ) ||
-    INACTIVE_STATUSES.has(
-      membershipStatus
-    ) ||
-    INACTIVE_STATUSES.has(
-      approvalStatus
-    )
-  ) {
-    return false;
-  }
-
-  return (
-    ACTIVE_STATUSES.has(
-      status
-    ) ||
-    PAID_PAYMENT_STATUSES.has(
-      paymentStatus
-    ) ||
-    ACTIVE_MEMBERSHIP_STATUSES.has(
-      membershipStatus
-    ) ||
-    ACTIVE_STATUSES.has(
-      approvalStatus
-    )
-  );
-}
-
-function normalizeMemberStatus(
-  member
-) {
-  if (!member) {
-    return "pending";
-  }
-
-  if (
-    hasPortalAccess(
-      member
-    )
-  ) {
-    return "active";
-  }
-
-  const status =
-    normalizeStatus(
-      member.status
-    );
-
-  if (
-    [
-      "pending",
-      "reviewing",
-      "",
-    ].includes(
-      status
-    )
-  ) {
-    return "pending";
-  }
-
-  if (
-    [
-      "disabled",
-      "suspended",
-      "paused",
-    ].includes(
-      status
-    )
-  ) {
-    return "suspended";
-  }
-
-  if (
-    [
-      "denied",
-      "closed",
-      "cancelled",
-      "canceled",
-    ].includes(
-      status
-    )
-  ) {
-    return status;
-  }
-
-  return (
-    status ||
-    "pending"
-  );
-}
-
-/* ==========================================================================
-   ACCESS PERKS
-============================================================================ */
-
-function getAccessMemberStatus(
-  member
-) {
-  return normalizeText(
-    member?.access_member_status ||
-    "pending"
-  );
-}
-
-function getAccessPerksReady(
-  member
-) {
-  const raw =
-    member?.access_perks_ready;
-
-  if (
-    typeof raw ===
-    "boolean"
-  ) {
-    return raw;
-  }
-
-  return (
-    getAccessMemberStatus(
-      member
-    ).toUpperCase() ===
-    "OPEN"
-  );
-}
-
-function buildAccessPayload(
-  member
-) {
-  const accessMemberStatus =
-    getAccessMemberStatus(
-      member
-    );
-
-  const accessPerksReady = hasPortalAccess(member) && getAccessPerksReady(member) &&
-    !["SUSPEND", "SUSPENDED"].includes(accessMemberStatus.toUpperCase()) &&
-    Boolean(normalizeText(member?.access_member_identifier));
+      "vip"
+    ].includes(status(row.tier))
+      ? status(row.tier)
+      : "core";
 
   return {
-    member_identifier:
-      normalizeText(
-        member
-          ?.access_member_identifier
-      ),
+    id: row.id,
+    signupId: row.id,
+    signup_id: row.id,
 
-    member_customer_identifier:
-      normalizeText(
-        member
-          ?.access_member_identifier
-      ),
+    ...pair(
+      "portalUserId",
+      "portal_user_id",
+      row.portal_user_id || null
+    ),
 
-    member_status:
-      accessMemberStatus,
+    email: row.email || null,
 
-    status:
-      accessMemberStatus,
+    ...pair(
+      "firstName",
+      "first_name",
+      text(row.first_name)
+    ),
 
-    synced_at:
-      member
-        ?.access_synced_at ||
-      null,
+    ...pair(
+      "lastName",
+      "last_name",
+      text(row.last_name)
+    ),
 
-    suspended_at:
-      member
-        ?.access_suspended_at ||
-      null,
+    ...pair(
+      "fullName",
+      "full_name",
+      fullName
+    ),
 
-    sync_error:
-      normalizeText(member?.access_sync_error) ? "Access member synchronization needs review." : "",
-
-    perks_ready:
-      accessPerksReady,
-
-    benefits_ready:
-      accessPerksReady,
-
-    ready:
-      accessPerksReady,
-  };
-}
-
-/* ==========================================================================
-   SANITIZE MEMBER
-============================================================================ */
-
-function sanitizeMember(
-  member
-) {
-  if (!member) {
-    return null;
-  }
-
-  const tier =
-    normalizeTier(
-      member.tier ||
-      "core"
-    );
-
-  const portalAccess =
-    hasPortalAccess(
-      member
-    );
-
-  const access =
-    buildAccessPayload(
-      member
-    );
-
-  const status =
-    normalizeStatus(
-      member.status
-    ) ||
-    "pending";
-
-  const paymentStatus =
-    normalizeStatus(
-      member.payment_status
-    );
-
-  const membershipStatus =
-    normalizeStatus(
-      member.membership_status
-    );
-
-  const approvalStatus =
-    normalizeStatus(
-      member.approval_status
-    );
-
-  return {
-    entitlements: verifiedMemberships.get(member) || null,
-    membershipType: verifiedMemberships.get(member)?.membershipType || "regular",
-    membership_type: verifiedMemberships.get(member)?.membershipType || "regular",
-    isLifetimeFounder: verifiedMemberships.get(member)?.isLifetimeFounder === true,
-    founderState: verifiedMemberships.get(member)?.founderState || null,
-    founderSeatNumber: verifiedMemberships.get(member)?.founderSeatNumber || null,
-    monthlyFeeAmount: verifiedMemberships.get(member)?.membershipType === "founder" ? 0 : 20,
-    activationFeeAmount: verifiedMemberships.get(member)?.membershipType === "founder" ? 0 : 25,
-    monthly_fee_amount: verifiedMemberships.get(member)?.membershipType === "founder" ? 0 : 20,
-    activation_fee_amount: verifiedMemberships.get(member)?.membershipType === "founder" ? 0 : 25,
-    billingDay: verifiedMemberships.get(member)?.membershipType === "founder" ? null : 10,
-
-    id:
-      member.id ||
-      null,
-
-    signupId:
-      member.id ||
-      null,
-
-    signup_id:
-      member.id ||
-      null,
-
-    portalUserId:
-      member.portal_user_id ||
-      null,
-
-    portal_user_id:
-      member.portal_user_id ||
-      null,
-
-    email:
-      member.email ||
-      null,
-
-    firstName:
-      member.first_name ||
-      "",
-
-    first_name:
-      member.first_name ||
-      "",
-
-    lastName:
-      member.last_name ||
-      "",
-
-    last_name:
-      member.last_name ||
-      "",
-
-    fullName:
-      getDisplayName(
-        member
-      ),
-
-    full_name:
-      getDisplayName(
-        member
-      ),
-
-    name:
-      getDisplayName(
-        member
-      ),
-
-    phone:
-      member.phone ||
-      "",
-
-    city:
-      member.city ||
-      "",
+    name: fullName,
+    phone: text(row.phone),
+    city: text(row.city),
 
     state:
-      member.state ||
-      "",
+      founder
+        ? entitlements.founderState
+        : text(row.state),
 
-    interest:
-      member.interest ||
-      "",
-
-    goals:
-      member.goals ||
-      "",
+    interest: text(row.interest),
+    goals: text(row.goals),
 
     status:
-      portalAccess
+      active
         ? "active"
-        : status,
+        : status(row.status) || "pending",
 
-    payment_status:
-      paymentStatus,
+    ...pair(
+      "paymentStatus",
+      "payment_status",
+      founder
+        ? "paid"
+        : status(row.payment_status)
+    ),
 
-    membership_status:
-      portalAccess
+    ...pair(
+      "membershipStatus",
+      "membership_status",
+      active
         ? "active"
-        : membershipStatus,
+        : status(row.membership_status)
+    ),
 
-    approval_status:
-      portalAccess
+    ...pair(
+      "approvalStatus",
+      "approval_status",
+      active
         ? "approved"
-        : approvalStatus,
-
-    paymentStatus,
-
-    membershipStatus:
-      portalAccess
-        ? "active"
-        : membershipStatus,
-
-    approvalStatus:
-      portalAccess
-        ? "approved"
-        : approvalStatus,
+        : status(row.approval_status)
+    ),
 
     memberStatus:
-      normalizeMemberStatus(
-        member
-      ),
+      active
+        ? "active"
+        : status(row.status) || "pending",
 
     tier,
+    tierLabel: title(tier),
 
-    tierLabel:
-      titleCase(
-        tier
-      ),
+    ...pair(
+      "referralCode",
+      "referral_code",
+      text(row.referral_code)
+    ),
 
-    referralCode:
-      member.referral_code ||
-      "",
+    ...pair(
+      "portalLoginUrl",
+      "portal_login_url",
+      PORTAL
+    ),
 
-    referral_code:
-      member.referral_code ||
-      "",
+    ...pair(
+      "portalAccess",
+      "portal_access",
+      active || Boolean(view)
+    ),
 
-    portalLoginUrl:
-      member.portal_login_url ||
-      DEFAULT_PORTAL_PATH,
+    ...pair(
+      "accessLevel",
+      "access_level",
+      "member"
+    ),
 
-    portal_login_url:
-      member.portal_login_url ||
-      DEFAULT_PORTAL_PATH,
+    entitlements:
+      view
+        ? null
+        : {
+            ...entitlements,
+            payoutEligible: null,
+            requiresPayoutChecks: true
+          },
 
-    portalAccess,
+    ...pair(
+      "membershipType",
+      "membership_type",
+      type
+    ),
 
-    portal_access:
-      portalAccess,
+    isLifetimeFounder: founder,
 
-    accessLevel:
-      "member",
+    founderState:
+      founder
+        ? entitlements.founderState
+        : null,
 
-    access_level:
-      "member",
+    founderSeatNumber:
+      founder
+        ? entitlements.founderSeatNumber
+        : null,
 
-    stripeCustomerId:
-      member.stripe_customer_id ||
-      "",
+    ...pair(
+      "monthlyFeeAmount",
+      "monthly_fee_amount",
+      type === "founder" ? 0 : 20
+    ),
 
-    stripe_customer_id:
-      member.stripe_customer_id ||
-      "",
+    ...pair(
+      "activationFeeAmount",
+      "activation_fee_amount",
+      type === "founder" ? 0 : 25
+    ),
 
-    stripeSubscriptionId:
-      member.stripe_subscription_id ||
-      "",
+    billingDay:
+      type === "founder" ? null : 10,
 
-    stripe_subscription_id:
-      member.stripe_subscription_id ||
-      "",
+    ...pair(
+      "stripeCustomerId",
+      "stripe_customer_id",
+      view ? "" : text(row.stripe_customer_id)
+    ),
 
-    stripeCheckoutSessionId:
-      member.stripe_checkout_session_id ||
-      "",
+    ...pair(
+      "stripeSubscriptionId",
+      "stripe_subscription_id",
+      view ? "" : text(row.stripe_subscription_id)
+    ),
 
-    stripe_checkout_session_id:
-      member.stripe_checkout_session_id ||
-      "",
+    ...pair(
+      "stripeCheckoutSessionId",
+      "stripe_checkout_session_id",
+      view ? "" : text(row.stripe_checkout_session_id)
+    ),
 
-    accessMemberIdentifier:
-      access.member_identifier,
+    ...pair(
+      "accessMemberIdentifier",
+      "access_member_identifier",
+      access.member_identifier
+    ),
 
-    access_member_identifier:
-      access.member_identifier,
+    ...pair(
+      "accessMemberStatus",
+      "access_member_status",
+      access.member_status
+    ),
 
-    accessMemberStatus:
-      access.member_status,
+    ...pair(
+      "accessSyncedAt",
+      "access_synced_at",
+      access.synced_at
+    ),
 
-    access_member_status:
-      access.member_status,
+    ...pair(
+      "accessSuspendedAt",
+      "access_suspended_at",
+      access.suspended_at
+    ),
 
-    accessSyncedAt:
-      access.synced_at,
+    ...pair(
+      "accessSyncError",
+      "access_sync_error",
+      access.sync_error
+    ),
 
-    access_synced_at:
-      access.synced_at,
+    ...pair(
+      "accessPerksReady",
+      "access_perks_ready",
+      access.ready
+    ),
 
-    accessSuspendedAt:
-      access.suspended_at,
+    ...pair(
+      "benefitsReady",
+      "benefits_ready",
+      access.ready
+    ),
 
-    access_suspended_at:
-      access.suspended_at,
+    ...pair(
+      "emailVerified",
+      "email_verified",
+      Boolean(row.email_verified)
+    ),
 
-    accessSyncError:
-      access.sync_error,
-
-    access_sync_error:
-      access.sync_error,
-
-    accessPerksReady:
-      access.perks_ready,
-
-    access_perks_ready:
-      access.perks_ready,
-
-    benefitsReady:
-      access.benefits_ready,
-
-    benefits_ready:
-      access.benefits_ready,
-
-    emailVerified:
-      Boolean(
-        member.email_verified
-      ),
-
-    emailVerifiedAt:
-      member.email_verified_at ||
-      null,
-
-    email_verified:
-      Boolean(
-        member.email_verified
-      ),
-
-    email_verified_at:
-      member.email_verified_at ||
-      null,
+    ...pair(
+      "emailVerifiedAt",
+      "email_verified_at",
+      row.email_verified_at || null
+    ),
 
     joinedAt:
-      member.created_at ||
-      null,
+      row.created_at || null,
 
-    createdAt:
-      member.created_at ||
-      null,
+    ...pair(
+      "createdAt",
+      "created_at",
+      row.created_at || null
+    ),
 
-    updatedAt:
-      member.updated_at ||
-      null,
+    ...pair(
+      "updatedAt",
+      "updated_at",
+      row.updated_at || null
+    ),
 
-    created_at:
-      member.created_at ||
-      null,
+    role: "member",
 
-    updated_at:
-      member.updated_at ||
-      null,
+    simulated: Boolean(view),
 
-    role:
-      "member",
-  };
-}
+    ...(
+      view
+        ? {
+            scenarioId: view.scenarioId,
+            simulationOnly: true,
 
-/* ==========================================================================
-   SIGNUP SELECT
-============================================================================ */
+            simulatedLifetimeFounder:
+              view.member.lifetimeFounder,
 
-function getSignupSelectFields({
-  extended = true,
-} = {}) {
-  const base = [
-    "id",
-    "email",
-    "status",
-    "first_name",
-    "last_name",
-    "full_name",
-    "phone",
-    "city",
-    "state",
-    "interest",
-    "created_at",
-    "updated_at",
-    "portal_login_url",
-    "portal_user_id",
-  ];
-
-  if (!extended) {
-    return base.join(
-      ", "
-    );
-  }
-
-  return [
-    ...base,
-
-    "goals",
-    "tier",
-    "referral_code",
-
-    "email_verified",
-    "email_verified_at",
-
-    "payment_status",
-    "membership_status",
-    "approval_status",
-
-    "activation_fee_amount",
-    "monthly_fee_amount",
-    "billing_day",
-
-    "stripe_customer_id",
-    "stripe_subscription_id",
-    "stripe_checkout_session_id",
-
-    "access_member_identifier",
-    "access_member_status",
-    "access_synced_at",
-    "access_suspended_at",
-    "access_sync_error",
-    "access_perks_ready",
-  ].join(
-    ", "
-  );
-}
-
-function hydrateFallbackSignupRecord(
-  row
-) {
-  if (!row) {
-    return null;
-  }
-
-  return {
-    ...row,
-
-    goals:
-      "",
-
-    tier:
-      "core",
-
-    referral_code:
-      "",
-
-    email_verified:
-      false,
-
-    email_verified_at:
-      null,
-
-    payment_status:
-      "",
-
-    membership_status:
-      "",
-
-    approval_status:
-      "",
-
-    activation_fee_amount:
-      25,
-
-    monthly_fee_amount:
-      20,
-
-    billing_day:
-      10,
-
-    stripe_customer_id:
-      "",
-
-    stripe_subscription_id:
-      "",
-
-    stripe_checkout_session_id:
-      "",
-
-    access_member_identifier:
-      "",
-
-    access_member_status:
-      "pending",
-
-    access_synced_at:
-      null,
-
-    access_suspended_at:
-      null,
-
-    access_sync_error:
-      "",
-
-    access_perks_ready:
-      false,
-  };
-}
-
-/* ==========================================================================
-   MEMBER LOOKUP
-============================================================================ */
-
-async function getSignupRecord({ signupId, email }) {
-  if (!signupId && !email) return { data: null, error: null };
-  let query = supabaseAdmin.from("signups").select("*").limit(1);
-  query = signupId ? query.eq("id", signupId) : query.ilike("email", email);
-  return await query.maybeSingle();
-}
-
-async function getAuthenticatedMember(req, res) {
-  const context = await authenticate(req);
-  const e = context?.entitlements;
-  if (!context?.member?.id || !isObject(e) || !["regular", "founder"].includes(e.membershipType) ||
-      ["membershipActive", "canAccessPortal", "canUseBenefits", "isLifetimeFounder", "requiresMonthlyPayment"]
-        .some(k => typeof e[k] !== "boolean")) throw rewardsUnavailable();
-  supabaseAdmin ||= await getClient();
-  const { data: row, error } = await getSignupRecord({ signupId: context.member.id });
-  if (error || row?.id !== context.member.id) throw rewardsUnavailable();
-  for (const field of ["status", "payment_status", "membership_status"]) {
-    if (normalizeStatus(row[field]) !== normalizeStatus(context.member[field])) throw rewardsUnavailable();
-  }
-  const member = { ...row };
-  verifiedMemberships.set(member, Object.freeze({ ...e, payoutEligible: null, requiresPayoutChecks: true }));
-  if (e.membershipType === "founder") {
-    member.state = e.founderState;
-    if (e.isLifetimeFounder && e.membershipActive && e.canAccessPortal && e.canUseBenefits) {
-      member.status = "active"; member.payment_status = "paid"; member.membership_status = "active";
-    }
-  }
-  if (!hasPortalAccess(member)) {
-    const founder = e.membershipType === "founder";
-    const requiresPayment = !founder && e.canAccessPortal && e.requiresMonthlyPayment && !e.membershipActive;
-    return { member: null, response: forbidden(res,
-      founder ? "Your founder membership requires review." : "Your membership is not currently active.",
-      { authenticated: true, member: sanitizeMember(member), entitlements: verifiedMemberships.get(member),
-        requires_payment: requiresPayment, requiresPayment,
-        redirectTo: founder ? "/founders.html" : "/signup.html?status=payment_required" }) };
-  }
-  return { member, response: null };
-}
-
-async function queryOptionalSingleByMemberColumns({
-  table,
-  memberId,
-  profileId = "",
-  columns,
-}) {
-  for (
-    const column
-    of columns
-  ) {
-    const ownerId = column === "profile_id" ? profileId : memberId;
-    if (!ownerId) continue;
-    const {
-      data,
-      error,
-    } =
-      await supabaseAdmin
-        .from(
-          table
-        )
-        .select("*")
-        .eq(
-          column,
-          ownerId
-        )
-        .maybeSingle();
-
-    if (!error) {
-      return (
-        data ||
-        null
-      );
-    }
-
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      continue;
-    }
-
-    throw error;
-  }
-
-  return null;
-}
-
-async function queryOptionalListByMemberColumns({
-  table,
-  memberId,
-  profileId = "",
-  columns,
-  limit =
-    DEFAULT_LIMIT,
-  orderColumn =
-    "created_at",
-}) {
-  for (
-    const column
-    of columns
-  ) {
-    const ownerId = column === "profile_id" ? profileId : memberId;
-    if (!ownerId) continue;
-    let query =
-      supabaseAdmin
-        .from(
-          table
-        )
-        .select("*")
-        .eq(
-          column,
-          ownerId
-        )
-        .limit(
-          limit
-        );
-
-    if (
-      orderColumn
-    ) {
-      query =
-        query.order(
-          orderColumn,
-          {
-            ascending:
-              false,
+            simulatedMembershipStatus:
+              view.member.benefitsActive
+                ? "active"
+                : view.member.missedPeriods.length
+                  ? "suspended"
+                  : "pending"
           }
-        );
-    }
-
-    const {
-      data,
-      error,
-    } =
-      await query;
-
-    if (!error) {
-      return (
-        data ||
-        []
-      );
-    }
-
-    if (
-      isMissingOptionalTableOrColumn(
-        error
-      )
-    ) {
-      continue;
-    }
-
-    throw error;
-  }
-
-  return [];
-}
-
-/* ==========================================================================
-   MEMBER CARD LOOKUP
-============================================================================ */
-
-async function getOptionalMemberCard(
-  memberId
-) {
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        MEMBER_CARDS_TABLE
-      )
-      .select("*")
-      .eq(
-        "member_id",
-        memberId
-      )
-      .maybeSingle();
-
-  if (!error) {
-    return {
-      available:
-        true,
-
-      record:
-        data ||
-        null,
-    };
-  }
-
-  if (
-    isMissingOptionalTableOrColumn(
-      error
+        : {}
     )
-  ) {
-    return {
-      available:
-        false,
-
-      record:
-        null,
-    };
-  }
-
-  throw error;
+  };
 }
 
 /* ==========================================================================
-   ALLOWANCE TRANSACTION LOOKUP
+   REWARD ACCOUNT NORMALIZATION
 ============================================================================ */
 
-async function getOptionalAllowanceTransactions(
-  memberId,
-  limit = MAX_LIMIT
-) {
-  const safeLimit =
-    Math.min(
-      Math.max(
-        Number(limit) ||
-          DEFAULT_LIMIT,
-        1
-      ),
-      MAX_LIMIT
-    );
-
-  const {
-    data,
-    error,
-  } =
-    await supabaseAdmin
-      .from(
-        ALLOWANCE_TRANSACTIONS_TABLE
-      )
-      .select("*")
-      .eq(
-        "member_id",
+function normalizeAccount(account, memberId) {
+  const result = {
+    signupId:
+      first(
+        account.signup_id,
+        account.signupId,
         memberId
-      )
-      .order(
-        "created_at",
-        {
-          ascending:
-            false,
-        }
-      )
-      .limit(
-        safeLimit
-      );
-
-  if (!error) {
-    return {
-      available:
-        true,
-
-      rows:
-        data ||
-        [],
-    };
-  }
-
-  if (
-    isMissingOptionalTableOrColumn(
-      error
-    )
-  ) {
-    return {
-      available:
-        false,
-
-      rows:
-        [],
-    };
-  }
-
-  throw error;
-}
-
-/* ==========================================================================
-   ALLOWANCE TRANSACTION MAPPER
-============================================================================ */
-
-function mapAllowanceTransactionRow(
-  row,
-  index = 0
-) {
-  const amountCents =
-    Math.abs(
-      getRowAmountCents(
-        row
-      )
-    );
-
-  const status =
-    normalizeStatus(
-      row?.status ||
-        "pending"
-    );
-
-  const direction =
-    normalizeStatus(
-      row?.direction ||
-        row?.transaction_type ||
-        row?.type ||
-        "credit"
-    );
-
-  return {
-    id:
-      firstNonEmpty(
-        row?.id,
-        `allowance-${index + 1}`
       ),
 
     memberId:
-      firstNonEmpty(
-        row?.member_id,
-        row?.signup_id,
-        row?.profile_id,
-        ""
+      first(
+        account.member_id,
+        account.memberId,
+        memberId
       ),
 
-    amountCents,
-
-    amount:
-      centsToMoney(
-        amountCents
-      ),
-
-    currency:
-      normalizeText(
-        row?.currency ||
-          row?.currency_code ||
-          "USD"
-      ),
-
-    direction,
-
-    status,
-
-    source:
-      normalizeText(
-        row?.source ||
-          ""
-      ),
-
-    sourceRewardId:
-      firstNonEmpty(
-        row?.source_reward_id,
-        row?.reward_id,
-        row?.reference_id,
-        ""
-      ),
-
-    description:
-      normalizeText(
-        row?.description ||
-          ""
-      ),
-
-    provider:
-      normalizeText(
-        row?.provider ||
-          ""
-      ),
-
-    providerStatus:
-      normalizeText(
-        row?.provider_status ||
-          ""
-      ),
-
-    providerTransactionToken: null,
-    idempotencyKey: null,
-
-    fundedAt:
-      safeDate(
-        row?.funded_at
-      ),
-
-    createdAt:
-      safeDate(
-        row?.created_at
-      ),
-
-    updatedAt:
-      safeDate(
-        row?.updated_at
-      ),
+    accountStatus:
+      first(
+        account.account_status,
+        account.accountStatus,
+        "active"
+      )
   };
+
+  const keys = [
+    "totalCardleoAllocated",
+    "totalDirectReferralEarned",
+    "totalOverrideEarned",
+    "totalMemberRevenueProcessed",
+    "totalRewardsEarned",
+    "totalRewardsPaid"
+  ];
+
+  for (const key of keys) {
+    const snake =
+      key.replace(
+        /[A-Z]/g,
+        character =>
+          "_" + character.toLowerCase()
+      );
+
+    result[key] =
+      money(account[snake] ?? account[key]);
+  }
+
+  for (
+    const key of [
+      "lastMembershipPaidAt",
+      "lastDirectReferralAt",
+      "lastOverrideAt"
+    ]
+  ) {
+    const snake =
+      key.replace(
+        /[A-Z]/g,
+        character =>
+          "_" + character.toLowerCase()
+      );
+
+    result[key] =
+      date(account[snake] || account[key]);
+  }
+
+  return result;
 }
 
 /* ==========================================================================
-   MEMBER CARD RESPONSE
+   REWARD TRANSACTION MAPPING
 ============================================================================ */
 
-function buildMemberCardPayload(
-  memberCardState
-) {
-  const record =
-    memberCardState
-      ?.record ||
-    null;
+function transaction(row, index) {
+  const amount =
+    money(row.amount);
 
-  if (!record) {
-    return {
-      databaseReady:
-        Boolean(
-          memberCardState
-            ?.available
-        ),
-
-      exists:
-        false,
-
-      provider:
-        "lithic",
-
-      accountHolderCreated:
-        false,
-
-      accountCreated:
-        false,
-
-      cardCreated:
-        false,
-
-      cardStatus:
-        "not_created",
-
-      cardType:
-        null,
-
-      lastFour:
-        null,
-
-      maskedNumber:
-        null,
-
-      href:
-        DEFAULT_CARD_PATH,
-    };
-  }
-
-  const lastFour =
-    normalizeText(
-      record.last_four
+  const type =
+    first(
+      row.transaction_type,
+      row.transactionType,
+      row.type,
+      "manual_adjustment"
     );
 
-  return {
-    databaseReady:
-      Boolean(
-        memberCardState
-          ?.available
-      ),
-
-    exists:
-      true,
-
-    provider:
-      normalizeText(
-        record.provider ||
-          "lithic"
-      ),
-
-    accountHolderCreated:
-      Boolean(
-        normalizeText(
-          record
-            .lithic_account_holder_token
-        )
-      ),
-
-    accountCreated:
-      Boolean(
-        normalizeText(
-          record
-            .lithic_account_token
-        )
-      ),
-
-    cardCreated:
-      Boolean(
-        normalizeText(
-          record
-            .lithic_card_token
-        )
-      ),
-
-    accountHolderStatus:
-      normalizeText(
-        record
-          .lithic_account_holder_status
-      ),
-
-    cardStatus:
-      normalizeText(
-        record.card_status ||
-          "not_created"
-      ),
-
-    cardType:
-      normalizeText(
-        record.card_type
-      ),
-
-    lastFour:
-      lastFour ||
-      null,
-
-    maskedNumber:
-      lastFour
-        ? `•••• •••• •••• ${lastFour}`
-        : null,
-
-    spendLimitCents:
-      record
-        .spend_limit_cents === null ||
-      record
-        .spend_limit_cents === undefined
-        ? null
-        : Number(
-            record
-              .spend_limit_cents
-          ),
-
-    spendLimit:
-      record
-        .spend_limit_cents === null ||
-      record
-        .spend_limit_cents === undefined
-        ? null
-        : centsToMoney(
-            record
-              .spend_limit_cents
-          ),
-
-    href:
-      DEFAULT_CARD_PATH,
-
-    createdAt:
-      safeDate(
-        record.created_at
-      ),
-
-    updatedAt:
-      safeDate(
-        record.updated_at
-      ),
-  };
-}
-
-/* ==========================================================================
-   REWARD SORTING
-============================================================================ */
-
-function sortByDateDesc(
-  items,
-  keys = [
-    "postedAt",
-    "paidAt",
-    "createdAt",
-  ]
-) {
-  return [
-    ...items,
-  ].sort(
-    (
-      a,
-      b
-    ) => {
-      const aValue =
-        keys
-          .map(
-            (key) =>
-              a?.[key]
-          )
-          .find(Boolean);
-
-      const bValue =
-        keys
-          .map(
-            (key) =>
-              b?.[key]
-          )
-          .find(Boolean);
-
-      const aTime =
-        new Date(
-          aValue ||
-            0
-        ).getTime();
-
-      const bTime =
-        new Date(
-          bValue ||
-            0
-        ).getTime();
-
-      return (
-        bTime -
-        aTime
-      );
-    }
-  );
-}
-
-/* ==========================================================================
-   REWARD TRANSACTION MAPPER
-============================================================================ */
-
-function normalizeRewardStatus(
-  value
-) {
-  const status =
-    normalizeText(
-      value
-    ).toLowerCase();
-
-  if (!status) {
-    return "posted";
-  }
-
-  return status;
-}
-
-function mapRewardTransactionRow(
-  row,
-  index = 0
-) {
-  const amount =
-    money(
-      row.amount
+  const state =
+    first(
+      row.transaction_status,
+      row.transactionStatus,
+      row.status,
+      "posted"
     );
 
   return {
     id:
-      firstNonEmpty(
+      first(
         row.id,
-        `reward-tx-${index + 1}`
+        "reward-tx-" + (index + 1)
       ),
 
     title:
-      firstNonEmpty(
+      first(
         row.title,
-        titleCase(
-          row.transaction_type ||
-            row.type ||
-            "reward activity"
-        )
+        title(type)
       ),
 
     description:
-      firstNonEmpty(
+      first(
         row.description,
-        `${amount.toFixed(2)} ${
-          row.currency_code ||
-          "USD"
-        } • ${titleCase(
-          row.transaction_status ||
-            row.status ||
-            "posted"
-        )}`
+        amount.toFixed(2) +
+          " USD • " +
+          title(state)
       ),
 
-    status:
-      normalizeRewardStatus(
-        row.transaction_status ||
-          row.status ||
-          "posted"
-      ),
-
+    status: status(state),
     amount,
-
-    type:
-      firstNonEmpty(
-        row.transaction_type,
-        row.type,
-        "manual_adjustment"
-      ),
+    type,
 
     referenceType:
-      firstNonEmpty(
+      first(
         row.reference_type,
-        row.referenceType,
-        ""
+        row.referenceType
       ),
 
     referenceId:
-      firstNonEmpty(
+      first(
         row.reference_id,
-        row.referenceId,
-        ""
+        row.referenceId
       ),
 
     currencyCode:
-      row.currency_code ||
-      "USD",
-
-    postedAt:
-      safeDate(
-        row.posted_at ||
-          row.occurred_at ||
-          row.created_at
+      first(
+        row.currency_code,
+        row.currencyCode,
+        "USD"
       ),
 
-    createdAt:
-      safeDate(
+    postedAt:
+      date(
+        row.posted_at ||
+        row.postedAt ||
+        row.occurred_at ||
         row.created_at
       ),
 
+    createdAt:
+      date(row.created_at || row.createdAt),
+
     metadata:
-      isObject(
-        row.metadata
-      )
-        ? row.metadata
-        : {},
+      redact(row.metadata || {}),
 
     sourceProfileId:
-      firstNonEmpty(
+      first(
         row.source_profile_id,
-        row.sourceProfileId,
-        ""
+        row.sourceProfileId
       ),
 
     relatedProfileId:
-      firstNonEmpty(
+      first(
         row.related_profile_id,
-        row.relatedProfileId,
-        ""
+        row.relatedProfileId
       ),
+
+    ...(
+      row.ledgerSource
+        ? {
+            ledgerSource: row.ledgerSource,
+            awardStatus: row.awardStatus
+          }
+        : {}
+    )
   };
 }
 
 /* ==========================================================================
-   PAYOUT MAPPER
+   PAYOUT HISTORY MAPPING
 ============================================================================ */
 
-function mapPayoutRow(
-  row,
-  index = 0
-) {
+function payout(row, index) {
   return {
     id:
-      firstNonEmpty(
+      first(
         row.id,
-        `reward-payout-${index + 1}`
+        "reward-payout-" + (index + 1)
       ),
 
     payoutType:
-      firstNonEmpty(
+      first(
         row.payout_type,
         row.payoutType,
         row.type,
@@ -2433,7 +895,7 @@ function mapPayoutRow(
       ),
 
     payoutStatus:
-      firstNonEmpty(
+      first(
         row.payout_status,
         row.payoutStatus,
         row.status,
@@ -2441,105 +903,84 @@ function mapPayoutRow(
       ),
 
     amount:
-      money(
-        row.amount
-      ),
+      money(row.amount),
 
     periodStart:
-      safeDate(
-        row.period_start ||
-          row.periodStart
-      ),
+      date(row.period_start || row.periodStart),
 
     periodEnd:
-      safeDate(
-        row.period_end ||
-          row.periodEnd
-      ),
+      date(row.period_end || row.periodEnd),
 
     paidAt:
-      safeDate(
+      date(
         row.paid_at ||
-          row.paidAt ||
-          row.created_at
+        row.paidAt ||
+        row.created_at
       ),
 
     notes:
-      firstNonEmpty(
-        row.notes,
-        ""
-      ),
+      text(row.notes),
 
     externalPayoutId:
-      firstNonEmpty(
+      first(
         row.external_payout_id,
-        row.externalPayoutId,
-        ""
+        row.externalPayoutId
       ),
 
     metadata:
-      isObject(
-        row.metadata
-      )
-        ? row.metadata
-        : {},
+      redact(row.metadata || {}),
 
     createdAt:
-      safeDate(
-        row.created_at
-      ),
+      date(row.created_at || row.createdAt)
   };
 }
 
 /* ==========================================================================
-   PAYMENT MAPPER
+   MEMBERSHIP PAYMENT HISTORY
 ============================================================================ */
 
-function mapPaymentRow(
-  row,
-  index = 0
-) {
+function payment(row, index) {
   return {
     id:
-      firstNonEmpty(
+      first(
         row.id,
-        `membership-payment-${index + 1}`
+        "membership-payment-" + (index + 1)
       ),
 
     paymentMonth:
       Number(
         row.payment_month ||
-          row.paymentMonth ||
-          0
+        row.paymentMonth ||
+        0
       ),
 
     amountCharged:
       money(
-        row.amount_charged ||
-          row.amountCharged ||
-          row.amount
+        row.amount_charged ??
+        row.amountCharged ??
+        row.amount
       ),
 
     cardleoAmount:
       money(
-        row.cardleo_amount ||
-          row.cardleoAmount
+        row.cardleo_amount ??
+        row.cardleoAmount
       ),
 
     directReferralAmount:
       money(
-        row.direct_referral_amount ||
-          row.directReferralAmount
+        row.direct_referral_amount ??
+        row.directReferralAmount
       ),
 
     overrideAmount:
       money(
-        row.override_amount ||
-          row.overrideAmount
+        row.override_amount ??
+        row.overrideAmount
       ),
 
     paymentStatus:
-      firstNonEmpty(
+      first(
         row.payment_status,
         row.paymentStatus,
         row.status,
@@ -2547,88 +988,93 @@ function mapPaymentRow(
       ),
 
     billingPeriodStart:
-      safeDate(
+      date(
         row.billing_period_start ||
-          row.billingPeriodStart
+        row.billingPeriodStart
       ),
 
     billingPeriodEnd:
-      safeDate(
+      date(
         row.billing_period_end ||
-          row.billingPeriodEnd
+        row.billingPeriodEnd
       ),
 
     paidAt:
-      safeDate(
+      date(
         row.paid_at ||
-          row.paidAt ||
-          row.created_at
+        row.paidAt ||
+        row.created_at
       ),
 
     externalPaymentId:
-      firstNonEmpty(
+      first(
         row.external_payment_id,
-        row.externalPaymentId,
-        ""
+        row.externalPaymentId
       ),
 
     createdAt:
-      safeDate(
-        row.created_at
-      ),
+      date(row.created_at || row.createdAt),
+
+    ...(
+      row.ledgerSource
+        ? {
+            ledgerSource: row.ledgerSource,
+            paymentKind: row.paymentKind,
+            billingPeriodStarts: row.billingPeriodStarts,
+            refundedAmount: row.refundedAmount
+          }
+        : {}
+    )
   };
 }
 
 /* ==========================================================================
-   CYCLE MAPPER
+   MEMBERSHIP CYCLE HISTORY
 ============================================================================ */
 
-function mapCycleRow(
-  row,
-  index = 0
-) {
+function cycle(row, index) {
   return {
     id:
-      firstNonEmpty(
+      first(
         row.id,
-        `membership-cycle-${index + 1}`
+        "membership-cycle-" + (index + 1)
       ),
 
     cycleNumber:
       Number(
         row.cycle_number ||
-          row.cycleNumber ||
-          index + 1
+        row.cycleNumber ||
+        index + 1
       ),
 
     cycleStartDate:
-      safeDate(
+      date(
         row.cycle_start_date ||
-          row.cycleStartDate
+        row.cycleStartDate
       ),
 
     cycleEndDate:
-      safeDate(
+      date(
         row.cycle_end_date ||
-          row.cycleEndDate
+        row.cycleEndDate
       ),
 
     paidMonthsCount:
       Number(
         row.paid_months_count ||
-          row.paidMonthsCount ||
-          0
+        row.paidMonthsCount ||
+        0
       ),
 
     requiredPaidMonths:
       Number(
         row.required_paid_months ||
-          row.requiredPaidMonths ||
-          4
+        row.requiredPaidMonths ||
+        4
       ),
 
     cycleStatus:
-      firstNonEmpty(
+      first(
         row.cycle_status,
         row.cycleStatus,
         row.status,
@@ -2636,360 +1082,771 @@ function mapCycleRow(
       ),
 
     completedAt:
-      safeDate(
-        row.completed_at ||
-          row.completedAt
-      ),
+      date(row.completed_at || row.completedAt),
 
     releasedAt:
-      safeDate(
-        row.released_at ||
-          row.releasedAt
-      ),
+      date(row.released_at || row.releasedAt),
 
     forfeitedAt:
-      safeDate(
-        row.forfeited_at ||
-          row.forfeitedAt
-      ),
+      date(row.forfeited_at || row.forfeitedAt),
 
     createdAt:
-      safeDate(
-        row.created_at
-      ),
+      date(row.created_at || row.createdAt)
   };
 }
+
 /* ==========================================================================
-   DEFAULT REWARD ACCOUNT
+   HISTORY SORTING
 ============================================================================ */
 
-function buildDefaultRewardAccount(
-  member
+function newest(rows, keys, limit) {
+  const time = row =>
+    Date.parse(
+      keys.map(key => row[key]).find(Boolean)
+    ) || 0;
+
+  return [...rows]
+    .sort(
+      (a, b) =>
+        time(b) - time(a)
+    )
+    .slice(0, limit);
+}
+
+/* ==========================================================================
+   OPTIONAL DATABASE TABLES
+============================================================================ */
+
+async function optional(
+  client,
+  table,
+  row,
+  limit,
+  single = false,
+  legacy = false
 ) {
+  const columns =
+    legacy
+      ? [
+          "member_id",
+          "signup_id",
+          "profile_id"
+        ]
+      : ["member_id"];
+
+  for (const column of columns) {
+    const id =
+      column === "profile_id"
+        ? row.portal_user_id
+        : row.id;
+
+    if (!id) {
+      continue;
+    }
+
+    let query =
+      client
+        .from(table)
+        .select("*")
+        .eq(column, id);
+
+    query =
+      single
+        ? query.maybeSingle()
+        : query
+            .order(
+              "created_at",
+              { ascending: false }
+            )
+            .limit(limit);
+
+    const result =
+      await query;
+
+    if (!result.error) {
+      return {
+        available: true,
+
+        data:
+          result.data ||
+          (single ? null : [])
+      };
+    }
+
+    if (!missing(result.error)) {
+      throw result.error;
+    }
+  }
+
   return {
-    signup_id:
-      member?.id ||
-      null,
-
-    member_id:
-      member?.id ||
-      null,
-
-    account_status:
-      hasPortalAccess(
-        member
-      )
-        ? "active"
-        : "pending",
-
-    total_cardleo_allocated:
-      0,
-
-    total_direct_referral_earned:
-      0,
-
-    total_override_earned:
-      0,
-
-    total_member_revenue_processed:
-      0,
-
-    total_rewards_earned:
-      0,
-
-    total_rewards_paid:
-      0,
-
-    last_membership_paid_at:
-      null,
-
-    last_direct_referral_at:
-      null,
-
-    last_override_at:
-      null,
+    available: false,
+    data: single ? null : []
   };
 }
 
 /* ==========================================================================
-   NORMALIZE REWARD ACCOUNT
+   HISTORICAL REWARD ACTIVITY
 ============================================================================ */
 
-function normalizeRewardAccount(
-  account,
-  member
+async function legacyHistory(
+  client,
+  row,
+  limit
 ) {
-  const base =
-    account ||
-    buildDefaultRewardAccount(
-      member
+  const tables = [
+    "reward_accounts",
+    "reward_transactions",
+    "reward_payouts",
+    "membership_payments",
+    "membership_cycles"
+  ];
+
+  const results =
+    await Promise.allSettled(
+      tables.map(
+        (table, index) =>
+          optional(
+            client,
+            table,
+            row,
+            limit,
+            index === 0,
+            true
+          )
+      )
+    );
+
+  const value = (index, fallback) =>
+    results[index].status === "fulfilled"
+      ? results[index].value.data
+      : fallback;
+
+  return {
+    historicalOnly: true,
+    ledgerSource: "legacy_history",
+    mergedIntoCurrentBalances: false,
+
+    available:
+      results.every(
+        result =>
+          result.status === "fulfilled"
+      ),
+
+    rewardAccount:
+      value(0, null)
+        ? normalizeAccount(value(0, null), row.id)
+        : null,
+
+    transactions:
+      value(1, []).map(transaction),
+
+    payouts:
+      value(2, []).map(payout),
+
+    membershipPayments:
+      value(3, []).map(payment),
+
+    cycles:
+      value(4, []).map(cycle)
+  };
+}
+
+/* ==========================================================================
+   MEMBER CARD
+============================================================================ */
+
+function cardPayload(state) {
+  const row = state.data;
+
+  if (!row) {
+    return {
+      databaseReady:
+        Boolean(state.available),
+
+      exists: false,
+      provider: "lithic",
+      accountHolderCreated: false,
+      accountCreated: false,
+      cardCreated: false,
+      cardStatus: "not_created",
+      cardType: null,
+      lastFour: null,
+      maskedNumber: null,
+      href: CARD
+    };
+  }
+
+  const lastFour =
+    text(row.last_four);
+
+  return {
+    databaseReady:
+      Boolean(state.available),
+
+    exists: true,
+
+    provider:
+      text(row.provider) || "lithic",
+
+    accountHolderCreated:
+      Boolean(
+        text(row.lithic_account_holder_token)
+      ),
+
+    accountCreated:
+      Boolean(
+        text(row.lithic_account_token)
+      ),
+
+    cardCreated:
+      Boolean(
+        text(row.lithic_card_token)
+      ),
+
+    accountHolderStatus:
+      text(row.lithic_account_holder_status),
+
+    cardStatus:
+      text(row.card_status) ||
+      "not_created",
+
+    cardType:
+      text(row.card_type),
+
+    lastFour:
+      lastFour || null,
+
+    maskedNumber:
+      lastFour
+        ? "•••• •••• •••• " + lastFour
+        : null,
+
+    spendLimitCents:
+      row.spend_limit_cents == null
+        ? null
+        : Number(row.spend_limit_cents),
+
+    spendLimit:
+      row.spend_limit_cents == null
+        ? null
+        : money(row.spend_limit_cents / 100),
+
+    href: CARD,
+
+    createdAt:
+      date(row.created_at),
+
+    updatedAt:
+      date(row.updated_at)
+  };
+}
+
+/* ==========================================================================
+   ALLOWANCE TRANSACTION MAPPING
+============================================================================ */
+
+function allowanceRow(row, index) {
+  const amountCents =
+    Math.abs(
+      Math.round(
+        Number(row.amount_cents) ||
+        money(row.amount) * 100
+      )
     );
 
   return {
-    signupId:
-      base.signup_id ||
-      base.signupId ||
-      member?.id ||
-      null,
-
-    memberId:
-      base.member_id ||
-      base.memberId ||
-      member?.id ||
-      null,
-
-    accountStatus:
-      base.account_status ||
-      base.accountStatus ||
-      "active",
-
-    totalCardleoAllocated:
-      money(
-        base.total_cardleo_allocated ||
-        base.totalCardleoAllocated
+    id:
+      first(
+        row.id,
+        "allowance-" + (index + 1)
       ),
 
+    memberId:
+      first(
+        row.member_id,
+        row.signup_id,
+        row.profile_id
+      ),
+
+    amountCents,
+    amount: amountCents / 100,
+
+    currency:
+      first(
+        row.currency,
+        row.currency_code,
+        "USD"
+      ),
+
+    direction:
+      status(
+        first(
+          row.direction,
+          row.transaction_type,
+          row.type,
+          "credit"
+        )
+      ),
+
+    status:
+      status(row.status) || "pending",
+
+    source:
+      text(row.source),
+
+    sourceRewardId:
+      first(
+        row.source_reward_id,
+        row.reward_id,
+        row.reference_id
+      ),
+
+    description:
+      text(row.description),
+
+    provider:
+      text(row.provider),
+
+    providerStatus:
+      text(row.provider_status),
+
+    providerTransactionToken: null,
+    idempotencyKey: null,
+
+    fundedAt:
+      date(row.funded_at),
+
+    createdAt:
+      date(row.created_at),
+
+    updatedAt:
+      date(row.updated_at)
+  };
+}
+
+/* ==========================================================================
+   ALLOWANCE FUNDING
+============================================================================ */
+
+function funding(
+  state,
+  card,
+  summary,
+  simulated
+) {
+  const rows =
+    (state.data || []).map(allowanceRow);
+
+  const count = states =>
+    rows.filter(
+      row => states.includes(row.status)
+    ).length;
+
+  const balance =
+    simulated
+      ? 0
+      : summary.memberAllowanceAvailable;
+
+  return {
+    databaseReady:
+      Boolean(state.available),
+
+    memberCardReady:
+      card.databaseReady,
+
+    cardReady:
+      card.cardCreated,
+
+    canFund: false,
+
+    requiresPayoutWorkflow: true,
+    payoutEligible: null,
+
+    fundableCount: 0,
+    fundableAmountCents: 0,
+    fundableAmount: 0,
+
+    processingCount:
+      count([
+        "processing",
+        "submitted"
+      ]),
+
+    processingAmountCents: null,
+    processingAmount: null,
+
+    fundedCount:
+      count([
+        "funded",
+        "completed",
+        "complete",
+        "settled",
+        "succeeded"
+      ]),
+
+    fundedAmountCents: null,
+    fundedAmount: null,
+
+    failedCount:
+      count([
+        "failed",
+        "declined",
+        "cancelled",
+        "canceled",
+        "reversed"
+      ]),
+
+    failedAmountCents: null,
+    failedAmount: null,
+
+    personalRewardBalance: balance,
+
+    personalRewardBalanceCents:
+      Math.round(balance * 100),
+
+    fundable: [],
+
+    recent:
+      rows.slice(0, DEFAULT_LIMIT),
+
+    recentRecordsArePayoutAuthorization:
+      false,
+
+    fundEndpoint:
+      simulated
+        ? null
+        : "/api/cards/fund-allowance",
+
+    cardEndpoint:
+      simulated
+        ? null
+        : "/api/cards/member-card",
+
+    cardPage: CARD,
+
+    simulated,
+
+    message:
+      simulated
+        ? "Simulated rewards cannot fund cards or initiate real payouts."
+        : "Reward balances are display information. Card loads require verified payout processing; an approved legacy allowance row alone cannot authorize funding."
+  };
+}
+
+/* ==========================================================================
+   VERIFY PRODUCTION REWARD DASHBOARD
+============================================================================ */
+
+function verifyDashboard(
+  dashboard,
+  row,
+  entitlements
+) {
+  const entitlementFields = [
+    "membershipType",
+    "membershipActive",
+    "isLifetimeFounder",
+    "canAccessPortal",
+    "canUseBenefits",
+    "founderState",
+    "founderSeatNumber"
+  ];
+
+  if (
+    dashboard?.ledgerSource !== "clr" ||
+    dashboard.historicalOnly !== false ||
+    dashboard.account?.memberId !== row.id ||
+    !dashboard.entitlements ||
+    entitlementFields.some(
+      key =>
+        dashboard.entitlements[key] !==
+        entitlements[key]
+    )
+  ) {
+    throw unavailable();
+  }
+
+  const historyFields = [
+    "recentTransactions",
+    "recentPayouts",
+    "recentPayments",
+    "cycles"
+  ];
+
+  for (const key of historyFields) {
+    if (
+      !Array.isArray(dashboard[key]) ||
+      dashboard[key].some(
+        item =>
+          item.memberId !== row.id ||
+          item.ledgerSource !== "clr"
+      )
+    ) {
+      throw unavailable();
+    }
+  }
+
+  for (const key of ACCOUNT_MONEY) {
+    verifiedMoney(
+      dashboard.account[key]
+    );
+  }
+
+  for (const key of STATES) {
+    const amount =
+      dashboard.account.rewardTotalsCentsByStatus?.[key];
+
+    if (
+      !Number.isSafeInteger(amount) ||
+      amount < 0
+    ) {
+      throw unavailable();
+    }
+  }
+}
+
+/* ==========================================================================
+   MEMBER REWARDS SUMMARY
+============================================================================ */
+
+function summaryFor(
+  account,
+  member,
+  history,
+  opening,
+  simulated
+) {
+  const totals =
+    account.rewardTotalsCentsByStatus;
+
+  const founder =
+    member.membershipType === "founder";
+
+  return {
+    /* --------------------------------------------------------------------
+       PROGRAM RULES
+    -------------------------------------------------------------------- */
+
+    membershipMonthlyAmount:
+      founder ? 0 : 20,
+
+    founderMembershipAmount: 1000,
+
+    enrollmentAmount:
+      founder ? 0 : 25,
+
+    cardleoAmount: 10,
+    directReferralAmount: 7,
+    overrideReferralAmount: 1,
+
+    recruitmentBonusAmount: 100,
+    recruitmentMilestoneSize: 10,
+
+    /* --------------------------------------------------------------------
+       REFERRAL EARNINGS
+    -------------------------------------------------------------------- */
+
+    totalCardleoAllocated:
+      verifiedMoney(account.totalCardleoAllocated),
+
     totalDirectReferralEarned:
-      money(
-        base.total_direct_referral_earned ||
-        base.totalDirectReferralEarned
+      verifiedMoney(
+        account.totalDirectReferralEarned
       ),
 
     totalOverrideEarned:
-      money(
-        base.total_override_earned ||
-        base.totalOverrideEarned
+      verifiedMoney(
+        account.totalOverrideEarned
       ),
 
-    totalMemberRevenueProcessed:
-      money(
-        base.total_member_revenue_processed ||
-        base.totalMemberRevenueProcessed
+    totalRecruitmentBonusEarned:
+      verifiedMoney(
+        account.totalRecruitmentBonusEarned
       ),
+
+    /* --------------------------------------------------------------------
+       FOUNDER POOL
+    -------------------------------------------------------------------- */
+
+    founderPoolAwarded:
+      verifiedMoney(
+        account.companyBuildingPending +
+        account.companyBuildingReleased
+      ),
+
+    founderPoolPending:
+      verifiedMoney(
+        account.companyBuildingPending
+      ),
+
+    founderPoolPaid:
+      verifiedMoney(
+        account.companyBuildingReleased
+      ),
+
+    poolPayoutIntervalMonths: 3,
+
+    /* --------------------------------------------------------------------
+       REWARDS AND ALLOWANCE
+    -------------------------------------------------------------------- */
+
+    memberAllowanceEarned:
+      verifiedMoney(account.totalRewardsEarned),
+
+    memberAllowancePaid:
+      verifiedMoney(account.totalRewardsPaid),
+
+    memberAllowanceAvailable:
+      totals.available / 100,
+
+    availableRewardsBalance:
+      totals.available / 100,
+
+    heldRewardsBalance:
+      totals.held / 100,
+
+    reservedRewardsBalance:
+      totals.reserved / 100,
+
+    processingRewardsBalance:
+      totals.processing / 100,
+
+    reversedRewardsAmount:
+      totals.reversed / 100,
 
     totalRewardsEarned:
-      money(
-        base.total_rewards_earned ||
-        base.totalRewardsEarned
-      ),
+      verifiedMoney(account.totalRewardsEarned),
 
     totalRewardsPaid:
-      money(
-        base.total_rewards_paid ||
-        base.totalRewardsPaid
-      ),
+      verifiedMoney(account.totalRewardsPaid),
 
-    lastMembershipPaidAt:
-      safeDate(
-        base.last_membership_paid_at ||
-        base.lastMembershipPaidAt
-      ),
+    /* --------------------------------------------------------------------
+       HISTORY COUNTS
+    -------------------------------------------------------------------- */
 
-    lastDirectReferralAt:
-      safeDate(
-        base.last_direct_referral_at ||
-        base.lastDirectReferralAt
-      ),
+    transactionCount:
+      history.transactions.length,
 
-    lastOverrideAt:
-      safeDate(
-        base.last_override_at ||
-        base.lastOverrideAt
-      ),
-  };
-}
+    payoutCount:
+      history.payouts.length,
 
-/* ==========================================================================
-   TRANSACTION SUM
-============================================================================ */
+    paymentCount:
+      history.payments.length,
 
-function sumTransactionsByType(
-  transactions,
-  typeIncludes
-) {
-  return transactions.reduce(
-    (
-      total,
-      tx
-    ) => {
-      const type =
-        normalizeText(
-          tx.type
-        ).toLowerCase();
+    cycleCount:
+      history.cycles.length,
 
-      const matches =
-        typeIncludes.some(
-          (part) =>
-            type.includes(
-              part
-            )
-        );
+    membershipType:
+      member.membershipType,
 
-      return matches
-        ? total +
-            money(
-              tx.amount
-            )
-        : total;
-    },
-    0
-  );
-}
+    isLifetimeFounder:
+      member.isLifetimeFounder,
 
-/* ==========================================================================
-   SUMMARY
+    accessLevel:
+      "Premium Access",
 
-   MEMBER-FACING RULES
-   -------------------
-   Direct referral:
-     +$7.00
+    statusLabel:
+      title(member.status),
 
-   Team / override referral:
-     +$1.00
+    ledgerSource:
+      simulated
+        ? "simulation"
+        : "clr",
 
-   Growth Pool:
-     Company/admin side only.
-     Never included in this member summary.
-============================================================================ */
+    legacyBalancesIncluded: false,
 
-function buildSummary({ rewardAccount, transactions, payouts, payments, cycles, member, dashboard }) {
-  const account = dashboard.account;
-  const totals = account.rewardTotalsCentsByStatus;
-  const e = verifiedMemberships.get(member);
-  const available = totals.available / 100;
-  return {
-    membershipMonthlyAmount: e.membershipType === "founder" ? 0 : 20,
-    founderMembershipAmount: 1000,
-    enrollmentAmount: e.membershipType === "founder" ? 0 : 25,
-    cardleoAmount: 10, directReferralAmount: 7, overrideReferralAmount: 1,
-    recruitmentBonusAmount: 100, recruitmentMilestoneSize: 10,
-    totalCardleoAllocated: verifiedMoney(account.totalCardleoAllocated),
-    totalDirectReferralEarned: verifiedMoney(account.totalDirectReferralEarned),
-    totalOverrideEarned: verifiedMoney(account.totalOverrideEarned),
-    totalRecruitmentBonusEarned: verifiedMoney(account.totalRecruitmentBonusEarned),
-    founderPoolAwarded: verifiedMoney(account.companyBuildingPending + account.companyBuildingReleased),
-    founderPoolPending: verifiedMoney(account.companyBuildingPending),
-    founderPoolPaid: verifiedMoney(account.companyBuildingReleased),
-    poolPayoutIntervalMonths: 3,
-    memberAllowanceEarned: verifiedMoney(account.totalRewardsEarned),
-    memberAllowancePaid: verifiedMoney(account.totalRewardsPaid),
-    memberAllowanceAvailable: available,
-    availableRewardsBalance: available,
-    heldRewardsBalance: totals.held / 100,
-    reservedRewardsBalance: totals.reserved / 100,
-    processingRewardsBalance: totals.processing / 100,
-    reversedRewardsAmount: totals.reversed / 100,
-    totalRewardsEarned: verifiedMoney(account.totalRewardsEarned),
-    totalRewardsPaid: verifiedMoney(account.totalRewardsPaid),
-    transactionCount: transactions.length, payoutCount: payouts.length,
-    paymentCount: payments.length, cycleCount: cycles.length,
-    membershipType: e.membershipType, isLifetimeFounder: e.isLifetimeFounder,
-    accessLevel: "Premium Access", statusLabel: titleCase(member.status || "Active"),
-    ledgerSource: "clr", legacyBalancesIncluded: false,
-    payoutEligible: null, payoutVerificationRequired: true,
-    allowanceRules: {
-      directReferral: "$7 from a qualifying personal recruit's paid $20 membership payment.",
-      teamReferral: "$1 from a qualifying second-level recruit's paid $20 membership payment.",
-      recruitmentBonus: "$100 for each additional 10 qualified personal recruits.",
-      founderPool: "Only actual awarded founder shares are personal earnings. Pool distributions occur every three months.",
-      payoutWindow: "Payouts require the configured schedule, a 30-day hold, four qualifying personal recruits, and payout verification.",
-    },
-  };
-}
-
-/* ==========================================================================
-   ALLOWANCE FUNDING BRIDGE — DISPLAY ONLY; FILES 9/42 AUTHORIZE PAYOUTS
-============================================================================ */
-
-function buildAllowanceFundingPayload({ allowanceState, memberCard, summary }) {
-  const rows = (allowanceState?.rows || []).map(mapAllowanceTransactionRow);
-  const count = statuses => rows.filter(r => statuses.has(r.status)).length;
-  return {
-    databaseReady: Boolean(allowanceState?.available),
-    memberCardReady: Boolean(memberCard?.databaseReady),
-    cardReady: Boolean(memberCard?.cardCreated),
-    canFund: false,
-    requiresPayoutWorkflow: true,
     payoutEligible: null,
-    fundableCount: 0, fundableAmountCents: 0, fundableAmount: 0,
-    processingCount: count(PROCESSING_ALLOWANCE_STATUSES),
-    processingAmountCents: null, processingAmount: null,
-    fundedCount: count(FUNDED_ALLOWANCE_STATUSES),
-    fundedAmountCents: null, fundedAmount: null,
-    failedCount: count(FAILED_ALLOWANCE_STATUSES),
-    failedAmountCents: null, failedAmount: null,
-    personalRewardBalance: summary.memberAllowanceAvailable,
-    personalRewardBalanceCents: toCents(summary.memberAllowanceAvailable),
-    fundable: [], recent: rows.slice(0, DEFAULT_LIMIT),
-    recentRecordsArePayoutAuthorization: false,
-    fundEndpoint: "/api/cards/fund-allowance",
-    cardEndpoint: "/api/cards/member-card", cardPage: DEFAULT_CARD_PATH,
-    message: "Reward balances are display information. Card loads require verified payout processing; an approved legacy allowance row alone cannot authorize funding.",
+
+    payoutVerificationRequired: true,
+
+    simulated,
+
+    /* --------------------------------------------------------------------
+       HISTORICAL EARNINGS
+    -------------------------------------------------------------------- */
+
+    historicalOpeningBalance:
+      opening,
+
+    historicalDirectEarnings:
+      opening.directEarnings ?? null,
+
+    historicalTeamEarnings:
+      opening.teamEarnings ?? null,
+
+    historicalTotalReferralEarnings:
+      opening.totalEarnings ?? null,
+
+    /* --------------------------------------------------------------------
+       REWARD RULES
+    -------------------------------------------------------------------- */
+
+    allowanceRules: {
+      directReferral:
+        "$7 from a qualifying personal recruit’s paid $20 membership payment.",
+
+      teamReferral:
+        "$1 from a qualifying second-level recruit’s paid $20 membership payment.",
+
+      recruitmentBonus:
+        "$100 for each additional 10 qualified personal recruits.",
+
+      founderPool:
+        "Only actual awarded founder shares are personal earnings. Pool distributions occur every three months.",
+
+      payoutWindow:
+        "Payouts require the configured schedule, a 30-day hold, four qualifying personal recruits, and payout verification."
+    }
   };
 }
 
-function buildNotices({
-  member,
-  rewardAccount,
+/* ==========================================================================
+   MEMBER NOTICES
+============================================================================ */
+
+function noticesFor(
+  row,
+  account,
   access,
-}) {
-  const notices =
-    [];
+  simulated
+) {
+  if (simulated) {
+    return [
+      {
+        id: "testing-mode",
+        type: "info",
+        title: "Testing Center Rewards",
+        body: "All earnings and payout records shown are simulated."
+      }
+    ];
+  }
+
+  const notices = [];
 
   if (
-    !member
-      ?.email_verified &&
-    !member
-      ?.email_verified_at
+    !row.email_verified &&
+    !row.email_verified_at
   ) {
     notices.push({
-      id:
-        "verify-email",
-
-      type:
-        "warning",
-
-      title:
-        "Verify Your Email",
-
-      body:
-        "Verify your email address to complete account setup and strengthen reward eligibility.",
+      id: "verify-email",
+      type: "warning",
+      title: "Verify Your Email",
+      body: "Verify your email address to complete account setup and strengthen reward eligibility."
     });
   }
 
-  if (
-    rewardAccount
-      .totalRewardsEarned <=
-    0
-  ) {
+  if (account.totalRewardsEarned <= 0) {
     notices.push({
-      id:
-        "rewards-start",
-
-      type:
-        "info",
-
-      title:
-        "Rewards Will Appear Here",
-
-      body:
-        "Your rewards dashboard is ready. Earnings will show once eligible activity is recorded.",
+      id: "rewards-start",
+      type: "info",
+      title: "Rewards Will Appear Here",
+      body: "Your rewards dashboard is ready. Earnings will show once eligible activity is recorded."
     });
   }
 
-  /*
-   * Growth Pool notices are intentionally not returned to members.
-   *
-   * Growth Pool is an admin/company-side accounting metric.
-   */
-
-  if (
-    !access
-      .perks_ready
-  ) {
+  if (!access.ready) {
     notices.push({
-      id:
-        "access-perks-sync",
+      id: "access-perks-sync",
 
       type:
         access.sync_error
@@ -3002,9 +1859,7 @@ function buildNotices({
           : "Access Perks Is Being Connected",
 
       body:
-        access.sync_error
-          ? "Your membership is active, but Access Perks member sync is still pending."
-          : "Your membership is active. Benefits will show as active once the Access Perks member record is confirmed.",
+        "Your membership is active. Benefits will show as active once the Access Perks member record is confirmed."
     });
   }
 
@@ -3012,715 +1867,1180 @@ function buildNotices({
 }
 
 /* ==========================================================================
-   SUPPORT
+   COMPLETE REWARDS RESPONSE
 ============================================================================ */
 
-function buildSupportPayload() {
-  return {
-    email:
-      "support@cardleorewards.com",
+function payload({
+  row,
+  member,
+  access,
+  account,
+  history,
+  legacy,
+  cardState,
+  allowanceState,
+  limit,
+  now,
+  view = null
+}) {
+  const simulated =
+    Boolean(view);
 
-    phone:
-      "",
+  const ledgerSource =
+    simulated
+      ? "simulation"
+      : "clr";
 
-    hours:
-      "Mon–Fri, 9:00 AM–6:00 PM",
-
-    endpoint:
-      "/api/contact",
-  };
-}
-
-/* ==========================================================================
-   PROFILE
-============================================================================ */
-
-function buildProfilePayload(
-  member
-) {
-  const safeMember =
-    sanitizeMember(
-      member
+  const opening =
+    openingBalance(
+      account.historicalOpeningBalance,
+      row.id
     );
 
-  return {
-    entitlements: safeMember.entitlements,
-    membershipType: safeMember.membershipType,
-    isLifetimeFounder: safeMember.isLifetimeFounder,
-    founderState: safeMember.founderState,
-    founderSeatNumber: safeMember.founderSeatNumber,
+  const rewardAccount = {
+    ...normalizeAccount(account, row.id),
 
-    id:
-      safeMember.id,
+    ledgerSource,
 
-    email:
-      safeMember.email,
+    legacyBalancesIncluded: false,
 
-    first_name:
-      safeMember.firstName,
+    historicalOpeningBalance:
+      opening,
 
-    last_name:
-      safeMember.lastName,
+    totalRecruitmentBonusEarned:
+      account.totalRecruitmentBonusEarned,
 
-    full_name:
-      safeMember.fullName,
+    rewardTotalsCentsByStatus: {
+      ...account.rewardTotalsCentsByStatus
+    },
 
-    status:
-      safeMember.status,
+    payoutVerificationRequired: true,
 
-    payment_status:
-      safeMember
-        .paymentStatus,
-
-    membership_status:
-      safeMember
-        .membershipStatus,
-
-    approval_status:
-      safeMember
-        .approvalStatus,
-
-    tier:
-      safeMember.tier,
-
-    role:
-      "member",
-
-    access_member_identifier:
-      safeMember
-        .accessMemberIdentifier,
-
-    access_member_status:
-      safeMember
-        .accessMemberStatus,
-
-    access_perks_ready:
-      safeMember
-        .accessPerksReady,
-
-    benefits_ready:
-      safeMember
-        .benefitsReady,
+    simulated
   };
-}
-/* ==========================================================================
-   HANDLER
-============================================================================ */
 
-async function handler(
-  req,
-  res
-) {
-  setNoStore(
-    res
-  );
-
-  res.setHeader("Vary", "Cookie, Authorization");
-  res.setHeader("CDN-Cache-Control", "no-store");
-  res.setHeader("Vercel-CDN-Cache-Control", "no-store");
-  logRequestStart(
-    req,
-    {
-      scope:
-        "portal_rewards",
-    }
-  );
-
-  if (
-    req.method !==
-    "GET"
-  ) {
-    return methodNotAllowed(
-      res,
-      ["GET"],
-      "Method not allowed. Use GET."
-    );
-  }
-
-  try {
-    /* ======================================================================
-       AUTH
-    ====================================================================== */
-
-    const {
+  const summary =
+    summaryFor(
+      account,
       member,
-      response,
-    } =
-      await getAuthenticatedMember(
-        req,
-        res
-      );
-
-    if (!member) {
-      return response;
-    }
-
-    const safeMember =
-      sanitizeMember(
-        member
-      );
-
-    const access =
-      buildAccessPayload(
-        member
-      );
-
-    const memberId =
-      safeMember.id;
-
-    const limit =
-      toPositiveInteger(
-        req.query?.limit,
-        DEFAULT_LIMIT
-      );
-
-    const queryLimit =
-      Math.max(
-        limit,
-        DEFAULT_LIMIT
-      );
-
-    /* ======================================================================
-       LOAD EVERYTHING
-    ====================================================================== */
-
-    const [dashboard, legacyHistory, memberCardState, allowanceState] = await Promise.all([
-      getCanonicalDashboard(member, queryLimit),
-      getLegacyHistory(member, queryLimit),
-      getOptionalMemberCard(memberId),
-      getOptionalAllowanceTransactions(memberId, queryLimit),
-    ]);
-    const rewardAccountRaw = dashboard.account;
-    const historicalOpeningBalance = normalizeOpeningBalance(
-      rewardAccountRaw.historicalOpeningBalance,
-      memberId
+      history,
+      opening,
+      simulated
     );
 
-    const rewardTransactionRows = dashboard.recentTransactions.map(row => ({ ...row,
-      transaction_type: row.transactionType, transaction_status: row.transactionStatus,
-      posted_at: row.postedAt, created_at: row.createdAt, currency_code: row.currencyCode,
-      reference_type: row.referenceType, reference_id: row.referenceId,
-    }));
-    const payoutRows = dashboard.recentPayouts;
-    const paymentRows = dashboard.recentPayments;
-    const cycleRows = dashboard.cycles;
+  const card =
+    cardPayload(cardState);
 
-    /* ======================================================================
-       NORMALIZE REWARD ACCOUNT
-    ====================================================================== */
+  const allowanceFunding =
+    funding(
+      allowanceState,
+      card,
+      summary,
+      simulated
+    );
 
-    const rewardAccount =
-      { ...normalizeRewardAccount(rewardAccountRaw, member),
-        ledgerSource: "clr", legacyBalancesIncluded: false,
-        historicalOpeningBalance,
-        totalRecruitmentBonusEarned: dashboard.account.totalRecruitmentBonusEarned,
-        rewardTotalsCentsByStatus: { ...dashboard.account.rewardTotalsCentsByStatus },
-        payoutVerificationRequired: true };
+  return {
+    /* --------------------------------------------------------------------
+       AUTHENTICATION
+    -------------------------------------------------------------------- */
 
-    /* ======================================================================
-       NORMALIZE REWARD TRANSACTIONS
-    ====================================================================== */
+    authenticated: true,
 
-    const transactions =
-      sortByDateDesc(
-        rewardTransactionRows.map(
-          (row, index) => ({ ...mapRewardTransactionRow(row, index),
-            awardStatus: row.awardStatus, ledgerSource: "clr",
-            metadata: redactMetadata(row.metadata || {}) })
-        ),
-        [
-          "postedAt",
-          "createdAt",
-        ]
-      ).slice(
-        0,
-        limit
-      );
+    simulated,
 
-    /* ======================================================================
-       NORMALIZE PAYOUTS
-    ====================================================================== */
+    simulationOnly: simulated,
 
-    const payouts =
-      sortByDateDesc(
-        payoutRows.map(
-          mapPayoutRow
-        ),
-        [
-          "paidAt",
-          "createdAt",
-        ]
-      ).slice(
-        0,
-        limit
-      );
+    entitlements:
+      member.entitlements,
 
-    /* ======================================================================
-       NORMALIZE MEMBERSHIP PAYMENTS
-    ====================================================================== */
+    membershipType:
+      member.membershipType,
 
-    const payments =
-      sortByDateDesc(
-        paymentRows.map(
-          (row, index) => ({ ...mapPaymentRow(row, index),
-            paymentKind: row.paymentKind, billingPeriodStarts: row.billingPeriodStarts,
-            refundedAmount: row.refundedAmount, ledgerSource: "clr" })
-        ),
-        [
-          "paidAt",
-          "createdAt",
-        ]
-      ).slice(
-        0,
-        limit
-      );
+    isLifetimeFounder:
+      member.isLifetimeFounder,
 
-    /* ======================================================================
-       NORMALIZE MEMBERSHIP CYCLES
-    ====================================================================== */
+    ledgerSource,
 
-    const cycles =
-      sortByDateDesc(
-        cycleRows.map(
-          mapCycleRow
-        ),
-        [
-          "cycleStartDate",
-          "createdAt",
-        ]
-      ).slice(
-        0,
-        limit
-      );
+    legacyHistory:
+      legacy,
 
-    /* ======================================================================
-       REWARD SUMMARY
-    ====================================================================== */
+    historicalOpeningBalance:
+      opening,
 
-    const summary =
-      buildSummary({
-        rewardAccount,
-        transactions,
-        payouts,
-        payments,
-        cycles,
-        member,
-        dashboard,
-      });
+    /* --------------------------------------------------------------------
+       FOUNDER POOL
+    -------------------------------------------------------------------- */
 
-    // Additional display fields. Available, held and paid totals continue
-    // to come from verified award and settlement records.
-    Object.assign(summary, {
-      historicalOpeningBalance,
-      historicalDirectEarnings:
-        historicalOpeningBalance.directEarnings ?? null,
-      historicalTeamEarnings:
-        historicalOpeningBalance.teamEarnings ?? null,
-      historicalTotalReferralEarnings:
-        historicalOpeningBalance.totalEarnings ?? null,
-    });
+    founderPool: {
+      awarded:
+        summary.founderPoolAwarded,
 
-    /* ======================================================================
+      pending:
+        summary.founderPoolPending,
+
+      paid:
+        summary.founderPoolPaid,
+
+      payoutIntervalMonths: 3,
+
+      projectedPayout: null,
+
+      payoutEligible: null,
+
+      payoutVerificationRequired: true,
+
+      simulated
+    },
+
+    /* --------------------------------------------------------------------
+       MEMBER PROFILE
+    -------------------------------------------------------------------- */
+
+    member,
+
+    profile: {
+      ...member
+    },
+
+    /* --------------------------------------------------------------------
+       ACCESS PERKS
+    -------------------------------------------------------------------- */
+
+    access,
+
+    accessPerks: {
+      ready:
+        access.ready,
+
+      status:
+        access.member_status,
+
+      member_identifier:
+        access.member_identifier,
+
+      synced_at:
+        access.synced_at,
+
+      suspended_at:
+        access.suspended_at,
+
+      sync_error:
+        access.sync_error,
+
+      portal_url:
+        "/portal/benefits.html"
+    },
+
+    benefits: {
+      access_perks_ready:
+        access.ready,
+
+      benefits_ready:
+        access.ready,
+
+      href:
+        "/portal/benefits.html"
+    },
+
+    /* --------------------------------------------------------------------
        MEMBER CARD
-    ====================================================================== */
+    -------------------------------------------------------------------- */
 
-    const memberCard =
-      buildMemberCardPayload(
-        memberCardState
-      );
+    memberCard: card,
 
-    /* ======================================================================
-       ALLOWANCE FUNDING
-    ====================================================================== */
+    card,
 
-    const allowanceFunding =
-      buildAllowanceFundingPayload({
-        allowanceState,
-        memberCard,
-        summary,
-      });
+    allowanceFunding,
 
-    /* ======================================================================
-       NOTICES
-    ====================================================================== */
+    /* --------------------------------------------------------------------
+       ALLOWANCE ACCOUNT
+    -------------------------------------------------------------------- */
 
-    const notices =
-      buildNotices({
-        member,
-        rewardAccount,
-        access,
-      });
+    allowance: {
+      earned:
+        summary.memberAllowanceEarned,
 
-    /* ======================================================================
-       LOG
+      paid:
+        summary.memberAllowancePaid,
 
-       IMPORTANT:
-       Growth Pool amounts are intentionally not logged by this member route.
-    ====================================================================== */
+      available:
+        summary.memberAllowanceAvailable,
 
-    logRequestSuccess(
-      req,
-      {
-        scope:
-          "portal_rewards",
+      availableCents:
+        Math.round(
+          summary.memberAllowanceAvailable * 100
+        ),
 
-        memberId,
+      directEarned:
+        summary.totalDirectReferralEarned,
 
-        email:
-          safeMember.email,
+      teamEarned:
+        summary.totalOverrideEarned,
 
-        transactionCount:
-          transactions.length,
-
-        payoutCount:
-          payouts.length,
-
-        paymentCount:
-          payments.length,
-
-        cycleCount:
-          cycles.length,
-
-        accessMemberStatus:
-          access.member_status,
-
-        accessPerksReady:
-          access.perks_ready,
-
-        memberCardDatabaseReady:
-          memberCard.databaseReady,
-
-        memberCardCreated:
-          memberCard.cardCreated,
-
-        allowanceDatabaseReady:
-          allowanceFunding.databaseReady,
-
-        fundableAllowanceCount:
-          allowanceFunding
-            .fundableCount,
-
-        fundableAllowanceAmount:
-          allowanceFunding
-            .fundableAmount,
-
-        memberAllowanceEarned:
-          summary
-            .memberAllowanceEarned,
-
-        memberAllowancePaid:
-          summary
-            .memberAllowancePaid,
-
-        memberAllowanceAvailable:
-          summary
-            .memberAllowanceAvailable,
-
-        directReferralEarned:
-          summary
-            .totalDirectReferralEarned,
-
-        teamReferralEarned:
-          summary
-            .totalOverrideEarned,
-
-        ip:
-          getClientIp(
-            req
-          ),
-      }
-    );
-
-    /* ======================================================================
-       RESPONSE
-    ====================================================================== */
-
-    return ok(
-      res,
-      {
-        authenticated:
-          true,
-        entitlements: safeMember.entitlements,
-        membershipType: safeMember.membershipType,
-        isLifetimeFounder: safeMember.isLifetimeFounder,
-        ledgerSource: "clr",
-        legacyHistory,
-        historicalOpeningBalance,
-        founderPool: {
-          awarded: summary.founderPoolAwarded,
-          pending: summary.founderPoolPending,
-          paid: summary.founderPoolPaid,
-          payoutIntervalMonths: 3,
-          projectedPayout: null,
-          payoutEligible: null,
-          payoutVerificationRequired: true,
-        },
-
-        /* ================================================================
-           MEMBER
-        ================================================================= */
-
-        member:
-          safeMember,
-
-        profile:
-          buildProfilePayload(
-            member
-          ),
-
-        /* ================================================================
-           ACCESS PERKS
-        ================================================================= */
-
-        access,
-
-        accessPerks: {
-          ready:
-            access
-              .perks_ready,
-
-          status:
-            access
-              .member_status,
-
-          member_identifier:
-            access
-              .member_identifier,
-
-          synced_at:
-            access
-              .synced_at,
-
-          suspended_at:
-            access
-              .suspended_at,
-
-          sync_error:
-            access
-              .sync_error,
-
-          portal_url:
-            "/portal/benefits.html",
-        },
-
-        benefits: {
-          access_perks_ready:
-            access
-              .perks_ready,
-
-          benefits_ready:
-            access
-              .benefits_ready,
-
-          href:
-            "/portal/benefits.html",
-        },
-
-        /* ================================================================
-           MEMBER CARD BRIDGE
-
-           SAFE MEMBER-FACING DATA ONLY.
-
-           No Lithic:
-           - account holder token
-           - account token
-           - card token
-
-           is returned to the browser.
-        ================================================================= */
-
-        memberCard,
-
-        card:
-          memberCard,
-
-        /* ================================================================
-           PERSONAL ALLOWANCE FUNDING
-        ================================================================= */
-
+      funding:
         allowanceFunding,
 
-        allowance: {
-          earned:
-            summary
-              .memberAllowanceEarned,
+      href: CARD,
 
-          paid:
-            summary
-              .memberAllowancePaid,
+      fundEndpoint:
+        simulated
+          ? null
+          : "/api/cards/fund-allowance",
 
-          available:
-            summary
-              .memberAllowanceAvailable,
+      simulated
+    },
 
-          availableCents:
-            toCents(
-              summary
-                .memberAllowanceAvailable
-            ),
+    /* --------------------------------------------------------------------
+       REWARD HISTORY
+    -------------------------------------------------------------------- */
 
-          directEarned:
-            summary
-              .totalDirectReferralEarned,
+    rewardAccount,
 
-          teamEarned:
-            summary
-              .totalOverrideEarned,
+    rewards:
+      history.transactions,
 
-          funding:
-            allowanceFunding,
+    transactions:
+      history.transactions,
 
-          href:
-            DEFAULT_CARD_PATH,
+    payouts:
+      history.payouts,
 
-          fundEndpoint:
-            "/api/cards/fund-allowance",
-        },
+    membershipPayments:
+      history.payments,
 
-        /* ================================================================
-           REWARD ACCOUNT
+    cycles:
+      history.cycles,
 
-           Member-facing normalized account.
+    /* --------------------------------------------------------------------
+       DASHBOARD SUMMARY
+    -------------------------------------------------------------------- */
 
-           Growth Pool/company-building properties are stripped by
-           normalizeRewardAccount().
-        ================================================================= */
+    summary,
 
+    notices:
+      noticesFor(
+        row,
         rewardAccount,
+        access,
+        simulated
+      ),
 
-        /* ================================================================
-           REWARD ACTIVITY
-        ================================================================= */
+    /* --------------------------------------------------------------------
+       SUPPORT
+    -------------------------------------------------------------------- */
 
-        rewards:
-          transactions,
+    support: {
+      email:
+        "support@cardleorewards.com",
 
-        transactions,
+      phone: "",
 
-        payouts,
+      hours:
+        "Mon–Fri, 9:00 AM–6:00 PM",
 
-        /* ================================================================
-           MEMBERSHIP HISTORY
-        ================================================================= */
+      endpoint:
+        "/api/contact"
+    },
 
-        membershipPayments:
-          payments,
+    /* --------------------------------------------------------------------
+       NAVIGATION
+    -------------------------------------------------------------------- */
 
-        cycles,
+    links: {
+      portal: PORTAL,
+      card: CARD,
 
-        /* ================================================================
-           MEMBER SUMMARY
+      benefits:
+        "/portal/benefits.html",
 
-           Includes:
-           - Direct rewards
-           - Team rewards
-           - Personal allowance
-           - Reward totals
-           - Counts
+      rewards:
+        "/portal/rewards.html",
 
-           Does NOT include Growth Pool.
-        ================================================================= */
+      referrals:
+        "/portal/referrals.html",
 
-        summary,
+      memberCardApi:
+        simulated
+          ? null
+          : "/api/cards/member-card",
 
-        /* ================================================================
-           NOTICES
-        ================================================================= */
+      fundAllowanceApi:
+        simulated
+          ? null
+          : "/api/cards/fund-allowance"
+    },
 
-        notices,
+    /* --------------------------------------------------------------------
+       DATABASE READINESS
+    -------------------------------------------------------------------- */
 
-        /* ================================================================
-           SUPPORT
-        ================================================================= */
+    database: {
+      memberCards:
+        card.databaseReady,
 
-        support:
-          buildSupportPayload(),
+      allowanceTransactions:
+        allowanceFunding.databaseReady
+    },
 
-        /* ================================================================
-           LINKS
-        ================================================================= */
+    filters: {
+      limit
+    },
 
-        links: {
-          portal:
-            DEFAULT_PORTAL_PATH,
+    timezone: TIMEZONE,
 
-          card:
-            DEFAULT_CARD_PATH,
+    fetchedAt:
+      new Date(now()).toISOString(),
 
-          benefits:
-            "/portal/benefits.html",
+    /* --------------------------------------------------------------------
+       TESTING SCENARIO
+    -------------------------------------------------------------------- */
 
-          rewards:
-            "/portal/rewards.html",
+    ...(
+      view
+        ? {
+            scenarioId:
+              view.scenarioId,
 
-          referrals:
-            "/portal/referrals.html",
+            simulation:
+              view,
 
-          memberCardApi:
-            "/api/cards/member-card",
+            providerVerified: false,
 
-          fundAllowanceApi:
-            "/api/cards/fund-allowance",
-        },
+            productionVerified: false
+          }
+        : {}
+    )
+  };
+}
 
-        /* ================================================================
-           DATABASE READINESS
-        ================================================================= */
+/* ==========================================================================
+   TESTING CENTER REWARDS
+============================================================================ */
 
-        database: {
-          memberCards:
-            memberCard
-              .databaseReady,
+function testingPayload(
+  {
+    row,
+    context,
+    view
+  },
+  limit,
+  now
+) {
+  const earnings =
+    view.earnings;
 
-          allowanceTransactions:
-            allowanceFunding
-              .databaseReady,
-        },
+  /* ------------------------------------------------------------------------
+     FOUNDER POOL PAYOUTS
+  ------------------------------------------------------------------------ */
 
-        /* ================================================================
-           FILTERS
-        ================================================================= */
+  const paidPool =
+    view.awards
+      .filter(
+        award =>
+          award.kind === "founder_pool" &&
+          award.status === "paid"
+      )
+      .reduce(
+        (total, award) =>
+          total + award.amountCents,
+        0
+      );
 
-        filters: {
-          limit,
-        },
+  /* ------------------------------------------------------------------------
+     SIMULATED MEMBERSHIP PERIODS
+  ------------------------------------------------------------------------ */
 
-        /* ================================================================
-           TIMEZONE
-        ================================================================= */
+  const periods =
+    view.payments
+      .filter(
+        payment =>
+          ["monthly", "arrears"].includes(
+            payment.kind
+          )
+      )
+      .reduce(
+        (total, payment) =>
+          total + payment.periods.length,
+        0
+      );
 
-        timezone:
-          DEFAULT_TIMEZONE,
+  /* ------------------------------------------------------------------------
+     SIMULATED REWARD ACCOUNT
+  ------------------------------------------------------------------------ */
 
-        /* ================================================================
-           FETCHED AT
-        ================================================================= */
+  const account = {
+    memberId:
+      row.id,
 
-        fetchedAt:
-          new Date()
-            .toISOString(),
-      },
+    accountStatus:
+      view.member.benefitsActive
+        ? "active"
+        : "restricted",
 
-      "Rewards loaded successfully."
-    );
-  } catch (error) {
-    const status = Number(error?.status);
-    if ([401, 403, 503].includes(status)) {
-      if (status === 401) {
-        clearAuthCookies(res);
-        return unauthorized(res, "Please sign in to view your rewards.");
-      }
-      return res.status(status).json({ ok: false, success: false,
-        code: normalizeText(error.code) || "REWARDS_UNAVAILABLE",
-        message: status === 403 ? "Your membership does not allow this request."
-          : "Unable to verify your rewards right now. Please try again." });
+    totalCardleoAllocated:
+      periods *
+      PROGRAM_RULES.monthlyAllocation.cardLeoCents /
+      100,
+
+    totalMemberRevenueProcessed:
+      view.payments.reduce(
+        (total, payment) =>
+          total + payment.amountCents,
+        0
+      ) / 100,
+
+    totalDirectReferralEarned:
+      earnings.directCents / 100,
+
+    totalOverrideEarned:
+      earnings.secondLevelCents / 100,
+
+    totalRecruitmentBonusEarned:
+      earnings.bonusCents / 100,
+
+    totalRewardsEarned:
+      earnings.lifetimeCents / 100,
+
+    totalRewardsPaid:
+      earnings.paidCents / 100,
+
+    companyBuildingPending:
+      (
+        earnings.founderPoolCents -
+        paidPool
+      ) / 100,
+
+    companyBuildingReleased:
+      paidPool / 100,
+
+    rewardTotalsCentsByStatus: {
+      held:
+        earnings.heldCents,
+
+      available:
+        earnings.availableCents,
+
+      reserved: 0,
+
+      processing: 0,
+
+      paid:
+        earnings.paidCents,
+
+      reversed: 0
     }
-    logRequestError(req, { code: "PORTAL_REWARDS_FAILED" }, { scope: "portal_rewards_unexpected" });
-    return serverError(res, "Something went wrong while loading member rewards.");
-  }
+  };
+
+  /* ------------------------------------------------------------------------
+     SIMULATED REWARD TRANSACTIONS
+  ------------------------------------------------------------------------ */
+
+  const transactions =
+    view.awards.map(
+      award => ({
+        id:
+          award.id,
+
+        title:
+          "Simulated " +
+          title(award.kind) +
+          " Reward",
+
+        description:
+          "Testing Center award",
+
+        type:
+          AWARD_TYPES[award.kind],
+
+        status:
+          award.status === "paid"
+            ? "paid"
+            : award.eligibility?.eligible
+              ? "available"
+              : "held",
+
+        awardStatus:
+          award.status,
+
+        amount:
+          award.amountCents / 100,
+
+        currencyCode: "USD",
+
+        postedAt:
+          date(award.createdAt),
+
+        createdAt:
+          date(award.createdAt),
+
+        referenceId:
+          award.sourceId,
+
+        ledgerSource:
+          "simulation",
+
+        simulated: true,
+
+        metadata: {
+          simulated: true
+        }
+      })
+    );
+
+  /* ------------------------------------------------------------------------
+     SIMULATED PAYOUT HISTORY
+  ------------------------------------------------------------------------ */
+
+  const payouts =
+    view.awards
+      .filter(
+        award =>
+          award.status === "paid"
+      )
+      .map(
+        award => ({
+          id:
+            "simulation:payout:" +
+            award.id,
+
+          payoutType:
+            award.kind,
+
+          payoutStatus:
+            "simulated_paid",
+
+          amount:
+            award.amountCents / 100,
+
+          paidAt:
+            date(award.paidAt),
+
+          createdAt:
+            date(award.paidAt),
+
+          externalPayoutId: "",
+
+          ledgerSource:
+            "simulation",
+
+          simulated: true
+        })
+      );
+
+  /* ------------------------------------------------------------------------
+     SIMULATED MEMBERSHIP PAYMENT HISTORY
+  ------------------------------------------------------------------------ */
+
+  const payments =
+    view.payments.map(
+      payment => ({
+        id:
+          payment.paymentId,
+
+        paymentKind:
+          payment.kind,
+
+        paymentStatus:
+          "simulated_paid",
+
+        amountCharged:
+          payment.amountCents / 100,
+
+        billingPeriodStarts:
+          payment.periods,
+
+        paidAt:
+          date(payment.paidAt),
+
+        createdAt:
+          date(payment.paidAt),
+
+        externalPaymentId: "",
+
+        refundedAmount: 0,
+
+        ledgerSource:
+          "simulation",
+
+        simulated: true
+      })
+    );
+
+  /* ------------------------------------------------------------------------
+     FILTER VISIBLE HISTORY
+  ------------------------------------------------------------------------ */
+
+  const history = {
+    transactions:
+      newest(
+        transactions,
+        ["postedAt", "createdAt"],
+        limit
+      ),
+
+    payouts:
+      newest(
+        payouts,
+        ["paidAt"],
+        limit
+      ),
+
+    payments:
+      newest(
+        payments,
+        ["paidAt"],
+        limit
+      ),
+
+    cycles: []
+  };
+
+  /* ------------------------------------------------------------------------
+     BUILD TEST MEMBER PROFILE
+  ------------------------------------------------------------------------ */
+
+  const access =
+    accessPayload({}, false);
+
+  const member =
+    memberPayload(
+      row,
+      context.entitlements,
+      access,
+      false,
+      view
+    );
+
+  /* ------------------------------------------------------------------------
+     RETURN TESTING REWARDS RESPONSE
+  ------------------------------------------------------------------------ */
+
+  return payload({
+    row,
+
+    member,
+
+    access,
+
+    account,
+
+    history,
+
+    limit,
+
+    now,
+
+    view,
+
+    legacy: {
+      historicalOnly: true,
+      ledgerSource: "legacy_history",
+      mergedIntoCurrentBalances: false,
+      available: false,
+      rewardAccount: null,
+      transactions: [],
+      payouts: [],
+      membershipPayments: [],
+      cycles: []
+    },
+
+    cardState: {
+      available: false,
+      data: null
+    },
+
+    allowanceState: {
+      available: false,
+      data: []
+    }
+  });
 }
 
-return handler;
+/* ==========================================================================
+   MAIN REWARDS HANDLER
+============================================================================ */
+
+export function createPortalRewardsHandler({
+  env = process.env,
+
+  authenticate = null,
+
+  getClient = async () =>
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
+
+  getDashboard =
+    loadRewardDashboard,
+
+  verifyTesting = () =>
+    requireTestingEnvironment({ env }),
+
+  now = () => Date.now()
+} = {}) {
+  return async function handler(req, res) {
+    /* --------------------------------------------------------------------
+       RESPONSE HEADERS
+    -------------------------------------------------------------------- */
+
+    setNoStore(res);
+
+    res.setHeader(
+      "Vary",
+      "Cookie, Authorization"
+    );
+
+    res.setHeader(
+      "CDN-Cache-Control",
+      "no-store"
+    );
+
+    res.setHeader(
+      "Vercel-CDN-Cache-Control",
+      "no-store"
+    );
+
+    /* --------------------------------------------------------------------
+       REQUEST METHOD
+    -------------------------------------------------------------------- */
+
+    if (req.method !== "GET") {
+      return methodNotAllowed(
+        res,
+        ["GET"],
+        "Method not allowed. Use GET."
+      );
+    }
+
+    try {
+      logRequestStart(req, {
+        scope: "portal_rewards"
+      });
+
+      /* ------------------------------------------------------------------
+         REQUEST LIMIT
+      ------------------------------------------------------------------ */
+
+      const requestedLimit =
+        Number(req.query?.limit);
+
+      const limit =
+        Number.isFinite(requestedLimit) &&
+        requestedLimit >= 1
+          ? Math.min(
+              Math.floor(requestedLimit),
+              MAX_LIMIT
+            )
+          : DEFAULT_LIMIT;
+
+      /* ==================================================================
+         TESTING CENTER ACCOUNT
+      ================================================================== */
+
+      const testing =
+        await getTestingMemberView(
+          req,
+          {
+            env,
+            verifyTesting,
+            now
+          }
+        );
+
+      if (testing) {
+        return ok(
+          res,
+
+          testingPayload(
+            testing,
+            limit,
+            now
+          ),
+
+          "Testing rewards loaded successfully."
+        );
+      }
+
+      /* ==================================================================
+         PRODUCTION MEMBER AUTHENTICATION
+      ================================================================== */
+
+      const client =
+        await getClient();
+
+      const verify =
+        authenticate ||
+        createMemberEntitlements({
+          env,
+
+          getClient:
+            async () => client,
+
+          now
+        }).getAuthenticatedMember;
+
+      const context =
+        await verify(req);
+
+      const entitlements =
+        context?.entitlements;
+
+      /* ------------------------------------------------------------------
+         VERIFY MEMBERSHIP ENTITLEMENTS
+      ------------------------------------------------------------------ */
+
+      const requiredFields = [
+        "membershipActive",
+        "canAccessPortal",
+        "canUseBenefits",
+        "isLifetimeFounder",
+        "requiresMonthlyPayment"
+      ];
+
+      if (
+        !context?.member?.id ||
+        !object(entitlements) ||
+        ![
+          "regular",
+          "founder"
+        ].includes(entitlements.membershipType) ||
+        requiredFields.some(
+          key =>
+            typeof entitlements[key] !== "boolean"
+        )
+      ) {
+        throw unavailable();
+      }
+
+      /* ==================================================================
+         LOAD AUTHENTICATED MEMBER
+      ================================================================== */
+
+      const {
+        data: row,
+        error
+      } = await client
+        .from("signups")
+        .select("*")
+        .eq(
+          "id",
+          context.member.id
+        )
+        .limit(1)
+        .maybeSingle();
+
+      if (
+        error ||
+        row?.id !== context.member.id
+      ) {
+        throw unavailable();
+      }
+
+      /* ------------------------------------------------------------------
+         TEST ACCOUNT RESTRICTION
+      ------------------------------------------------------------------ */
+
+      if (
+        status(row.source) === "testing-center" ||
+        status(row.email).endsWith(
+          "@cardleo-test.invalid"
+        )
+      ) {
+        return res.status(403).json({
+          ok: false,
+          success: false,
+          code: "TESTING_MEMBER_UNAVAILABLE",
+          message: "This testing account is unavailable."
+        });
+      }
+
+      /* ------------------------------------------------------------------
+         MEMBERSHIP SNAPSHOT VALIDATION
+      ------------------------------------------------------------------ */
+
+      const membershipFields = [
+        "status",
+        "payment_status",
+        "membership_status",
+        "approval_status",
+        "account_status"
+      ];
+
+      for (const key of membershipFields) {
+        if (
+          status(row[key]) !==
+          status(context.member[key])
+        ) {
+          throw unavailable();
+        }
+      }
+
+      /* ------------------------------------------------------------------
+         MEMBER ACCESS
+      ------------------------------------------------------------------ */
+
+      const active =
+        entitled(
+          row,
+          entitlements
+        );
+
+      const access =
+        accessPayload(
+          row,
+          active
+        );
+
+      const member =
+        memberPayload(
+          row,
+          entitlements,
+          access,
+          active
+        );
+
+      /* ------------------------------------------------------------------
+         INACTIVE MEMBERSHIP
+      ------------------------------------------------------------------ */
+
+      if (!active) {
+        const founder =
+          entitlements.membershipType === "founder";
+
+        const requiresPayment =
+          !founder &&
+          entitlements.canAccessPortal &&
+          entitlements.requiresMonthlyPayment &&
+          !entitlements.membershipActive;
+
+        return forbidden(
+          res,
+
+          founder
+            ? "Your founder membership requires review."
+            : "Your membership is not currently active.",
+
+          {
+            authenticated: true,
+
+            member,
+
+            entitlements:
+              member.entitlements,
+
+            requiresPayment,
+
+            requires_payment:
+              requiresPayment,
+
+            redirectTo:
+              founder
+                ? "/founders.html"
+                : "/signup.html?status=payment_required"
+          }
+        );
+      }
+
+      /* ==================================================================
+         LOAD PRODUCTION FINANCIAL INFORMATION
+      ================================================================== */
+
+      const queryLimit =
+        Math.max(
+          limit,
+          DEFAULT_LIMIT
+        );
+
+      const [
+        dashboard,
+        legacy,
+        cardState,
+        allowanceState
+      ] = await Promise.all([
+        getDashboard(
+          {
+            memberId: row.id
+          },
+          {
+            recentLimit: queryLimit
+          }
+        ),
+
+        legacyHistory(
+          client,
+          row,
+          queryLimit
+        ),
+
+        optional(
+          client,
+          "member_cards",
+          row,
+          queryLimit,
+          true
+        ),
+
+        optional(
+          client,
+          "allowance_transactions",
+          row,
+          queryLimit
+        )
+      ]);
+
+      /* ------------------------------------------------------------------
+         VALIDATE PRODUCTION FINANCIAL LEDGER
+      ------------------------------------------------------------------ */
+
+      verifyDashboard(
+        dashboard,
+        row,
+        entitlements
+      );
+
+      /* ------------------------------------------------------------------
+         NORMALIZE REWARD ACTIVITY
+      ------------------------------------------------------------------ */
+
+      const history = {
+        transactions:
+          newest(
+            dashboard.recentTransactions.map(transaction),
+            ["postedAt", "createdAt"],
+            limit
+          ),
+
+        payouts:
+          newest(
+            dashboard.recentPayouts.map(payout),
+            ["paidAt", "createdAt"],
+            limit
+          ),
+
+        payments:
+          newest(
+            dashboard.recentPayments.map(payment),
+            ["paidAt", "createdAt"],
+            limit
+          ),
+
+        cycles:
+          newest(
+            dashboard.cycles.map(cycle),
+            ["cycleStartDate", "createdAt"],
+            limit
+          )
+      };
+
+      /* ==================================================================
+         BUILD COMPLETE REWARDS RESPONSE
+      ================================================================== */
+
+      const result =
+        payload({
+          row,
+
+          member,
+
+          access,
+
+          account:
+            dashboard.account,
+
+          history,
+
+          legacy,
+
+          cardState,
+
+          allowanceState,
+
+          limit,
+
+          now
+        });
+
+      /* ------------------------------------------------------------------
+         SUCCESS LOG
+      ------------------------------------------------------------------ */
+
+      logRequestSuccess(req, {
+        scope: "portal_rewards",
+
+        memberId:
+          row.id,
+
+        transactionCount:
+          history.transactions.length
+      });
+
+      return ok(
+        res,
+
+        result,
+
+        "Rewards loaded successfully."
+      );
+    } catch (error) {
+      /* ==================================================================
+         ERROR HANDLING
+      ================================================================== */
+
+      const http =
+        Number(error?.status);
+
+      if (http === 401) {
+        clearAuthCookies(res);
+
+        return unauthorized(
+          res,
+
+          "Please sign in to view your rewards."
+        );
+      }
+
+      if ([403, 503].includes(http)) {
+        return res.status(http).json({
+          ok: false,
+
+          success: false,
+
+          code:
+            text(error.code) ||
+            "REWARDS_UNAVAILABLE",
+
+          message:
+            http === 403
+              ? "Your membership does not allow this request."
+              : "Unable to verify your rewards right now. Please try again."
+        });
+      }
+
+      logRequestError(
+        req,
+
+        {
+          code: "PORTAL_REWARDS_FAILED"
+        },
+
+        {
+          scope: "portal_rewards_unexpected"
+        }
+      );
+
+      return serverError(
+        res,
+
+        "Something went wrong while loading member rewards."
+      );
+    }
+  };
 }
+
+/* ==========================================================================
+   DEFAULT EXPORT
+============================================================================ */
 
 export default createPortalRewardsHandler();

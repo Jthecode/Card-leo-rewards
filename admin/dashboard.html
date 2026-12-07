@@ -1,1604 +1,4659 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Admin Dashboard | Card Leo Rewards</title>
-<meta name="description" content="Card Leo Rewards administration dashboard for members, payments, referrals, rewards, allowance cards, Growth Pool, Access Perks, support, and platform operations.">
-<meta name="theme-color" content="#030303">
-<meta name="robots" content="noindex, nofollow">
-<meta name="referrer" content="no-referrer">
-<link rel="stylesheet" href="/style.css">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet">
+  <meta charset="UTF-8">
 
-<style>
-:root {
-  --admin-black:#030303;
-  --admin-bg:#070707;
-  --admin-panel:rgba(14,14,14,.94);
-  --admin-panel-2:rgba(20,20,20,.92);
-  --admin-gold:#e7b64f;
-  --admin-gold-2:#f7d98b;
-  --admin-gold-3:#a66f10;
-  --admin-white:#f8f3e7;
-  --admin-muted:rgba(248,243,231,.68);
-  --admin-muted-2:rgba(248,243,231,.46);
-  --admin-line:rgba(231,182,79,.18);
-  --admin-line-soft:rgba(255,255,255,.08);
-  --admin-green:#48f06b;
-  --admin-red:#ff7676;
-  --admin-blue:#7ec8ff;
-  --admin-yellow:#ffd166;
-  --admin-purple:#c7a8ff;
-  --admin-shadow:0 30px 90px rgba(0,0,0,.62);
-  --sidebar-width:284px;
-}
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+  >
 
-* { box-sizing:border-box; }
-html { scroll-behavior:smooth; }
-body {
-  margin:0;
-  min-height:100vh;
-  font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  color:var(--admin-white);
-  background:
-    radial-gradient(circle at 83% 7%,rgba(231,182,79,.13),transparent 26%),
-    radial-gradient(circle at 40% 100%,rgba(126,200,255,.07),transparent 28%),
-    linear-gradient(180deg,#030303 0%,#080808 48%,#010101 100%);
-}
-body.menu-open { overflow:hidden; }
-a { color:inherit;text-decoration:none; }
-button,input,select { font:inherit; }
-button { cursor:pointer; }
-button:disabled { cursor:not-allowed;opacity:.62; }
+  <title>Admin Dashboard | Card Leo Rewards</title>
 
-.admin-shell {
-  min-height:100vh;
-  display:grid;
-  grid-template-columns:var(--sidebar-width) minmax(0,1fr);
-  background:
-    linear-gradient(90deg,rgba(255,255,255,.026) 1px,transparent 1px),
-    radial-gradient(circle at 70% 30%,rgba(231,182,79,.055),transparent 30%);
-  background-size:94px 94px,auto;
-}
-.admin-sidebar {
-  position:sticky;top:0;height:100vh;overflow-y:auto;
-  padding:26px 18px;border-right:1px solid var(--admin-line);
-  background:radial-gradient(circle at top,rgba(231,182,79,.13),transparent 30%),rgba(0,0,0,.82);
-  backdrop-filter:blur(20px);z-index:50;
-}
-.admin-brand { display:flex;align-items:center;gap:13px;padding:4px 7px 24px; }
-.admin-brand-mark {
-  width:52px;height:52px;flex:0 0 auto;display:grid;place-items:center;
-  border-radius:17px;border:1px solid rgba(231,182,79,.34);
-  background:radial-gradient(circle at top,rgba(247,217,139,.25),transparent 48%),linear-gradient(145deg,#101010,#000);
-  color:var(--admin-gold-2);font-weight:900;letter-spacing:.08em;
-  box-shadow:0 0 26px rgba(231,182,79,.16);
-}
-.admin-brand-copy { min-width:0; }
-.admin-brand-copy strong {
-  display:block;color:var(--admin-white);
-  font-family:"Playfair Display",Georgia,serif;font-size:1.08rem;line-height:1.05;
-}
-.admin-brand-copy span {
-  display:block;margin-top:5px;color:var(--admin-gold);font-size:.68rem;
-  font-weight:900;text-transform:uppercase;letter-spacing:.14em;
-}
-.nav-heading {
-  margin:16px 10px 8px;color:var(--admin-muted-2);
-  font-size:.68rem;font-weight:900;letter-spacing:.15em;text-transform:uppercase;
-}
-.admin-nav { display:grid;gap:5px; }
-.admin-nav-link,.admin-logout {
-  width:100%;min-height:48px;display:flex;align-items:center;gap:12px;
-  padding:0 14px;border-radius:13px;border:1px solid transparent;
-  background:transparent;color:rgba(248,243,231,.78);font-weight:750;text-align:left;
-  transition:background .2s ease,color .2s ease,border-color .2s ease;
-}
-.admin-nav-link:hover,.admin-logout:hover {
-  background:rgba(255,255,255,.045);
-  border-color:rgba(231,182,79,.14);color:var(--admin-gold-2);
-}
-.admin-nav-link.is-active {
-  color:#070707;background:linear-gradient(135deg,#f7d98b 0%,#d89a22 55%,#99640b 100%);
-  box-shadow:0 15px 38px rgba(216,154,34,.24);
-}
-.nav-icon { width:22px;flex:0 0 auto;text-align:center; }
-.sidebar-status {
-  margin-top:24px;padding:16px;border-radius:18px;
-  border:1px solid rgba(231,182,79,.17);background:rgba(255,255,255,.035);
-}
-.sidebar-status span {
-  display:block;color:var(--admin-muted-2);font-size:.68rem;font-weight:900;
-  letter-spacing:.12em;text-transform:uppercase;
-}
-.sidebar-status strong { display:block;margin-top:7px;color:var(--admin-gold-2);font-size:.98rem; }
-.sidebar-status p { margin:8px 0 0;color:var(--admin-muted);font-size:.78rem;line-height:1.5; }
+  <meta
+    name="description"
+    content="Card Leo Rewards administration dashboard, member management, financial operations and platform testing."
+  >
 
-.mobile-topbar,.mobile-nav,.mobile-backdrop { display:none; }
-.admin-main { min-width:0;padding:26px 28px 48px; }
-.admin-container { width:min(100%,1500px);margin:0 auto; }
-.main-header { display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px; }
-.main-header-copy { min-width:0; }
-.main-header-copy span {
-  display:block;color:var(--admin-gold);font-size:.72rem;font-weight:900;
-  letter-spacing:.14em;text-transform:uppercase;
-}
-.main-header-copy h1 {
-  margin:6px 0 0;font-family:"Playfair Display",Georgia,serif;
-  font-size:clamp(1.8rem,4vw,2.75rem);line-height:1;letter-spacing:-.045em;
-}
-.main-header-actions { display:flex;flex-wrap:wrap;gap:10px; }
-.btn {
-  min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  padding:0 16px;border-radius:999px;border:1px solid rgba(231,182,79,.19);
-  background:rgba(255,255,255,.04);color:var(--admin-white);font-weight:800;transition:.2s ease;
-}
-.btn:hover { border-color:rgba(247,217,139,.4);background:rgba(255,255,255,.065); }
-.btn-primary {
-  color:#080808;border-color:transparent;
-  background:linear-gradient(135deg,#f7d98b 0%,#d89a22 52%,#8b5b0b 100%);
-  box-shadow:0 16px 40px rgba(216,154,34,.22);
-}
-.status-banner {
-  display:none;margin-bottom:18px;padding:14px 16px;border-radius:16px;
-  border:1px solid var(--admin-line);background:rgba(255,255,255,.035);
-  color:var(--admin-muted);line-height:1.55;
-}
-.status-banner.show { display:block; }
-.status-banner.success {
-  color:#c9ffdf;border-color:rgba(72,240,107,.22);background:rgba(72,240,107,.08);
-}
-.status-banner.error {
-  color:#ffd2d8;border-color:rgba(255,118,118,.22);background:rgba(255,118,118,.08);
-}
-.panel {
-  border-radius:24px;border:1px solid var(--admin-line);
-  background:
-    radial-gradient(circle at top right,rgba(231,182,79,.09),transparent 34%),
-    linear-gradient(180deg,rgba(18,18,18,.95),rgba(4,4,4,.96));
-  box-shadow:var(--admin-shadow);
-}
-.panel-inner { padding:22px; }
-.hero { margin-bottom:20px; }
-.hero-grid {
-  display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,.55fr);
-  gap:20px;align-items:stretch;
-}
-.hero-main { min-height:300px;display:flex;flex-direction:column;justify-content:center; }
-.eyebrow {
-  display:inline-flex;align-items:center;gap:9px;width:fit-content;margin-bottom:15px;
-  color:var(--admin-gold);font-size:.72rem;font-weight:900;letter-spacing:.16em;text-transform:uppercase;
-}
-.eyebrow::before {
-  content:"";width:30px;height:1px;
-  background:linear-gradient(90deg,var(--admin-gold),transparent);
-}
-.hero-main h2 {
-  margin:0;max-width:820px;font-family:"Playfair Display",Georgia,serif;
-  font-size:clamp(2.3rem,5vw,4.15rem);line-height:.97;letter-spacing:-.055em;
-}
-.hero-main h2 span { color:var(--admin-gold); }
-.hero-main p { max-width:820px;margin:16px 0 0;color:var(--admin-muted);line-height:1.7; }
-.hero-actions { display:flex;flex-wrap:wrap;gap:10px;margin-top:24px; }
-.command-status { display:grid;grid-template-columns:1fr;gap:12px; }
-.command-status-card {
-  padding:17px;border-radius:17px;border:1px solid var(--admin-line-soft);
-  background:rgba(255,255,255,.035);
-}
-.command-status-card small {
-  display:block;color:var(--admin-muted-2);font-size:.67rem;
-  font-weight:900;letter-spacing:.12em;text-transform:uppercase;
-}
-.command-status-card strong { display:block;margin-top:7px;color:var(--admin-white); }
-.section-heading {
-  display:flex;justify-content:space-between;align-items:flex-end;gap:15px;margin:26px 0 14px;
-}
-.section-heading h2 { margin:0;font-size:1.18rem;letter-spacing:-.025em; }
-.section-heading p { margin:6px 0 0;color:var(--admin-muted);font-size:.88rem; }
+  <meta name="theme-color" content="#030303">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
 
-.kpi-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px; }
-.kpi-card {
-  min-height:166px;padding:19px;border-radius:20px;border:1px solid var(--admin-line);
-  background:rgba(255,255,255,.035);position:relative;overflow:hidden;
-}
-.kpi-card::after {
-  content:"";position:absolute;width:100px;height:100px;right:-40px;top:-40px;
-  border-radius:999px;background:rgba(231,182,79,.08);
-}
-.kpi-top { display:flex;align-items:center;justify-content:space-between;gap:10px; }
-.kpi-label { color:var(--admin-muted);font-size:.83rem;font-weight:750; }
-.kpi-value {
-  margin-top:20px;font-size:clamp(1.8rem,4vw,2.6rem);line-height:1;
-  font-weight:900;letter-spacing:-.045em;
-}
-.kpi-subtext { margin-top:10px;color:var(--admin-muted-2);font-size:.78rem;line-height:1.5; }
-.pill {
-  display:inline-flex;align-items:center;justify-content:center;min-height:29px;padding:0 10px;
-  border-radius:999px;font-size:.68rem;font-weight:900;letter-spacing:.07em;text-transform:uppercase;
-}
-.pill.gold { color:var(--admin-gold-2);background:rgba(231,182,79,.12); }
-.pill.green { color:#baffd1;background:rgba(72,240,107,.1); }
-.pill.red { color:#ffd0d7;background:rgba(255,118,118,.1); }
-.pill.blue { color:#c9e9ff;background:rgba(126,200,255,.1); }
-.pill.yellow { color:#ffeaa9;background:rgba(255,209,102,.1); }
-.pill.purple { color:#eadfff;background:rgba(199,168,255,.1); }
+  <link rel="stylesheet" href="/style.css">
 
-.dashboard-grid {
-  display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);gap:16px;
-}
-.card-header { display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px; }
-.card-header h3 { margin:0;font-size:1.04rem; }
-.card-header p { margin:6px 0 0;color:var(--admin-muted);font-size:.84rem;line-height:1.55; }
-.data-list { display:grid;gap:10px; }
-.data-row {
-  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;padding:14px;
-  border-radius:15px;border:1px solid var(--admin-line-soft);background:rgba(255,255,255,.026);
-}
-.data-row-main { min-width:0; }
-.data-row-title {
-  margin:0;overflow:hidden;text-overflow:ellipsis;color:var(--admin-white);font-size:.89rem;font-weight:800;
-}
-.data-row-meta {
-  margin:6px 0 0;color:var(--admin-muted);font-size:.75rem;line-height:1.55;word-break:break-word;
-}
-.empty-state {
-  padding:28px 18px;border-radius:15px;border:1px dashed rgba(255,255,255,.13);
-  color:var(--admin-muted);text-align:center;line-height:1.6;
-}
-.health-list { display:grid;gap:10px; }
-.health-row {
-  display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px;
-  border-radius:14px;border:1px solid var(--admin-line-soft);background:rgba(255,255,255,.027);
-}
-.health-row span { color:var(--admin-muted);font-size:.83rem; }
-.health-row strong { text-align:right;font-size:.8rem; }
-.health-good { color:var(--admin-green); }
-.health-warning { color:var(--admin-yellow); }
-.health-error { color:var(--admin-red); }
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-.quick-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px; }
-.quick-card {
-  min-height:190px;display:flex;flex-direction:column;justify-content:space-between;gap:20px;
-  padding:18px;border-radius:19px;border:1px solid var(--admin-line);background:rgba(255,255,255,.033);
-}
-.quick-icon {
-  width:40px;height:40px;display:grid;place-items:center;border-radius:13px;
-  background:rgba(231,182,79,.1);color:var(--admin-gold-2);font-weight:900;
-}
-.quick-card h3 { margin:13px 0 0;font-size:.95rem; }
-.quick-card p { margin:7px 0 0;color:var(--admin-muted);font-size:.8rem;line-height:1.6; }
-.is-loading { position:relative;overflow:hidden; }
-.is-loading::after {
-  content:"";position:absolute;inset:0;transform:translateX(-100%);
-  background:linear-gradient(90deg,transparent,rgba(255,255,255,.035),transparent);
-  animation:adminShimmer 1.2s infinite;
-}
-@keyframes adminShimmer { to { transform:translateX(100%); } }
-.admin-footer { padding:32px 0 8px;color:var(--admin-muted-2);text-align:center;font-size:.75rem; }
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
+    rel="stylesheet"
+  >
 
-@media(max-width:1250px) {
-  .kpi-grid,.quick-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
-@media(max-width:1080px) {
-  .admin-shell { grid-template-columns:1fr; }
-  .admin-sidebar { display:none; }
-  .mobile-topbar {
-    position:sticky;top:0;z-index:100;display:flex;align-items:center;justify-content:space-between;
-    gap:12px;min-height:68px;padding:max(10px,env(safe-area-inset-top)) 16px 10px;
-    border-bottom:1px solid var(--admin-line);background:rgba(0,0,0,.92);backdrop-filter:blur(18px);
-  }
-  .mobile-brand { display:flex;align-items:center;gap:10px; }
-  .mobile-brand-mark {
-    width:40px;height:40px;display:grid;place-items:center;border-radius:13px;
-    border:1px solid rgba(231,182,79,.27);color:var(--admin-gold-2);font-weight:900;
-    background:rgba(255,255,255,.035);
-  }
-  .mobile-brand strong { font-size:.9rem; }
-  .mobile-menu-button {
-    width:43px;height:43px;border-radius:13px;border:1px solid var(--admin-line);
-    background:rgba(255,255,255,.035);color:var(--admin-white);
-  }
-  .mobile-backdrop { position:fixed;inset:0;z-index:109;background:rgba(0,0,0,.74);backdrop-filter:blur(4px); }
-  .mobile-backdrop.show { display:block; }
-  .mobile-nav {
-    position:fixed;top:0;right:0;z-index:110;width:min(86vw,340px);height:100vh;overflow-y:auto;
-    padding:max(22px,env(safe-area-inset-top)) 17px 28px;border-left:1px solid var(--admin-line);
-    background:radial-gradient(circle at top,rgba(231,182,79,.13),transparent 27%),#060606;
-    box-shadow:-30px 0 80px rgba(0,0,0,.65);
-  }
-  .mobile-nav.show { display:block; }
-  .mobile-nav-header { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:20px; }
-  .mobile-nav-header strong { color:var(--admin-gold-2); }
-  .mobile-nav-close {
-    width:40px;height:40px;border-radius:12px;border:1px solid var(--admin-line);
-    background:rgba(255,255,255,.035);color:var(--admin-white);
-  }
-  .hero-grid,.dashboard-grid { grid-template-columns:1fr; }
-}
-@media(max-width:720px) {
-  .admin-main { padding:15px 12px 36px; }
-  .main-header { align-items:flex-start;flex-direction:column; }
-  .main-header-actions { width:100%; }
-  .main-header-actions .btn { flex:1; }
-  .panel { border-radius:19px; }
-  .panel-inner { padding:17px; }
-  .hero-main { min-height:auto; }
-  .hero-main h2 { font-size:2.25rem; }
-  .hero-actions { display:grid; }
-  .hero-actions .btn { width:100%; }
-  .kpi-grid,.quick-grid { grid-template-columns:1fr; }
-  .section-heading { align-items:flex-start;flex-direction:column; }
-  .data-row { grid-template-columns:1fr; }
-}
-@media(max-width:390px) {
-  .admin-main { padding-left:9px;padding-right:9px; }
-  .panel-inner { padding:15px; }
-  .hero-main h2 { font-size:2rem; }
-}
-</style>
+  <style>
+
+    /* ======================================================
+       FILE 128 — CARD LEO ADMIN DASHBOARD
+    ====================================================== */
+
+    :root {
+      --admin-black: #030303;
+      --admin-bg: #070707;
+      --admin-panel: rgba(14,14,14,.94);
+      --admin-panel-2: rgba(20,20,20,.92);
+
+      --admin-gold: #e7b64f;
+      --admin-gold-2: #f7d98b;
+      --admin-gold-3: #a66f10;
+
+      --admin-white: #f8f3e7;
+      --admin-muted: rgba(248,243,231,.68);
+      --admin-muted-2: rgba(248,243,231,.46);
+
+      --admin-line: rgba(231,182,79,.18);
+      --admin-line-soft: rgba(255,255,255,.08);
+
+      --admin-green: #48f06b;
+      --admin-red: #ff7676;
+      --admin-blue: #7ec8ff;
+      --admin-yellow: #ffd166;
+      --admin-purple: #c7a8ff;
+
+      --admin-shadow: 0 30px 90px rgba(0,0,0,.62);
+
+      --sidebar-width: 284px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+
+      font-family:
+        Inter,
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+
+      color: var(--admin-white);
+
+      background:
+        radial-gradient(
+          circle at 83% 7%,
+          rgba(231,182,79,.13),
+          transparent 26%
+        ),
+        radial-gradient(
+          circle at 40% 100%,
+          rgba(126,200,255,.07),
+          transparent 28%
+        ),
+        linear-gradient(
+          180deg,
+          #030303 0%,
+          #080808 48%,
+          #010101 100%
+        );
+    }
+
+    body.menu-open {
+      overflow: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: .62;
+    }
+
+    /* ======================================================
+       ADMIN SHELL
+    ====================================================== */
+
+    .admin-shell {
+      min-height: 100vh;
+
+      display: grid;
+
+      grid-template-columns:
+        var(--sidebar-width)
+        minmax(0,1fr);
+
+      background:
+        linear-gradient(
+          90deg,
+          rgba(255,255,255,.026) 1px,
+          transparent 1px
+        ),
+        radial-gradient(
+          circle at 70% 30%,
+          rgba(231,182,79,.055),
+          transparent 30%
+        );
+
+      background-size: 94px 94px, auto;
+    }
+
+    /* ======================================================
+       SIDEBAR
+    ====================================================== */
+
+    .admin-sidebar {
+      position: sticky;
+      top: 0;
+
+      height: 100vh;
+      overflow-y: auto;
+
+      padding: 26px 18px;
+
+      border-right:
+        1px solid var(--admin-line);
+
+      background:
+        radial-gradient(
+          circle at top,
+          rgba(231,182,79,.13),
+          transparent 30%
+        ),
+        rgba(0,0,0,.82);
+
+      backdrop-filter: blur(20px);
+      z-index: 50;
+    }
+
+    .admin-brand {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      padding: 4px 7px 24px;
+    }
+
+    .admin-brand-mark {
+      width: 52px;
+      height: 52px;
+      flex: 0 0 auto;
+
+      display: grid;
+      place-items: center;
+
+      border-radius: 17px;
+
+      border:
+        1px solid rgba(231,182,79,.34);
+
+      background:
+        radial-gradient(
+          circle at top,
+          rgba(247,217,139,.25),
+          transparent 48%
+        ),
+        linear-gradient(
+          145deg,
+          #101010,
+          #000
+        );
+
+      color: var(--admin-gold-2);
+      font-weight: 900;
+      letter-spacing: .08em;
+
+      box-shadow:
+        0 0 26px rgba(231,182,79,.16);
+    }
+
+    .admin-brand-copy {
+      min-width: 0;
+    }
+
+    .admin-brand-copy strong {
+      display: block;
+      color: var(--admin-white);
+
+      font-family:
+        "Playfair Display",
+        Georgia,
+        serif;
+
+      font-size: 1.08rem;
+      line-height: 1.05;
+    }
+
+    .admin-brand-copy span {
+      display: block;
+
+      margin-top: 5px;
+
+      color: var(--admin-gold);
+
+      font-size: .68rem;
+      font-weight: 900;
+
+      text-transform: uppercase;
+      letter-spacing: .14em;
+    }
+
+    .nav-heading {
+      margin: 16px 10px 8px;
+
+      color: var(--admin-muted-2);
+
+      font-weight: 900;
+      font-size: .68rem;
+
+      letter-spacing: .15em;
+      text-transform: uppercase;
+    }
+
+    .admin-nav {
+      display: grid;
+      gap: 5px;
+    }
+
+    .admin-nav-link,
+    .admin-logout {
+      width: 100%;
+      min-height: 48px;
+
+      display: flex;
+      align-items: center;
+      gap: 12px;
+
+      padding: 0 14px;
+
+      border-radius: 13px;
+      border: 1px solid transparent;
+
+      background: transparent;
+
+      color: rgba(248,243,231,.78);
+
+      font-weight: 750;
+      text-align: left;
+
+      transition:
+        background .2s ease,
+        color .2s ease,
+        border-color .2s ease;
+    }
+
+    .admin-nav-link:hover,
+    .admin-logout:hover {
+      background: rgba(255,255,255,.045);
+
+      border-color:
+        rgba(231,182,79,.14);
+
+      color: var(--admin-gold-2);
+    }
+
+    .admin-nav-link.is-active {
+      color: #070707;
+
+      background:
+        linear-gradient(
+          135deg,
+          #f7d98b 0%,
+          #d89a22 55%,
+          #99640b 100%
+        );
+
+      box-shadow:
+        0 15px 38px rgba(216,154,34,.24);
+    }
+
+    .nav-icon {
+      width: 22px;
+      flex: 0 0 auto;
+      text-align: center;
+    }
+
+    .sidebar-status {
+      margin-top: 24px;
+      padding: 16px;
+
+      border-radius: 18px;
+      border:
+        1px solid rgba(231,182,79,.17);
+
+      background:
+        rgba(255,255,255,.035);
+    }
+
+    .sidebar-status span {
+      display: block;
+
+      color: var(--admin-muted-2);
+
+      font-size: .68rem;
+      font-weight: 900;
+
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .sidebar-status strong {
+      display: block;
+
+      margin-top: 7px;
+
+      color: var(--admin-gold-2);
+      font-size: .98rem;
+    }
+
+    .sidebar-status p {
+      margin: 8px 0 0;
+
+      color: var(--admin-muted);
+
+      font-size: .78rem;
+      line-height: 1.5;
+    }
+
+    /* ======================================================
+       MOBILE NAVIGATION
+    ====================================================== */
+
+    .mobile-topbar,
+    .mobile-nav,
+    .mobile-backdrop {
+      display: none;
+    }
+
+    /* ======================================================
+       MAIN CONTENT
+    ====================================================== */
+
+    .admin-main {
+      min-width: 0;
+      padding: 26px 28px 48px;
+    }
+
+    .admin-container {
+      width: min(100%,1500px);
+      margin: 0 auto;
+    }
+
+    .main-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+
+    .main-header-copy {
+      min-width: 0;
+    }
+
+    .main-header-copy span {
+      display: block;
+
+      color: var(--admin-gold);
+
+      font-size: .72rem;
+      font-weight: 900;
+
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .main-header-copy h1 {
+      margin: 6px 0 0;
+
+      font-family:
+        "Playfair Display",
+        Georgia,
+        serif;
+
+      font-size:
+        clamp(1.8rem,4vw,2.75rem);
+
+      line-height: 1;
+      letter-spacing: -.045em;
+    }
+
+    .main-header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* ======================================================
+       BUTTONS
+    ====================================================== */
+
+    .btn {
+      min-height: 44px;
+
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+
+      gap: 8px;
+      padding: 0 16px;
+
+      border-radius: 999px;
+
+      border:
+        1px solid rgba(231,182,79,.19);
+
+      background:
+        rgba(255,255,255,.04);
+
+      color: var(--admin-white);
+
+      font-weight: 800;
+
+      transition: .2s ease;
+    }
+
+    .btn:hover {
+      border-color:
+        rgba(247,217,139,.4);
+
+      background:
+        rgba(255,255,255,.065);
+    }
+
+    .btn-primary {
+      color: #080808;
+      border-color: transparent;
+
+      background:
+        linear-gradient(
+          135deg,
+          #f7d98b 0%,
+          #d89a22 52%,
+          #8b5b0b 100%
+        );
+
+      box-shadow:
+        0 16px 40px rgba(216,154,34,.22);
+    }
+
+    /* ======================================================
+       STATUS MESSAGES
+    ====================================================== */
+
+    .status-banner {
+      display: none;
+
+      margin-bottom: 18px;
+
+      padding: 14px 16px;
+
+      border-radius: 16px;
+      border: 1px solid var(--admin-line);
+
+      background:
+        rgba(255,255,255,.035);
+
+      color: var(--admin-muted);
+      line-height: 1.55;
+    }
+
+    .status-banner.show {
+      display: block;
+    }
+
+    .status-banner.success {
+      color: #c9ffdf;
+
+      border-color:
+        rgba(72,240,107,.22);
+
+      background:
+        rgba(72,240,107,.08);
+    }
+
+    .status-banner.error {
+      color: #ffd2d8;
+
+      border-color:
+        rgba(255,118,118,.22);
+
+      background:
+        rgba(255,118,118,.08);
+    }
+
+    /* ======================================================
+       PANELS
+    ====================================================== */
+
+    .panel {
+      border-radius: 24px;
+      border: 1px solid var(--admin-line);
+
+      background:
+        radial-gradient(
+          circle at top right,
+          rgba(231,182,79,.09),
+          transparent 34%
+        ),
+        linear-gradient(
+          180deg,
+          rgba(18,18,18,.95),
+          rgba(4,4,4,.96)
+        );
+
+      box-shadow: var(--admin-shadow);
+    }
+
+    .panel-inner {
+      padding: 22px;
+    }
+
+    .hero {
+      margin-bottom: 20px;
+    }
+
+    .hero-grid {
+      display: grid;
+
+      grid-template-columns:
+        minmax(0,1.45fr)
+        minmax(300px,.55fr);
+
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .hero-main {
+      min-height: 300px;
+
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+
+      gap: 9px;
+
+      width: fit-content;
+      margin-bottom: 15px;
+
+      color: var(--admin-gold);
+
+      font-size: .72rem;
+      font-weight: 900;
+
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      content: "";
+
+      width: 30px;
+      height: 1px;
+
+      background:
+        linear-gradient(
+          90deg,
+          var(--admin-gold),
+          transparent
+        );
+    }
+
+    .hero-main h2 {
+      margin: 0;
+      max-width: 820px;
+
+      font-family:
+        "Playfair Display",
+        Georgia,
+        serif;
+
+      font-size:
+        clamp(2.3rem,5vw,4.15rem);
+
+      line-height: .97;
+      letter-spacing: -.055em;
+    }
+
+    .hero-main h2 span {
+      color: var(--admin-gold);
+    }
+
+    .hero-main p {
+      max-width: 820px;
+
+      margin: 16px 0 0;
+
+      color: var(--admin-muted);
+      line-height: 1.7;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+
+      gap: 10px;
+      margin-top: 24px;
+    }
+
+    .command-status {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .command-status-card {
+      padding: 17px;
+
+      border-radius: 17px;
+      border:
+        1px solid var(--admin-line-soft);
+
+      background:
+        rgba(255,255,255,.035);
+    }
+
+    .command-status-card small {
+      display: block;
+
+      color: var(--admin-muted-2);
+
+      font-size: .67rem;
+      font-weight: 900;
+
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .command-status-card strong {
+      display: block;
+      margin-top: 7px;
+
+      color: var(--admin-white);
+    }
+
+    /* ======================================================
+       SECTION HEADINGS
+    ====================================================== */
+
+    .section-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+
+      gap: 15px;
+      margin: 26px 0 14px;
+    }
+
+    .section-heading h2 {
+      margin: 0;
+      font-size: 1.18rem;
+      letter-spacing: -.025em;
+    }
+
+    .section-heading p {
+      margin: 6px 0 0;
+
+      color: var(--admin-muted);
+      font-size: .88rem;
+    }
+
+    /* ======================================================
+       KPI CARDS
+    ====================================================== */
+
+    .kpi-grid {
+      display: grid;
+
+      grid-template-columns:
+        repeat(4,minmax(0,1fr));
+
+      gap: 14px;
+    }
+
+    .kpi-card {
+      min-height: 166px;
+      padding: 19px;
+
+      border-radius: 20px;
+      border: 1px solid var(--admin-line);
+
+      background:
+        rgba(255,255,255,.035);
+
+      position: relative;
+      overflow: hidden;
+    }
+
+    .kpi-card::after {
+      content: "";
+
+      position: absolute;
+
+      width: 100px;
+      height: 100px;
+
+      right: -40px;
+      top: -40px;
+
+      border-radius: 999px;
+
+      background:
+        rgba(231,182,79,.08);
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+
+      gap: 10px;
+    }
+
+    .kpi-label {
+      color: var(--admin-muted);
+      font-size: .83rem;
+      font-weight: 750;
+    }
+
+    .kpi-value {
+      margin-top: 20px;
+
+      font-size:
+        clamp(1.8rem,4vw,2.6rem);
+
+      line-height: 1;
+
+      font-weight: 900;
+      letter-spacing: -.045em;
+    }
+
+    .kpi-subtext {
+      margin-top: 10px;
+
+      color: var(--admin-muted-2);
+
+      font-size: .78rem;
+      line-height: 1.5;
+    }
+
+    /* ======================================================
+       STATUS PILLS
+    ====================================================== */
+
+    .pill {
+      display: inline-flex;
+
+      align-items: center;
+      justify-content: center;
+
+      min-height: 29px;
+      padding: 0 10px;
+
+      border-radius: 999px;
+
+      font-size: .68rem;
+      font-weight: 900;
+
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+
+    .pill.gold {
+      color: var(--admin-gold-2);
+      background: rgba(231,182,79,.12);
+    }
+
+    .pill.green {
+      color: #baffd1;
+      background: rgba(72,240,107,.1);
+    }
+
+    .pill.red {
+      color: #ffd0d7;
+      background: rgba(255,118,118,.1);
+    }
+
+    .pill.blue {
+      color: #c9e9ff;
+      background: rgba(126,200,255,.1);
+    }
+
+    .pill.yellow {
+      color: #ffeaa9;
+      background: rgba(255,209,102,.1);
+    }
+
+    .pill.purple {
+      color: #eadfff;
+      background: rgba(199,168,255,.1);
+    }
+
+    /* ======================================================
+       DASHBOARD RECORDS
+    ====================================================== */
+
+    .dashboard-grid {
+      display: grid;
+
+      grid-template-columns:
+        minmax(0,1.2fr)
+        minmax(320px,.8fr);
+
+      gap: 16px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .card-header h3 {
+      margin: 0;
+      font-size: 1.04rem;
+    }
+
+    .card-header p {
+      margin: 6px 0 0;
+
+      color: var(--admin-muted);
+
+      font-size: .84rem;
+      line-height: 1.55;
+    }
+
+    .data-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .data-row {
+      display: grid;
+
+      grid-template-columns:
+        minmax(0,1fr)
+        auto;
+
+      gap: 14px;
+      padding: 14px;
+
+      border-radius: 15px;
+      border:
+        1px solid var(--admin-line-soft);
+
+      background:
+        rgba(255,255,255,.026);
+    }
+
+    .data-row-main {
+      min-width: 0;
+    }
+
+    .data-row-title {
+      margin: 0;
+
+      overflow: hidden;
+      text-overflow: ellipsis;
+
+      color: var(--admin-white);
+
+      font-size: .89rem;
+      font-weight: 800;
+    }
+
+    .data-row-meta {
+      margin: 6px 0 0;
+
+      color: var(--admin-muted);
+
+      font-size: .75rem;
+      line-height: 1.55;
+
+      word-break: break-word;
+    }
+
+    .empty-state {
+      padding: 28px 18px;
+
+      border-radius: 15px;
+
+      border:
+        1px dashed rgba(255,255,255,.13);
+
+      color: var(--admin-muted);
+      text-align: center;
+
+      line-height: 1.6;
+    }
+
+    /* ======================================================
+       HEALTH INDICATORS
+    ====================================================== */
+
+    .health-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .health-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+
+      gap: 12px;
+      padding: 13px;
+
+      border-radius: 14px;
+      border:
+        1px solid var(--admin-line-soft);
+
+      background:
+        rgba(255,255,255,.027);
+    }
+
+    .health-row span {
+      color: var(--admin-muted);
+      font-size: .83rem;
+    }
+
+    .health-row strong {
+      text-align: right;
+      font-size: .8rem;
+    }
+
+    .health-good {
+      color: var(--admin-green);
+    }
+
+    .health-warning {
+      color: var(--admin-yellow);
+    }
+
+    .health-error {
+      color: var(--admin-red);
+    }
+
+    /* ======================================================
+       QUICK ACTIONS AND TESTING CENTER
+    ====================================================== */
+
+    .quick-grid {
+      display: grid;
+
+      grid-template-columns:
+        repeat(4,minmax(0,1fr));
+
+      gap: 13px;
+    }
+
+    .quick-card {
+      min-height: 190px;
+
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+
+      gap: 20px;
+      padding: 18px;
+
+      border-radius: 19px;
+      border:
+        1px solid var(--admin-line);
+
+      background:
+        rgba(255,255,255,.033);
+    }
+
+    .quick-icon {
+      width: 40px;
+      height: 40px;
+
+      display: grid;
+      place-items: center;
+
+      border-radius: 13px;
+
+      background:
+        rgba(231,182,79,.1);
+
+      color: var(--admin-gold-2);
+      font-weight: 900;
+    }
+
+    .quick-card h3 {
+      margin: 13px 0 0;
+      font-size: .95rem;
+    }
+
+    .quick-card p {
+      margin: 7px 0 0;
+
+      color: var(--admin-muted);
+
+      font-size: .8rem;
+      line-height: 1.6;
+    }
+
+    /* ======================================================
+       LOADING STATE
+    ====================================================== */
+
+    .is-loading {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .is-loading::after {
+      content: "";
+
+      position: absolute;
+      inset: 0;
+
+      transform: translateX(-100%);
+
+      background:
+        linear-gradient(
+          90deg,
+          transparent,
+          rgba(255,255,255,.035),
+          transparent
+        );
+
+      animation:
+        adminShimmer 1.2s infinite;
+    }
+
+    @keyframes adminShimmer {
+      to {
+        transform: translateX(100%);
+      }
+    }
+
+    .admin-footer {
+      padding: 32px 0 8px;
+
+      color: var(--admin-muted-2);
+
+      text-align: center;
+      font-size: .75rem;
+    }
+
+    /* ======================================================
+       RESPONSIVE DESIGN
+    ====================================================== */
+
+    @media (max-width: 1250px) {
+      .kpi-grid,
+      .quick-grid {
+        grid-template-columns:
+          repeat(2,minmax(0,1fr));
+      }
+    }
+
+    @media (max-width: 1080px) {
+
+      .admin-shell {
+        grid-template-columns: 1fr;
+      }
+
+      .admin-sidebar {
+        display: none;
+      }
+
+      .mobile-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+
+        display: flex;
+
+        align-items: center;
+        justify-content: space-between;
+
+        gap: 12px;
+
+        min-height: 68px;
+
+        padding:
+          max(10px,env(safe-area-inset-top))
+          16px
+          10px;
+
+        border-bottom:
+          1px solid var(--admin-line);
+
+        background:
+          rgba(0,0,0,.92);
+
+        backdrop-filter: blur(18px);
+      }
+
+      .mobile-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .mobile-brand-mark {
+        width: 40px;
+        height: 40px;
+
+        display: grid;
+        place-items: center;
+
+        border-radius: 13px;
+        border:
+          1px solid rgba(231,182,79,.27);
+
+        color: var(--admin-gold-2);
+        font-weight: 900;
+
+        background:
+          rgba(255,255,255,.035);
+      }
+
+      .mobile-brand strong {
+        font-size: .9rem;
+      }
+
+      .mobile-menu-button {
+        width: 43px;
+        height: 43px;
+
+        border-radius: 13px;
+        border:
+          1px solid var(--admin-line);
+
+        background:
+          rgba(255,255,255,.035);
+
+        color: var(--admin-white);
+      }
+
+      .mobile-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 109;
+
+        background:
+          rgba(0,0,0,.74);
+
+        backdrop-filter: blur(4px);
+      }
+
+      .mobile-backdrop.show {
+        display: block;
+      }
+
+      .mobile-nav {
+        position: fixed;
+
+        top: 0;
+        right: 0;
+        z-index: 110;
+
+        width: min(86vw,340px);
+        height: 100vh;
+
+        overflow-y: auto;
+
+        padding:
+          max(22px,env(safe-area-inset-top))
+          17px
+          28px;
+
+        border-left:
+          1px solid var(--admin-line);
+
+        background:
+          radial-gradient(
+            circle at top,
+            rgba(231,182,79,.13),
+            transparent 27%
+          ),
+          #060606;
+
+        box-shadow:
+          -30px 0 80px rgba(0,0,0,.65);
+      }
+
+      .mobile-nav.show {
+        display: block;
+      }
+
+      .mobile-nav-header {
+        display: flex;
+
+        align-items: center;
+        justify-content: space-between;
+
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+
+      .mobile-nav-header strong {
+        color: var(--admin-gold-2);
+      }
+
+      .mobile-nav-close {
+        width: 40px;
+        height: 40px;
+
+        border-radius: 12px;
+        border:
+          1px solid var(--admin-line);
+
+        background:
+          rgba(255,255,255,.035);
+
+        color: var(--admin-white);
+      }
+
+      .hero-grid,
+      .dashboard-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 720px) {
+
+      .admin-main {
+        padding: 15px 12px 36px;
+      }
+
+      .main-header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .main-header-actions {
+        width: 100%;
+      }
+
+      .main-header-actions .btn {
+        flex: 1;
+      }
+
+      .panel {
+        border-radius: 19px;
+      }
+
+      .panel-inner {
+        padding: 17px;
+      }
+
+      .hero-main {
+        min-height: auto;
+      }
+
+      .hero-main h2 {
+        font-size: 2.25rem;
+      }
+
+      .hero-actions {
+        display: grid;
+      }
+
+      .hero-actions .btn {
+        width: 100%;
+      }
+
+      .kpi-grid,
+      .quick-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .data-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 390px) {
+
+      .admin-main {
+        padding-left: 9px;
+        padding-right: 9px;
+      }
+
+      .panel-inner {
+        padding: 15px;
+      }
+
+      .hero-main h2 {
+        font-size: 2rem;
+      }
+    }
+
+  </style>
 </head>
 
 <body data-admin-dashboard-version="52">
 
-<header class="mobile-topbar">
-  <div class="mobile-brand">
-    <div class="mobile-brand-mark">CL</div>
-    <strong>Card Leo Admin</strong>
-  </div>
-  <button type="button" class="mobile-menu-button" id="mobileMenuButton"
-    aria-label="Open admin navigation" aria-expanded="false">☰</button>
-</header>
+  <!-- MOBILE HEADER -->
 
-<div id="mobileBackdrop" class="mobile-backdrop" aria-hidden="true"></div>
+  <header class="mobile-topbar">
 
-<aside id="mobileNav" class="mobile-nav" aria-label="Mobile administration navigation">
-  <div class="mobile-nav-header">
-    <strong>Admin Portal</strong>
-    <button type="button" id="mobileNavClose" class="mobile-nav-close"
-      aria-label="Close navigation">✕</button>
-  </div>
-  <nav class="admin-nav">
-    <a class="admin-nav-link is-active" href="/admin/dashboard.html"><span class="nav-icon">▣</span>Dashboard</a>
-    <a class="admin-nav-link" href="/admin/signups.html"><span class="nav-icon">＋</span>Signups</a>
-    <a class="admin-nav-link" href="/admin/members.html"><span class="nav-icon">♙</span>Members</a>
-    <a class="admin-nav-link" href="/admin/founders.html"><span class="nav-icon">♔</span>Founders</a>
-    <a class="admin-nav-link" href="/admin/payouts.html"><span class="nav-icon">$</span>Payouts</a>
-    <a class="admin-nav-link" href="/admin/referrals.html"><span class="nav-icon">♜</span>Referrals</a>
-    <a class="admin-nav-link" href="/admin/rewards.html"><span class="nav-icon">◆</span>Rewards &amp; Allowance</a>
-    <a class="admin-nav-link" href="/admin/cards.html"><span class="nav-icon">▰</span>Member Cards</a>
-    <a class="admin-nav-link" href="/admin/growth-pool.html"><span class="nav-icon">◎</span>Growth Pool</a>
-    <a class="admin-nav-link" href="/admin/access-perks.html"><span class="nav-icon">♔</span>Access Perks</a>
-    <a class="admin-nav-link" href="/admin/activity.html"><span class="nav-icon">☷</span>Activity</a>
-    <a class="admin-nav-link" href="/admin/support.html"><span class="nav-icon">☏</span>Support</a>
-    <a class="admin-nav-link" href="/"><span class="nav-icon">↗</span>Main Website</a>
-    <button class="admin-logout" type="button" id="mobileLogoutButton"><span class="nav-icon">↪</span>Log Out</button>
-  </nav>
-</aside>
+    <div class="mobile-brand">
 
-<div class="admin-shell">
-  <aside class="admin-sidebar">
-    <a class="admin-brand" href="/admin/dashboard.html">
-      <div class="admin-brand-mark">CL</div>
-      <div class="admin-brand-copy">
-        <strong>Card Leo Rewards</strong>
-        <span>Admin Command</span>
+      <div class="mobile-brand-mark">
+        CL
       </div>
-    </a>
 
-    <div class="nav-heading">Operations</div>
-    <nav class="admin-nav">
-      <a class="admin-nav-link is-active" href="/admin/dashboard.html"><span class="nav-icon">▣</span>Dashboard</a>
-      <a class="admin-nav-link" href="/admin/signups.html"><span class="nav-icon">＋</span>Signups</a>
-      <a class="admin-nav-link" href="/admin/members.html"><span class="nav-icon">♙</span>Members</a>
-      <a class="admin-nav-link" href="/admin/founders.html"><span class="nav-icon">♔</span>Founders</a>
-      <a class="admin-nav-link" href="/admin/payouts.html"><span class="nav-icon">$</span>Payouts</a>
-      <a class="admin-nav-link" href="/admin/referrals.html"><span class="nav-icon">♜</span>Referrals</a>
-      <a class="admin-nav-link" href="/admin/rewards.html"><span class="nav-icon">◆</span>Rewards &amp; Allowance</a>
-      <a class="admin-nav-link" href="/admin/cards.html"><span class="nav-icon">▰</span>Member Cards</a>
-      <a class="admin-nav-link" href="/admin/growth-pool.html"><span class="nav-icon">◎</span>Growth Pool</a>
-      <a class="admin-nav-link" href="/admin/access-perks.html"><span class="nav-icon">♔</span>Access Perks</a>
-      <a class="admin-nav-link" href="/admin/activity.html"><span class="nav-icon">☷</span>Activity</a>
-      <a class="admin-nav-link" href="/admin/support.html"><span class="nav-icon">☏</span>Support</a>
-    </nav>
+      <strong>Card Leo Admin</strong>
 
-    <div class="nav-heading">Platform</div>
-    <nav class="admin-nav">
-      <a class="admin-nav-link" href="/"><span class="nav-icon">↗</span>Main Website</a>
-      <a class="admin-nav-link" href="/portal/index.html"><span class="nav-icon">◈</span>Member Portal</a>
-      <button class="admin-logout" type="button" id="desktopLogoutButton"><span class="nav-icon">↪</span>Log Out</button>
-    </nav>
-
-    <div class="sidebar-status">
-      <span>Platform Status</span>
-      <strong id="sidebarPlatformStatus">Loading...</strong>
-      <p id="sidebarPlatformDescription">Checking Card Leo services.</p>
     </div>
+
+    <button
+      type="button"
+      class="mobile-menu-button"
+      id="mobileMenuButton"
+      aria-label="Open admin navigation"
+      aria-expanded="false"
+    >
+      ☰
+    </button>
+
+  </header>
+
+  <div
+    id="mobileBackdrop"
+    class="mobile-backdrop"
+    aria-hidden="true"
+  ></div>
+
+  <!-- MOBILE NAVIGATION -->
+
+  <aside
+    id="mobileNav"
+    class="mobile-nav"
+    aria-label="Mobile administration navigation"
+  >
+
+    <div class="mobile-nav-header">
+
+      <strong>Admin Portal</strong>
+
+      <button
+        type="button"
+        id="mobileNavClose"
+        class="mobile-nav-close"
+        aria-label="Close navigation"
+      >
+        ✕
+      </button>
+
+    </div>
+
+    <nav class="admin-nav">
+
+      <a class="admin-nav-link is-active" href="/admin/dashboard.html">
+        <span class="nav-icon">▣</span>
+        Dashboard
+      </a>
+
+      <a class="admin-nav-link" href="/admin/signups.html">
+        <span class="nav-icon">＋</span>
+        Signups
+      </a>
+
+      <a class="admin-nav-link" href="/admin/members.html">
+        <span class="nav-icon">♙</span>
+        Members
+      </a>
+
+      <a class="admin-nav-link" href="/admin/founders.html">
+        <span class="nav-icon">♔</span>
+        Founders
+      </a>
+
+      <a class="admin-nav-link" href="/admin/payouts.html">
+        <span class="nav-icon">$</span>
+        Payouts
+      </a>
+
+      <a class="admin-nav-link" href="/admin/referrals.html">
+        <span class="nav-icon">♜</span>
+        Referrals
+      </a>
+
+      <a class="admin-nav-link" href="/admin/rewards.html">
+        <span class="nav-icon">◆</span>
+        Rewards &amp; Allowance
+      </a>
+
+      <a class="admin-nav-link" href="/admin/cards.html">
+        <span class="nav-icon">▰</span>
+        Member Cards
+      </a>
+
+      <a class="admin-nav-link" href="/admin/growth-pool.html">
+        <span class="nav-icon">◎</span>
+        Growth Pool
+      </a>
+
+      <a class="admin-nav-link" href="/admin/access-perks.html">
+        <span class="nav-icon">♔</span>
+        Access Perks
+      </a>
+
+      <a class="admin-nav-link" href="/admin/activity.html">
+        <span class="nav-icon">☷</span>
+        Activity
+      </a>
+
+      <a class="admin-nav-link" href="/admin/support.html">
+        <span class="nav-icon">☏</span>
+        Support
+      </a>
+
+      <a class="admin-nav-link" href="/admin/reports.html">
+        <span class="nav-icon" aria-hidden="true">▤</span>
+        Reports
+      </a>
+
+      <a class="admin-nav-link" href="/admin/financial-tester.html">
+        <span class="nav-icon" aria-hidden="true">⚙</span>
+        Testing Center
+      </a>
+
+      <a class="admin-nav-link" href="/">
+        <span class="nav-icon">↗</span>
+        Main Website
+      </a>
+
+      <button
+        class="admin-logout"
+        type="button"
+        id="mobileLogoutButton"
+      >
+        <span class="nav-icon">↪</span>
+        Log Out
+      </button>
+
+    </nav>
+
   </aside>
 
-  <main class="admin-main">
-    <div class="admin-container" id="dashboardContent" aria-busy="true">
+  <div class="admin-shell">
 
-      <header class="main-header">
-        <div class="main-header-copy">
-          <span>Card Leo Operations</span>
-          <h1>Admin Command Center</h1>
+    <!-- DESKTOP SIDEBAR -->
+
+    <aside class="admin-sidebar">
+
+      <a class="admin-brand" href="/admin/dashboard.html">
+
+        <div class="admin-brand-mark">
+          CL
         </div>
-        <div class="main-header-actions">
-          <button class="btn" id="refreshButton" type="button">↻ Refresh</button>
-          <a class="btn btn-primary" href="/admin/members.html">Manage Members</a>
+
+        <div class="admin-brand-copy">
+
+          <strong>
+            Card Leo Rewards
+          </strong>
+
+          <span>
+            Admin Command
+          </span>
+
         </div>
-      </header>
 
-      <div id="statusBanner" class="status-banner" aria-live="polite"></div>
+      </a>
 
-      <section class="panel hero">
-        <div class="panel-inner hero-grid">
-          <div class="hero-main">
-            <div class="eyebrow">Executive Operations</div>
-            <h2>Run the entire <span>Card Leo ecosystem</span> from one place.</h2>
-            <p>
-              Monitor paid members, pending payments, referrals, rewards,
-              allowance balances, Card Leo virtual cards, Access Perks,
-              Growth Pool activity, support operations, and platform health
-              from one command center.
+      <div class="nav-heading">
+        Operations
+      </div>
+
+      <nav class="admin-nav">
+
+        <a class="admin-nav-link is-active" href="/admin/dashboard.html">
+          <span class="nav-icon">▣</span>
+          Dashboard
+        </a>
+
+        <a class="admin-nav-link" href="/admin/signups.html">
+          <span class="nav-icon">＋</span>
+          Signups
+        </a>
+
+        <a class="admin-nav-link" href="/admin/members.html">
+          <span class="nav-icon">♙</span>
+          Members
+        </a>
+
+        <a class="admin-nav-link" href="/admin/founders.html">
+          <span class="nav-icon">♔</span>
+          Founders
+        </a>
+
+        <a class="admin-nav-link" href="/admin/payouts.html">
+          <span class="nav-icon">$</span>
+          Payouts
+        </a>
+
+        <a class="admin-nav-link" href="/admin/referrals.html">
+          <span class="nav-icon">♜</span>
+          Referrals
+        </a>
+
+        <a class="admin-nav-link" href="/admin/rewards.html">
+          <span class="nav-icon">◆</span>
+          Rewards &amp; Allowance
+        </a>
+
+        <a class="admin-nav-link" href="/admin/cards.html">
+          <span class="nav-icon">▰</span>
+          Member Cards
+        </a>
+
+        <a class="admin-nav-link" href="/admin/growth-pool.html">
+          <span class="nav-icon">◎</span>
+          Growth Pool
+        </a>
+
+        <a class="admin-nav-link" href="/admin/access-perks.html">
+          <span class="nav-icon">♔</span>
+          Access Perks
+        </a>
+
+        <a class="admin-nav-link" href="/admin/activity.html">
+          <span class="nav-icon">☷</span>
+          Activity
+        </a>
+
+        <a class="admin-nav-link" href="/admin/support.html">
+          <span class="nav-icon">☏</span>
+          Support
+        </a>
+
+        <a class="admin-nav-link" href="/admin/reports.html">
+          <span class="nav-icon" aria-hidden="true">▤</span>
+          Reports
+        </a>
+
+        <a class="admin-nav-link" href="/admin/financial-tester.html">
+          <span class="nav-icon" aria-hidden="true">⚙</span>
+          Testing Center
+        </a>
+
+      </nav>
+
+      <div class="nav-heading">
+        Platform
+      </div>
+
+      <nav class="admin-nav">
+
+        <a class="admin-nav-link" href="/">
+          <span class="nav-icon">↗</span>
+          Main Website
+        </a>
+
+        <a class="admin-nav-link" href="/portal/index.html">
+          <span class="nav-icon">◈</span>
+          Member Portal
+        </a>
+
+        <button
+          class="admin-logout"
+          type="button"
+          id="desktopLogoutButton"
+        >
+          <span class="nav-icon">↪</span>
+          Log Out
+        </button>
+
+      </nav>
+
+      <div class="sidebar-status">
+
+        <span>
+          Platform Status
+        </span>
+
+        <strong id="sidebarPlatformStatus">
+          Loading...
+        </strong>
+
+        <p id="sidebarPlatformDescription">
+          Checking Card Leo services.
+        </p>
+
+      </div>
+
+    </aside>
+
+    <!-- MAIN ADMIN AREA -->
+
+    <main class="admin-main">
+
+      <div
+        class="admin-container"
+        id="dashboardContent"
+        aria-busy="true"
+      >
+
+        <header class="main-header">
+
+          <div class="main-header-copy">
+
+            <span>
+              Card Leo Operations
+            </span>
+
+            <h1>
+              Admin Command Center
+            </h1>
+
+          </div>
+
+          <div class="main-header-actions">
+
+            <button
+              class="btn"
+              id="refreshButton"
+              type="button"
+            >
+              ↻ Refresh
+            </button>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/members.html"
+            >
+              Manage Members
+            </a>
+
+          </div>
+
+        </header>
+
+        <div
+          id="statusBanner"
+          class="status-banner"
+          aria-live="polite"
+        ></div>
+
+        <!-- EXECUTIVE OVERVIEW -->
+
+        <section class="panel hero">
+
+          <div class="panel-inner hero-grid">
+
+            <div class="hero-main">
+
+              <div class="eyebrow">
+                Executive Operations
+              </div>
+
+              <h2>
+                Run the entire
+                <span>Card Leo ecosystem</span>
+                from one place.
+              </h2>
+
+              <p>
+                Monitor paid members, pending payments,
+                referrals, rewards, allowance balances,
+                Card Leo virtual cards, Access Perks,
+                Growth Pool activity, support operations,
+                and platform health from one command center.
+              </p>
+
+              <div class="hero-actions">
+
+                <a
+                  class="btn btn-primary"
+                  href="/admin/financial-tester.html"
+                >
+                  Open Testing Center
+                </a>
+
+                <a
+                  class="btn btn-primary"
+                  href="/admin/members.html"
+                >
+                  Open Members
+                </a>
+
+                <a
+                  class="btn"
+                  href="/admin/growth-pool.html"
+                >
+                  Growth Pool
+                </a>
+
+                <a
+                  class="btn"
+                  href="/admin/cards.html"
+                >
+                  Member Cards
+                </a>
+
+              </div>
+
+            </div>
+
+            <aside class="command-status">
+
+              <article class="command-status-card">
+
+                <small>Signed In As</small>
+
+                <strong id="adminName">
+                  Loading...
+                </strong>
+
+              </article>
+
+              <article class="command-status-card">
+
+                <small>Admin Access</small>
+
+                <strong id="adminAccess">
+                  Checking permissions...
+                </strong>
+
+              </article>
+
+              <article class="command-status-card">
+
+                <small>Last Refresh</small>
+
+                <strong id="lastRefresh">
+                  —
+                </strong>
+
+              </article>
+
+              <article class="command-status-card">
+
+                <small>Dashboard Status</small>
+
+                <strong id="dashboardStatus">
+                  Loading services...
+                </strong>
+
+              </article>
+
+            </aside>
+
+          </div>
+
+        </section>
+
+        <!-- ==============================================
+             NEW PLATFORM TESTING CENTER
+        =============================================== -->
+
+        <section
+          class="panel"
+          aria-labelledby="testing-center-heading"
+        >
+
+          <div class="panel-inner">
+
+            <div class="section-heading">
+
+              <div>
+
+                <h2 id="testing-center-heading">
+                  Platform Testing Center
+                </h2>
+
+                <p>
+                  Create scenarios and review financial
+                  model evidence.
+                </p>
+
+              </div>
+
+              <span class="pill gold">
+                Staging simulations
+              </span>
+
+            </div>
+
+            <div class="quick-grid">
+
+              <article class="quick-card">
+
+                <div>
+
+                  <h3>
+                    Test Members &amp; Referrals
+                  </h3>
+
+                  <p>
+                    Create up to 50 synthetic accounts per
+                    batch, assign sponsors, and inspect
+                    direct and second-level rewards in
+                    verified staging.
+                  </p>
+
+                </div>
+
+                <a
+                  class="btn btn-primary"
+                  href="/admin/financial-tester.html#testing-center"
+                >
+                  Open Interactive Testing
+                </a>
+
+              </article>
+
+              <article class="quick-card">
+
+                <div>
+
+                  <h3>
+                    Financial Simulations
+                  </h3>
+
+                  <p>
+                    Run diagnostics and test enrollment,
+                    monthly payments, founder pool
+                    distributions and payout eligibility
+                    using simulated funds.
+                  </p>
+
+                </div>
+
+                <a
+                  class="btn"
+                  href="/admin/financial-tester.html"
+                >
+                  Run Financial Tests
+                </a>
+
+              </article>
+
+              <article class="quick-card">
+
+                <div>
+
+                  <h3>
+                    Testing Evidence
+                  </h3>
+
+                  <p>
+                    Review saved model runs and export
+                    scenario reports for internal testing
+                    records.
+                  </p>
+
+                </div>
+
+                <a
+                  class="btn"
+                  href="/admin/financial-tester.html#test-history"
+                >
+                  View Test History
+                </a>
+
+              </article>
+
+              <article class="quick-card">
+
+                <div>
+
+                  <h3>
+                    Administrator Reports
+                  </h3>
+
+                  <p>
+                    Review the recorded financial and
+                    membership data for this deployment.
+                  </p>
+
+                </div>
+
+                <a
+                  class="btn"
+                  href="/admin/reports.html"
+                >
+                  Open Reports
+                </a>
+
+              </article>
+
+            </div>
+
+            <p class="kpi-subtext">
+              Interactive operations require a verified
+              separate staging project and administrator
+              permissions. Run diagnostics in the testing
+              center to verify access. Simulated rewards
+              and payouts are model evidence. The overview
+              below reads the current deployment's
+              stored records.
             </p>
-            <div class="hero-actions">
-              <a class="btn btn-primary" href="/admin/members.html">Open Members</a>
-              <a class="btn" href="/admin/growth-pool.html">Growth Pool</a>
-              <a class="btn" href="/admin/cards.html">Member Cards</a>
-            </div>
+
           </div>
 
-          <aside class="command-status">
-            <article class="command-status-card">
-              <small>Signed In As</small>
-              <strong id="adminName">Loading...</strong>
-            </article>
-            <article class="command-status-card">
-              <small>Admin Access</small>
-              <strong id="adminAccess">Checking permissions...</strong>
-            </article>
-            <article class="command-status-card">
-              <small>Last Refresh</small>
-              <strong id="lastRefresh">—</strong>
-            </article>
-            <article class="command-status-card">
-              <small>Dashboard Status</small>
-              <strong id="dashboardStatus">Loading services...</strong>
-            </article>
-          </aside>
-        </div>
-      </section>
+        </section>
 
-      <div class="section-heading">
-        <div>
-          <h2>Membership &amp; Revenue</h2>
-          <p>Core membership health and billing visibility.</p>
+        <!-- MEMBERSHIP AND REVENUE -->
+
+        <div class="section-heading">
+
+          <div>
+
+            <h2>
+              Membership &amp; Revenue
+            </h2>
+
+            <p>
+              Core membership health and billing visibility.
+            </p>
+
+          </div>
+
         </div>
+
+        <section class="kpi-grid">
+
+          <article
+            class="kpi-card is-loading"
+            id="totalMembersCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Total Members
+              </span>
+
+              <span class="pill gold">
+                Members
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="totalMembers">
+              —
+            </div>
+
+            <div
+              class="kpi-subtext"
+              id="totalMembersSubtext"
+            >
+              Loading member records...
+            </div>
+
+          </article>
+
+          <article
+            class="kpi-card is-loading"
+            id="activeMembersCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Active Paid
+              </span>
+
+              <span class="pill green">
+                Active
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="activeMembers">
+              —
+            </div>
+
+            <div
+              class="kpi-subtext"
+              id="activeMembersSubtext"
+            >
+              Checking membership status...
+            </div>
+
+          </article>
+
+          <article
+            class="kpi-card is-loading"
+            id="pendingPaymentsCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Pending Payment
+              </span>
+
+              <span class="pill yellow">
+                Action
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="pendingPayments">
+              —
+            </div>
+
+            <div
+              class="kpi-subtext"
+              id="pendingPaymentsSubtext"
+            >
+              Checking unpaid members...
+            </div>
+
+          </article>
+
+          <article
+            class="kpi-card is-loading"
+            id="monthlyRevenueCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Est. Monthly Membership
+              </span>
+
+              <span class="pill blue">
+                Revenue
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="monthlyRevenue">
+              —
+            </div>
+
+            <div
+              class="kpi-subtext"
+              id="monthlyRevenueSubtext"
+            >
+              Estimating recurring membership revenue...
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- REWARDS AND GROWTH -->
+
+        <div class="section-heading">
+
+          <div>
+
+            <h2>
+              Rewards, Cards &amp; Growth
+            </h2>
+
+            <p>
+              Company Growth Pool, member allowance,
+              card and benefit readiness.
+            </p>
+
+          </div>
+
+        </div>
+
+        <section class="kpi-grid">
+
+          <article
+            class="kpi-card is-loading"
+            id="growthPoolCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Growth Pool
+              </span>
+
+              <span class="pill gold">
+                Company
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="growthPoolBalance">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="growthPoolSubtext">
+              Loading Growth Pool...
+            </div>
+
+          </article>
+
+          <article
+            class="kpi-card is-loading"
+            id="allowanceCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Available Ledger Rewards
+              </span>
+
+              <span class="pill purple">
+                Rewards
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="allowanceOutstanding">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="allowanceSubtext">
+              Loading allowance totals...
+            </div>
+
+          </article>
+
+          <article
+            class="kpi-card is-loading"
+            id="cardsIssuedCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Active Card Records
+              </span>
+
+              <span class="pill blue">
+                Lithic
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="cardsIssued">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="cardsIssuedSubtext">
+              Loading card readiness...
+            </div>
+
+          </article>
+
+          <article
+            class="kpi-card is-loading"
+            id="accessPerksCard"
+          >
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Access Perks Ready
+              </span>
+
+              <span class="pill green">
+                Benefits
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="accessPerksReady">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="accessPerksSubtext">
+              Loading Access membership...
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- FOUNDERS AND PAYOUTS -->
+
+        <div class="section-heading">
+
+          <div>
+
+            <h2>
+              Founders &amp; Recorded Payouts
+            </h2>
+
+            <p>
+              Lifetime access, permanent seats and
+              ledger amounts are separate checks.
+            </p>
+
+          </div>
+
+          <a class="btn" href="/admin/founders.html">
+            Review Founders
+          </a>
+
+        </div>
+
+        <section class="kpi-grid">
+
+          <article class="kpi-card">
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Active Lifetime Founders
+              </span>
+
+              <span class="pill gold">
+                Recorded
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="activeFounders">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="founderActiveSubtext">
+              Not verified.
+            </div>
+
+          </article>
+
+          <article class="kpi-card">
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Paid Founder Seats
+              </span>
+
+              <span class="pill gold">
+                Recorded
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="founderPaidSeats">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="founderSeatsSubtext">
+              Not verified.
+            </div>
+
+          </article>
+
+          <article class="kpi-card">
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Held Rewards
+              </span>
+
+              <span class="pill gold">
+                Recorded
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="heldRewards">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="heldRewardsSubtext">
+              Not verified.
+            </div>
+
+          </article>
+
+          <article class="kpi-card">
+
+            <div class="kpi-top">
+
+              <span class="kpi-label">
+                Recorded Settled Payouts
+              </span>
+
+              <span class="pill gold">
+                Recorded
+              </span>
+
+            </div>
+
+            <div class="kpi-value" id="settledPayouts">
+              —
+            </div>
+
+            <div class="kpi-subtext" id="settledPayoutsSubtext">
+              Not verified.
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- RECENT OPERATIONS -->
+
+        <div class="section-heading">
+
+          <div>
+
+            <h2>
+              Live Operations
+            </h2>
+
+            <p>
+              New members and support activity
+              requiring attention.
+            </p>
+
+          </div>
+
+        </div>
+
+        <section class="dashboard-grid">
+
+          <article class="panel">
+
+            <div class="panel-inner">
+
+              <div class="card-header">
+
+                <div>
+
+                  <h3>
+                    Latest Signups
+                  </h3>
+
+                  <p>
+                    New registrations, payment status
+                    and membership readiness.
+                  </p>
+
+                </div>
+
+                <a class="btn" href="/admin/signups.html">
+                  View All
+                </a>
+
+              </div>
+
+              <div id="latestSignups" class="data-list">
+
+                <div class="empty-state">
+                  Loading recent signups...
+                </div>
+
+              </div>
+
+            </div>
+
+          </article>
+
+          <article class="panel">
+
+            <div class="panel-inner">
+
+              <div class="card-header">
+
+                <div>
+
+                  <h3>
+                    Support Queue
+                  </h3>
+
+                  <p>
+                    Open, urgent and recently updated
+                    member tickets.
+                  </p>
+
+                </div>
+
+                <a class="btn" href="/admin/support.html">
+                  View All
+                </a>
+
+              </div>
+
+              <div id="supportQueue" class="data-list">
+
+                <div class="empty-state">
+                  Loading support tickets...
+                </div>
+
+              </div>
+
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- REFERRAL PERFORMANCE -->
+
+        <div class="section-heading">
+
+          <div>
+
+            <h2>
+              Referral &amp; Record Availability
+            </h2>
+
+            <p>
+              Referral performance and system readiness.
+            </p>
+
+          </div>
+
+        </div>
+
+        <section class="dashboard-grid">
+
+          <article class="panel">
+
+            <div class="panel-inner">
+
+              <div class="card-header">
+
+                <div>
+
+                  <h3>
+                    Referral Snapshot
+                  </h3>
+
+                  <p>
+                    Direct, team and pending referral activity.
+                  </p>
+
+                </div>
+
+                <a class="btn" href="/admin/referrals.html">
+                  Referral Admin
+                </a>
+
+              </div>
+
+              <div class="health-list">
+
+                <div class="health-row">
+
+                  <span>
+                    Direct Referrals
+                  </span>
+
+                  <strong id="directReferrals">
+                    —
+                  </strong>
+
+                </div>
+
+                <div class="health-row">
+
+                  <span>
+                    Team Referrals
+                  </span>
+
+                  <strong id="teamReferrals">
+                    —
+                  </strong>
+
+                </div>
+
+                <div class="health-row">
+
+                  <span>
+                    Held Referral Awards
+                  </span>
+
+                  <strong id="pendingReferralRewards">
+                    —
+                  </strong>
+
+                </div>
+
+                <div class="health-row">
+
+                  <span>
+                    Recorded Referral Earnings
+                  </span>
+
+                  <strong id="referralRewardTotal">
+                    —
+                  </strong>
+
+                </div>
+
+              </div>
+
+            </div>
+
+          </article>
+
+          <!-- PLATFORM HEALTH -->
+
+          <article class="panel">
+
+            <div class="panel-inner">
+
+              <div class="card-header">
+
+                <div>
+
+                  <h3>
+                    Record Availability
+                  </h3>
+
+                  <p>
+                    Current status of major Card Leo systems.
+                  </p>
+
+                </div>
+
+              </div>
+
+              <div class="health-list">
+
+                <div class="health-row">
+
+                  <span>Admin APIs</span>
+
+                  <strong
+                    class="health-warning"
+                    id="healthAdmin"
+                  >
+                    Checking
+                  </strong>
+
+                </div>
+
+                <div class="health-row">
+
+                  <span>Growth Pool</span>
+
+                  <strong
+                    class="health-warning"
+                    id="healthGrowthPool"
+                  >
+                    Checking
+                  </strong>
+
+                </div>
+
+                <div class="health-row">
+
+                  <span>Access Perks</span>
+
+                  <strong
+                    class="health-warning"
+                    id="healthAccess"
+                  >
+                    Checking
+                  </strong>
+
+                </div>
+
+                <div class="health-row">
+
+                  <span>Card Issuing</span>
+
+                  <strong
+                    class="health-warning"
+                    id="healthCards"
+                  >
+                    Checking
+                  </strong>
+
+                </div>
+
+                <div class="health-row">
+
+                  <span>Support</span>
+
+                  <strong
+                    class="health-warning"
+                    id="healthSupport"
+                  >
+                    Checking
+                  </strong>
+
+                </div>
+
+              </div>
+
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- QUICK ACTIONS -->
+
+        <div class="section-heading">
+
+          <div>
+
+            <h2>
+              Quick Actions
+            </h2>
+
+            <p>
+              Jump directly into the most important
+              admin workflows.
+            </p>
+
+          </div>
+
+        </div>
+
+        <section class="quick-grid">
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">♙</div>
+
+              <h3>Manage Members</h3>
+
+              <p>
+                Review status, billing, Access Perks,
+                card readiness and member access.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/members.html"
+            >
+              Open Members
+            </a>
+
+          </article>
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">◎</div>
+
+              <h3>Growth Pool</h3>
+
+              <p>
+                Review company Growth Pool balance,
+                member contributions and reconciliation.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/growth-pool.html"
+            >
+              Open Growth Pool
+            </a>
+
+          </article>
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">▰</div>
+
+              <h3>Member Cards</h3>
+
+              <p>
+                Review virtual card status, issuance,
+                allowance loads and card readiness.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/cards.html"
+            >
+              Open Cards
+            </a>
+
+          </article>
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">♔</div>
+
+              <h3>Access Perks</h3>
+
+              <p>
+                Monitor member synchronization,
+                Access status and benefit readiness.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/access-perks.html"
+            >
+              Open Access
+            </a>
+
+          </article>
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">♜</div>
+
+              <h3>Referrals</h3>
+
+              <p>
+                Review direct and team referrals,
+                qualifications and reward activity.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/referrals.html"
+            >
+              Open Referrals
+            </a>
+
+          </article>
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">◆</div>
+
+              <h3>Rewards &amp; Allowance</h3>
+
+              <p>
+                Track pending earnings, approved
+                allowance and loaded card value.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/rewards.html"
+            >
+              Open Rewards
+            </a>
+
+          </article>
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">☏</div>
+
+              <h3>Support</h3>
+
+              <p>
+                Review open tickets, urgent issues,
+                member requests and follow-ups.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/support.html"
+            >
+              Open Support
+            </a>
+
+          </article>
+
+          <article class="quick-card">
+
+            <div>
+
+              <div class="quick-icon">☷</div>
+
+              <h3>Activity</h3>
+
+              <p>
+                Review member and company activity
+                across all Card Leo systems.
+              </p>
+
+            </div>
+
+            <a
+              class="btn btn-primary"
+              href="/admin/activity.html"
+            >
+              Open Activity
+            </a>
+
+          </article>
+
+        </section>
+
+        <footer class="admin-footer">
+
+          © <span data-year></span>
+
+          Card Leo Rewards · Administration Portal
+
+        </footer>
+
       </div>
 
-      <section class="kpi-grid">
-        <article class="kpi-card is-loading" id="totalMembersCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Total Members</span>
-            <span class="pill gold">Members</span>
-          </div>
-          <div class="kpi-value" id="totalMembers">—</div>
-          <div class="kpi-subtext" id="totalMembersSubtext">Loading member records...</div>
-        </article>
+    </main>
 
-        <article class="kpi-card is-loading" id="activeMembersCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Active Paid</span>
-            <span class="pill green">Live</span>
-          </div>
-          <div class="kpi-value" id="activeMembers">—</div>
-          <div class="kpi-subtext" id="activeMembersSubtext">Checking membership status...</div>
-        </article>
+  </div>
 
-        <article class="kpi-card is-loading" id="pendingPaymentsCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Pending Payment</span>
-            <span class="pill yellow">Action</span>
-          </div>
-          <div class="kpi-value" id="pendingPayments">—</div>
-          <div class="kpi-subtext" id="pendingPaymentsSubtext">Checking unpaid members...</div>
-        </article>
+  <script>
 
-        <article class="kpi-card is-loading" id="monthlyRevenueCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Est. Monthly Membership</span>
-            <span class="pill blue">Revenue</span>
-          </div>
-          <div class="kpi-value" id="monthlyRevenue">—</div>
-          <div class="kpi-subtext" id="monthlyRevenueSubtext">Estimating recurring membership revenue...</div>
-        </article>
-      </section>
+    /* ======================================================
+       ADMIN DASHBOARD CONTROLLER
+    ====================================================== */
 
-      <div class="section-heading">
-        <div>
-          <h2>Rewards, Cards &amp; Growth</h2>
-          <p>Company Growth Pool, member allowance, card and benefit readiness.</p>
-        </div>
-      </div>
+    (function bootAdminDashboard() {
 
-      <section class="kpi-grid">
-        <article class="kpi-card is-loading" id="growthPoolCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Growth Pool</span>
-            <span class="pill gold">Company</span>
-          </div>
-          <div class="kpi-value" id="growthPoolBalance">—</div>
-          <div class="kpi-subtext" id="growthPoolSubtext">Loading Growth Pool...</div>
-        </article>
+      "use strict";
 
-        <article class="kpi-card is-loading" id="allowanceCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Available Ledger Rewards</span>
-            <span class="pill purple">Rewards</span>
-          </div>
-          <div class="kpi-value" id="allowanceOutstanding">—</div>
-          <div class="kpi-subtext" id="allowanceSubtext">Loading allowance totals...</div>
-        </article>
+      if (document.readyState === "loading") {
 
-        <article class="kpi-card is-loading" id="cardsIssuedCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Active Card Records</span>
-            <span class="pill blue">Lithic</span>
-          </div>
-          <div class="kpi-value" id="cardsIssued">—</div>
-          <div class="kpi-subtext" id="cardsIssuedSubtext">Loading card readiness...</div>
-        </article>
+        document.addEventListener(
+          "DOMContentLoaded",
+          bootAdminDashboard,
+          { once: true }
+        );
 
-        <article class="kpi-card is-loading" id="accessPerksCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Access Perks Ready</span>
-            <span class="pill green">Benefits</span>
-          </div>
-          <div class="kpi-value" id="accessPerksReady">—</div>
-          <div class="kpi-subtext" id="accessPerksSubtext">Loading Access membership...</div>
-        </article>
-      </section>
-
-      <div class="section-heading">
-        <div>
-          <h2>Founders &amp; Recorded Payouts</h2>
-          <p>Lifetime access, permanent seats and ledger amounts are separate checks.</p>
-        </div>
-        <a class="btn" href="/admin/founders.html">Review Founders</a>
-      </div>
-
-      <section class="kpi-grid">
-        <article class="kpi-card">
-          <div class="kpi-top">
-            <span class="kpi-label">Active Lifetime Founders</span>
-            <span class="pill gold">Recorded</span>
-          </div>
-          <div class="kpi-value" id="activeFounders">—</div>
-          <div class="kpi-subtext" id="founderActiveSubtext">Not verified.</div>
-        </article>
-
-        <article class="kpi-card">
-          <div class="kpi-top">
-            <span class="kpi-label">Paid Founder Seats</span>
-            <span class="pill gold">Recorded</span>
-          </div>
-          <div class="kpi-value" id="founderPaidSeats">—</div>
-          <div class="kpi-subtext" id="founderSeatsSubtext">Not verified.</div>
-        </article>
-
-        <article class="kpi-card">
-          <div class="kpi-top">
-            <span class="kpi-label">Held Rewards</span>
-            <span class="pill gold">Recorded</span>
-          </div>
-          <div class="kpi-value" id="heldRewards">—</div>
-          <div class="kpi-subtext" id="heldRewardsSubtext">Not verified.</div>
-        </article>
-
-        <article class="kpi-card">
-          <div class="kpi-top">
-            <span class="kpi-label">Recorded Settled Payouts</span>
-            <span class="pill gold">Recorded</span>
-          </div>
-          <div class="kpi-value" id="settledPayouts">—</div>
-          <div class="kpi-subtext" id="settledPayoutsSubtext">Not verified.</div>
-        </article>
-      </section>
-
-      <div class="section-heading">
-        <div>
-          <h2>Live Operations</h2>
-          <p>New members and support activity requiring attention.</p>
-        </div>
-      </div>
-
-      <section class="dashboard-grid">
-        <article class="panel">
-          <div class="panel-inner">
-            <div class="card-header">
-              <div>
-                <h3>Latest Signups</h3>
-                <p>New registrations, payment status, and membership readiness.</p>
-              </div>
-              <a class="btn" href="/admin/signups.html">View All</a>
-            </div>
-            <div id="latestSignups" class="data-list">
-              <div class="empty-state">Loading recent signups...</div>
-            </div>
-          </div>
-        </article>
-
-        <article class="panel">
-          <div class="panel-inner">
-            <div class="card-header">
-              <div>
-                <h3>Support Queue</h3>
-                <p>Open, urgent and recently updated member tickets.</p>
-              </div>
-              <a class="btn" href="/admin/support.html">View All</a>
-            </div>
-            <div id="supportQueue" class="data-list">
-              <div class="empty-state">Loading support tickets...</div>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <div class="section-heading">
-        <div>
-          <h2>Referral &amp; Record Availability</h2>
-          <p>Referral performance and system readiness.</p>
-        </div>
-      </div>
-
-      <section class="dashboard-grid">
-        <article class="panel">
-          <div class="panel-inner">
-            <div class="card-header">
-              <div>
-                <h3>Referral Snapshot</h3>
-                <p>Direct, team and pending referral activity.</p>
-              </div>
-              <a class="btn" href="/admin/referrals.html">Referral Admin</a>
-            </div>
-            <div class="health-list">
-              <div class="health-row">
-                <span>Direct Referrals</span>
-                <strong id="directReferrals">—</strong>
-              </div>
-              <div class="health-row">
-                <span>Team Referrals</span>
-                <strong id="teamReferrals">—</strong>
-              </div>
-              <div class="health-row">
-                <span>Held Referral Awards</span>
-                <strong id="pendingReferralRewards">—</strong>
-              </div>
-              <div class="health-row">
-                <span>Recorded Referral Earnings</span>
-                <strong id="referralRewardTotal">—</strong>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <article class="panel">
-          <div class="panel-inner">
-            <div class="card-header">
-              <div>
-                <h3>Record Availability</h3>
-                <p>Current status of major Card Leo systems.</p>
-              </div>
-            </div>
-            <div class="health-list">
-              <div class="health-row">
-                <span>Admin APIs</span>
-                <strong class="health-warning" id="healthAdmin">Checking</strong>
-              </div>
-              <div class="health-row">
-                <span>Growth Pool</span>
-                <strong class="health-warning" id="healthGrowthPool">Checking</strong>
-              </div>
-              <div class="health-row">
-                <span>Access Perks</span>
-                <strong class="health-warning" id="healthAccess">Checking</strong>
-              </div>
-              <div class="health-row">
-                <span>Card Issuing</span>
-                <strong class="health-warning" id="healthCards">Checking</strong>
-              </div>
-              <div class="health-row">
-                <span>Support</span>
-                <strong class="health-warning" id="healthSupport">Checking</strong>
-              </div>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <div class="section-heading">
-        <div>
-          <h2>Quick Actions</h2>
-          <p>Jump directly into the most important admin workflows.</p>
-        </div>
-      </div>
-
-      <section class="quick-grid">
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">♙</div>
-            <h3>Manage Members</h3>
-            <p>Review status, billing, Access Perks, card readiness and member access.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/members.html">Open Members</a>
-        </article>
-
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">◎</div>
-            <h3>Growth Pool</h3>
-            <p>Review company Growth Pool balance, member contributions and reconciliation.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/growth-pool.html">Open Growth Pool</a>
-        </article>
-
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">▰</div>
-            <h3>Member Cards</h3>
-            <p>Review virtual card status, issuance, allowance loads and card readiness.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/cards.html">Open Cards</a>
-        </article>
-
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">♔</div>
-            <h3>Access Perks</h3>
-            <p>Monitor member synchronization, Access status and benefit readiness.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/access-perks.html">Open Access</a>
-        </article>
-
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">♜</div>
-            <h3>Referrals</h3>
-            <p>Review direct and team referrals, qualifications and reward activity.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/referrals.html">Open Referrals</a>
-        </article>
-
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">◆</div>
-            <h3>Rewards &amp; Allowance</h3>
-            <p>Track pending earnings, approved allowance and loaded card value.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/rewards.html">Open Rewards</a>
-        </article>
-
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">☏</div>
-            <h3>Support</h3>
-            <p>Review open tickets, urgent issues, member requests and follow-ups.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/support.html">Open Support</a>
-        </article>
-
-        <article class="quick-card">
-          <div>
-            <div class="quick-icon">☷</div>
-            <h3>Activity</h3>
-            <p>Review member and company activity across all Card Leo systems.</p>
-          </div>
-          <a class="btn btn-primary" href="/admin/activity.html">Open Activity</a>
-        </article>
-      </section>
-
-      <footer class="admin-footer">
-        © <span data-year></span> Card Leo Rewards · Administration Portal
-      </footer>
-    </div>
-  </main>
-</div>
-
-<script>
-(function bootAdminDashboard() {
-  "use strict";
-
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      bootAdminDashboard,
-      { once: true }
-    );
-    return;
-  }
-
-  if (window.CardLeoAdminDashboard?.version === 52) return;
-
-  const $ = id => document.getElementById(id);
-  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-  const KEYS = [
-    "cardleo_admin_access_token",
-    "cardleo_admin_refresh_token",
-    "cardleo_admin_expires_at",
-    "cardleo_admin_profile"
-  ];
-
-  const KPI = [
-    "totalMembers","activeMembers","pendingPayments","monthlyRevenue",
-    "growthPoolBalance","allowanceOutstanding","cardsIssued","accessPerksReady",
-    "directReferrals","teamReferrals","pendingReferralRewards","referralRewardTotal",
-    "activeFounders","founderPaidSeats","heldRewards","settledPayouts"
-  ];
-
-  const HELP = [
-    "totalMembersSubtext","activeMembersSubtext","pendingPaymentsSubtext",
-    "monthlyRevenueSubtext","growthPoolSubtext","allowanceSubtext",
-    "cardsIssuedSubtext","accessPerksSubtext","founderActiveSubtext",
-    "founderSeatsSubtext","heldRewardsSubtext","settledPayoutsSubtext"
-  ];
-
-  let busy = false;
-  let signingOut = false;
-  let request = 0;
-  let controller = null;
-  let menuReturnFocus = null;
-
-  const node = (tag, value, className) => {
-    const element = document.createElement(tag);
-    if (value != null) element.textContent = String(value);
-    if (className) element.className = className;
-    return element;
-  };
-
-  const set = (id, value) => {
-    if ($(id)) $(id).textContent = value == null ? "—" : String(value);
-  };
-
-  const count = value =>
-    value == null ? "—" : new Intl.NumberFormat("en-US").format(value);
-
-  const money = value =>
-    value == null ? "—" : new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD"
-    }).format(value / 100);
-
-  const date = value =>
-    typeof value === "string" && Number.isFinite(Date.parse(value))
-      ? new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/New_York",
-          dateStyle: "medium",
-          timeStyle: "short"
-        }).format(new Date(value)) + " ET"
-      : "Not verified";
-
-  const text = value => typeof value === "string" ? value : "";
-
-  const integer = (value, signed = false) =>
-    value === null ||
-    (
-      typeof value === "number" &&
-      Number.isSafeInteger(value) &&
-      (signed || value >= 0)
-    );
-
-  function token() {
-    for (const name of ["sessionStorage", "localStorage"]) {
-      try {
-        const value = window[name].getItem(KEYS[0]);
-        if (
-          typeof value === "string" &&
-          value.trim() &&
-          value.length <= 10000
-        ) return value.trim();
-      } catch {}
-    }
-    return "";
-  }
-
-  function banner(message, type = "") {
-    const element = $("statusBanner");
-    element.className =
-      "status-banner" +
-      (message ? " show" : "") +
-      (type ? ` ${type}` : "");
-    element.textContent = message;
-  }
-
-  function signInHelp(message) {
-    const link = node("a", " Open admin sign-in");
-    link.href = "/admin/index.html";
-    banner(message, "error");
-    $("statusBanner").append(link);
-  }
-
-  function listEmpty(id, message) {
-    $(id)?.replaceChildren(node("div", message, "empty-state"));
-  }
-
-  function setHealth(id, label, type = "warning") {
-    const element = $(id);
-    if (!element) return;
-    element.textContent = label;
-    element.classList.remove("health-good", "health-warning", "health-error");
-    element.classList.add(
-      type === "good"
-        ? "health-good"
-        : type === "error"
-          ? "health-error"
-          : "health-warning"
-    );
-  }
-
-  function controls() {
-    if ($("refreshButton")) {
-      $("refreshButton").disabled = busy || signingOut;
-    }
-
-    for (const id of ["desktopLogoutButton", "mobileLogoutButton"]) {
-      if ($(id)) $(id).disabled = signingOut;
-    }
-
-    $("dashboardContent")?.setAttribute("aria-busy", String(busy));
-  }
-
-  function clear() {
-    for (const id of KPI) set(id, "—");
-    for (const id of HELP) set(id, "Not verified.");
-
-    set("adminName", "Not verified");
-    set("adminAccess", "Access not verified");
-    set("lastRefresh", "—");
-    set("dashboardStatus", "Records not verified");
-    set("sidebarPlatformStatus", "Awaiting verification");
-    set(
-      "sidebarPlatformDescription",
-      "Refresh to verify administrator access and current records."
-    );
-
-    for (const id of [
-      "healthAdmin","healthGrowthPool","healthAccess","healthCards","healthSupport"
-    ]) setHealth(id, "Not verified");
-
-    listEmpty("latestSignups", "No verified signup records loaded.");
-    listEmpty("supportQueue", "No verified support records loaded.");
-
-    for (const element of document.querySelectorAll(".is-loading")) {
-      element.classList.remove("is-loading");
-    }
-  }
-
-  function valid(data) {
-    if (
-      !data ||
-      data.authenticated !== true ||
-      data.ledgerSource !== "clr" ||
-      data.healthScope !== "database_read_availability_not_production_readiness" ||
-      typeof data.partial !== "boolean" ||
-      !UUID.test(data.admin?.id || "") ||
-      !Number.isFinite(Date.parse(data.fetchedAt))
-    ) {
-      throw new Error("The overview response could not be verified.");
-    }
-
-    if (![
-      "canManageMembers",
-      "canManageRewards",
-      "canViewAuditLogs"
-    ].every(key => data.admin[key] === true)) {
-      throw new Error("Administrator permissions could not be verified.");
-    }
-
-    const s = data.summary;
-    const r = data.revenue;
-    const a = data.allowance;
-    const g = data.growthPool;
-    const f = data.founders;
-    const p = data.payouts;
-
-    if (
-      !s || !r || !a || !g || !f || !p ||
-      !data.cards || !data.access || !data.support ||
-      !data.referrals || !data.health
-    ) throw new Error("The overview is incomplete.");
-
-    for (const key of [
-      "totalMembers","activePaidMembers","activeRegularMembers",
-      "activeLifetimeFounders","pendingPayments","cardsIssued",
-      "accessPerksReady","directReferrals","teamReferrals",
-      "pendingReferralRewards"
-    ]) {
-      if (!integer(s[key])) {
-        throw new Error("A dashboard count could not be verified.");
+        return;
       }
-    }
 
-    if (s.totalMembers === null) {
-      throw new Error("The member count is unavailable.");
-    }
-
-    if (
-      !integer(r.estimatedMonthlyMembershipCents) ||
-      r.source !== "active_regular_member_estimate_excluding_lifetime_founders"
-    ) {
-      throw new Error("The revenue estimate could not be verified.");
-    }
-
-    if (
-      s.activeRegularMembers !== null &&
-      r.estimatedMonthlyMembershipCents !== null &&
-      r.estimatedMonthlyMembershipCents !== s.activeRegularMembers * 2000
-    ) {
-      throw new Error(
-        "The recurring estimate does not match regular memberships."
-      );
-    }
-
-    if (
-      !integer(a.availableCents) ||
-      !integer(a.pendingCents) ||
-      !integer(g.balanceCents, true) ||
-      !integer(p.settledCents)
-    ) throw new Error("A ledger amount could not be verified.");
-
-    if (
-      g.available === true &&
-      (
-        g.ledgerSource !== "clr" ||
-        g.payoutIntervalMonths !== 3 ||
-        g.sharedPoolCount !== 1
-      )
-    ) throw new Error("The pool report could not be verified.");
-
-    if (
-      !integer(data.cards.active) ||
-      !integer(data.access.ready) ||
-      !integer(data.referrals.recordedRewardCents)
-    ) throw new Error("A module value could not be verified.");
-
-    if (
-      f.available === true &&
-      (
-        ![f.paidSeats, f.reservedSeats, f.availableSpots].every(
-          value => value !== null && integer(value)
-        ) ||
-        f.paidSeats + f.reservedSeats + f.availableSpots !== 5000 ||
-        f.maximumSeats !== 5000 ||
-        f.maximumPerState !== 100
-      )
-    ) throw new Error("Founder capacity could not be verified.");
-
-    if (
-      !Array.isArray(data.recentSignups) ||
-      data.recentSignups.length > 8 ||
-      !Array.isArray(data.support.tickets) ||
-      data.support.tickets.length > 8
-    ) throw new Error("Recent records could not be verified.");
-
-    const seen = new Set();
-
-    for (const row of data.recentSignups) {
       if (
-        !UUID.test(row.id || "") ||
-        seen.has(row.id) ||
-        ![true, false, null].includes(row.benefitsActive) ||
-        ![true, false, null].includes(row.lifetimeFounderVerified)
-      ) throw new Error("A signup record could not be verified.");
-
-      seen.add(row.id);
-    }
-
-    return data;
-  }
-
-  function renderRows(data) {
-    const signups = data.recentSignups.map(row => {
-      const article = node("article", null, "data-row");
-      const main = node("div", null, "data-row-main");
-
-      main.append(
-        node(
-          "p",
-          text(row.fullName) ||
-            [text(row.firstName), text(row.lastName)].filter(Boolean).join(" ") ||
-            "Card Leo Member",
-          "data-row-title"
-        ),
-        node(
-          "p",
-          `${text(row.email) || "Email unavailable"} · ${date(row.createdAt)}`,
-          "data-row-meta"
-        )
-      );
-
-      const verifiedFounder =
-        row.membershipType === "founder" &&
-        row.lifetimeFounderVerified === true;
-
-      const label =
-        row.membershipType === "founder"
-          ? verifiedFounder
-            ? row.benefitsActive
-              ? "Lifetime founder · Active"
-              : "Lifetime founder · Inactive"
-            : "Founder review required"
-          : row.benefitsActive === true
-            ? "Benefits active"
-            : row.benefitsActive === false
-              ? "Benefits inactive"
-              : "Access not verified";
-
-      article.append(
-        main,
-        node(
-          "span",
-          label,
-          "pill " + (row.benefitsActive === true ? "green" : "yellow")
-        )
-      );
-
-      return article;
-    });
-
-    if (signups.length) {
-      $("latestSignups").replaceChildren(...signups);
-    } else {
-      listEmpty("latestSignups", "No recent signups recorded.");
-    }
-
-    if (data.support.available !== true) {
-      listEmpty(
-        "supportQueue",
-        "Support records are unavailable or require support permissions."
-      );
-      return;
-    }
-
-    const tickets = data.support.tickets.map(row => {
-      const article = node("article", null, "data-row");
-      const main = node("div", null, "data-row-main");
-
-      main.append(
-        node("p", text(row.subject) || "Support request", "data-row-title"),
-        node(
-          "p",
-          `${text(row.ticketNumber) || "Ticket"} · ${date(row.updatedAt || row.createdAt)}`,
-          "data-row-meta"
-        )
-      );
-
-      article.append(
-        main,
-        node(
-          "span",
-          text(row.statusLabel) || text(row.status) || "Status unavailable",
-          "pill " + (row.priority === "urgent" ? "yellow" : "blue")
-        )
-      );
-
-      return article;
-    });
-
-    if (tickets.length) {
-      $("supportQueue").replaceChildren(...tickets);
-    } else {
-      listEmpty("supportQueue", "No support tickets recorded.");
-    }
-  }
-
-  function render(data) {
-    const s = data.summary;
-    const g = data.growthPool;
-    const a = data.allowance;
-    const f = data.founders;
-
-    set(
-      "adminName",
-      text(data.admin.fullName) ||
-      text(data.admin.email) ||
-      "Verified administrator"
-    );
-
-    set(
-      "adminAccess",
-      data.admin.isSuperAdmin ? "Super Admin" : "Members • Rewards • Audit"
-    );
-
-    set("lastRefresh", date(data.fetchedAt));
-
-    set("totalMembers", count(s.totalMembers));
-    set(
-      "totalMembersSubtext",
-      "Complete registered-account count; not the current page size."
-    );
-
-    set("activeMembers", count(s.activePaidMembers));
-    set(
-      "activeMembersSubtext",
-      `${count(s.activeRegularMembers)} regular · ` +
-      `${count(s.activeLifetimeFounders)} lifetime founders with active benefits`
-    );
-
-    set("pendingPayments", count(s.pendingPayments));
-    set(
-      "pendingPaymentsSubtext",
-      "Regular memberships requiring payment; founders are excluded."
-    );
-
-    set("monthlyRevenue", money(data.revenue.estimatedMonthlyMembershipCents));
-    set(
-      "monthlyRevenueSubtext",
-      "Estimate from active regular memberships only. Excludes founder and enrollment fees."
-    );
-
-    set("growthPoolBalance", g.available === true ? money(g.balanceCents) : "—");
-    set(
-      "growthPoolSubtext",
-      g.available === true
-        ? `${count(g.contributionCount)} paid monthly periods · ` +
-          `${count(g.totalMembersContributed)} contributors · shared pool, every 3 months`
-        : "Canonical pool accounting is unavailable."
-    );
-
-    set("allowanceOutstanding", a.available === true ? money(a.availableCents) : "—");
-    set(
-      "allowanceSubtext",
-      "Available ledger rewards only. Held and reserved awards are separate; this is not card cash."
-    );
-
-    set(
-      "cardsIssued",
-      data.cards.available === true ? count(data.cards.active) : "—"
-    );
-    set(
-      "cardsIssuedSubtext",
-      "Stored active/open card records. Provider status and balance are not checked here."
-    );
-
-    set(
-      "accessPerksReady",
-      data.access.available === true ? count(data.access.ready) : "—"
-    );
-    set(
-      "accessPerksSubtext",
-      "Stored Access sync readiness; individual membership eligibility is checked separately."
-    );
-
-    set(
-      "directReferrals",
-      data.referrals.available === true ? count(s.directReferrals) : "—"
-    );
-
-    set(
-      "teamReferrals",
-      data.referrals.available === true ? count(s.teamReferrals) : "—"
-    );
-
-    set(
-      "pendingReferralRewards",
-      a.available === true ? count(s.pendingReferralRewards) : "—"
-    );
-
-    set(
-      "referralRewardTotal",
-      a.available === true ? money(data.referrals.recordedRewardCents) : "—"
-    );
-
-    set("activeFounders", count(s.activeLifetimeFounders));
-    set(
-      "founderActiveSubtext",
-      "Verified lifetime founders with active benefits. No monthly membership charge."
-    );
-
-    set("founderPaidSeats", f.available === true ? count(f.paidSeats) : "—");
-    set(
-      "founderSeatsSubtext",
-      f.available === true
-        ? `${count(f.availableSpots)} available · ` +
-          `${count(f.reservedSeats)} reserved · 100 seats per state`
-        : "Founder seat capacity is unavailable."
-    );
-
-    set("heldRewards", a.available === true ? money(a.pendingCents) : "—");
-    set(
-      "heldRewardsSubtext",
-      "Recorded held awards; not available to spend or approved for payout."
-    );
-
-    set(
-      "settledPayouts",
-      data.payouts.available === true ? money(data.payouts.settledCents) : "—"
-    );
-    set(
-      "settledPayoutsSubtext",
-      "Recorded settled payout items. This refresh does not query provider settlement."
-    );
-
-    renderRows(data);
-
-    setHealth("healthAdmin", "Admin verified", "good");
-
-    for (const [id, key] of [
-      ["healthGrowthPool", "growthPool"],
-      ["healthCards", "cards"],
-      ["healthSupport", "support"]
-    ]) {
-      const health = data.health[key];
-
-      setHealth(
-        id,
-        health?.healthy === true
-          ? "Records available"
-          : health?.status === "reconciliation_required"
-            ? "Review required"
-            : "Unavailable",
-        health?.healthy === true ? "good" : "warning"
-      );
-    }
-
-    setHealth(
-      "healthAccess",
-      data.access.available === true ? "Stored flags only" : "Unavailable"
-    );
-
-    set(
-      "sidebarPlatformStatus",
-      data.partial ? "Records require review" : "Overview records available"
-    );
-
-    set(
-      "sidebarPlatformDescription",
-      "Read-only database overview. This is not a production-readiness or bank-balance check."
-    );
-
-    set(
-      "dashboardStatus",
-      data.partial ? "Partial records — review required" : "Recorded data loaded"
-    );
-
-    banner(
-      data.partial
-        ? "Some records are unavailable or need reconciliation. Unknown figures remain blank; no replacement totals were calculated."
-        : "Dashboard records refreshed. Revenue is an estimate; ledger balances are not bank or card balances.",
-      data.partial ? "" : "success"
-    );
-  }
-
-  async function loadDashboard() {
-    if (busy || signingOut) return;
-
-    busy = true;
-    const serial = ++request;
-
-    controller?.abort();
-
-    const activeController = new AbortController();
-    controller = activeController;
-
-    clear();
-    controls();
-    banner("Verifying administrator access and loading current records…");
-
-    let timer;
-
-    try {
-      const accessToken = token();
-
-      if (!accessToken) {
-        signInHelp(
-          "Sign in with your administrator account to load this dashboard."
-        );
+        window.CardLeoAdminDashboard?.version === 52
+      ) {
         return;
       }
 
-      timer = setTimeout(() => activeController.abort(), 30000);
+      const $ = id =>
+        document.getElementById(id);
 
-      const response = await fetch("/api/admin/overview", {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/json"
-        },
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        signal: activeController.signal
-      });
+      const UUID =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-      if (serial !== request || signingOut) return;
+      const KEYS = [
+        "cardleo_admin_access_token",
+        "cardleo_admin_refresh_token",
+        "cardleo_admin_expires_at",
+        "cardleo_admin_profile"
+      ];
 
-      if (token() !== accessToken) {
-        throw new Error(
-          "The administrator session changed. Refresh after signing in."
+      const KPI = [
+        "totalMembers",
+        "activeMembers",
+        "pendingPayments",
+        "monthlyRevenue",
+        "growthPoolBalance",
+        "allowanceOutstanding",
+        "cardsIssued",
+        "accessPerksReady",
+        "directReferrals",
+        "teamReferrals",
+        "pendingReferralRewards",
+        "referralRewardTotal",
+        "activeFounders",
+        "founderPaidSeats",
+        "heldRewards",
+        "settledPayouts"
+      ];
+
+      const HELP = [
+        "totalMembersSubtext",
+        "activeMembersSubtext",
+        "pendingPaymentsSubtext",
+        "monthlyRevenueSubtext",
+        "growthPoolSubtext",
+        "allowanceSubtext",
+        "cardsIssuedSubtext",
+        "accessPerksSubtext",
+        "founderActiveSubtext",
+        "founderSeatsSubtext",
+        "heldRewardsSubtext",
+        "settledPayoutsSubtext"
+      ];
+
+      let busy = false;
+      let signingOut = false;
+      let request = 0;
+      let controller = null;
+      let menuReturnFocus = null;
+
+      /* ====================================================
+         DISPLAY HELPERS
+      ==================================================== */
+
+      const node = (
+        tag,
+        value,
+        className
+      ) => {
+
+        const element =
+          document.createElement(tag);
+
+        if (value != null) {
+
+          element.textContent =
+            String(value);
+
+        }
+
+        if (className) {
+
+          element.className =
+            className;
+
+        }
+
+        return element;
+      };
+
+      const set = (id, value) => {
+
+        if ($(id)) {
+
+          $(id).textContent =
+            value == null
+              ? "—"
+              : String(value);
+
+        }
+
+      };
+
+      const count = value =>
+        value == null
+
+          ? "—"
+
+          : new Intl.NumberFormat(
+              "en-US"
+            ).format(value);
+
+      const money = value =>
+        value == null
+
+          ? "—"
+
+          : new Intl.NumberFormat(
+              "en-US",
+              {
+                style: "currency",
+                currency: "USD"
+              }
+            ).format(value / 100);
+
+      const date = value =>
+        typeof value === "string" &&
+        Number.isFinite(Date.parse(value))
+
+          ? new Intl.DateTimeFormat(
+              "en-US",
+              {
+                timeZone: "America/New_York",
+                dateStyle: "medium",
+                timeStyle: "short"
+              }
+            ).format(new Date(value)) + " ET"
+
+          : "Not verified";
+
+      const text = value =>
+        typeof value === "string"
+          ? value
+          : "";
+
+      const integer = (
+        value,
+        signed = false
+      ) =>
+
+        value === null ||
+
+        (
+          typeof value === "number" &&
+          Number.isSafeInteger(value) &&
+          (signed || value >= 0)
         );
+
+      /* ====================================================
+         ADMIN SESSION TOKEN
+      ==================================================== */
+
+      function token() {
+
+        for (const name of [
+          "sessionStorage",
+          "localStorage"
+        ]) {
+
+          try {
+
+            const value =
+              window[name].getItem(KEYS[0]);
+
+            if (
+              typeof value === "string" &&
+              value.trim() &&
+              value.length <= 10000
+            ) {
+
+              return value.trim();
+
+            }
+
+          } catch {
+
+            // Storage may be unavailable.
+
+          }
+
+        }
+
+        return "";
+
       }
 
-      if (response.status === 401) {
-        signInHelp(
-          "Your administrator session needs sign-in. No records were loaded."
-        );
-        return;
+      /* ====================================================
+         STATUS MESSAGES
+      ==================================================== */
+
+      function banner(
+        message,
+        type = ""
+      ) {
+
+        const element =
+          $("statusBanner");
+
+        element.className =
+          "status-banner" +
+
+          (message ? " show" : "") +
+
+          (type ? " " + type : "");
+
+        element.textContent =
+          message;
+
       }
 
-      if (response.status === 403) {
+      function signInHelp(message) {
+
+        const link = node(
+          "a",
+          " Open admin sign-in"
+        );
+
+        link.href =
+          "/admin/index.html";
+
         banner(
-          "This dashboard requires member management, rewards management and audit permissions.",
+          message,
           "error"
         );
-        return;
+
+        $("statusBanner").append(link);
+
       }
 
-      if (response.status === 429) {
-        throw new Error(
-          "Too many requests. Wait briefly before refreshing."
+      function listEmpty(
+        id,
+        message
+      ) {
+
+        $(id)?.replaceChildren(
+          node(
+            "div",
+            message,
+            "empty-state"
+          )
         );
+
       }
 
-      if (!response.ok) {
-        throw new Error(
-          "The overview is unavailable. Refresh to try again."
-        );
-      }
+      function setHealth(
+        id,
+        label,
+        type = "warning"
+      ) {
 
-      const body = await response.json();
+        const element = $(id);
 
-      if (serial !== request || signingOut) return;
-
-      if (body.ok !== true || body.success !== true) {
-        throw new Error(
-          "The overview response was not successful."
-        );
-      }
-
-      if (token() !== accessToken) {
-        throw new Error(
-          "The administrator session changed. Refresh after signing in."
-        );
-      }
-
-      const data = valid(body.data);
-
-      render(data);
-    } catch (error) {
-      if (serial !== request || signingOut) return;
-
-      clear();
-
-      banner(
-        error.name === "AbortError"
-          ? "The overview request timed out. Refresh to try again."
-          : error.message || "The overview could not be verified.",
-        "error"
-      );
-    } finally {
-      clearTimeout(timer);
-
-      if (serial === request) {
-        busy = false;
-        controls();
-      }
-    }
-  }
-
-  function closeMobileNav() {
-    $("mobileNav")?.classList.remove("show");
-    $("mobileBackdrop")?.classList.remove("show");
-    document.body.classList.remove("menu-open");
-
-    $("mobileMenuButton")?.setAttribute("aria-expanded", "false");
-    $("mobileNav")?.setAttribute("aria-hidden", "true");
-
-    if (menuReturnFocus?.isConnected) menuReturnFocus.focus();
-
-    menuReturnFocus = null;
-  }
-
-  function openMobileNav() {
-    menuReturnFocus = document.activeElement;
-
-    $("mobileNav")?.classList.add("show");
-    $("mobileBackdrop")?.classList.add("show");
-    document.body.classList.add("menu-open");
-
-    $("mobileMenuButton")?.setAttribute("aria-expanded", "true");
-    $("mobileNav")?.setAttribute("aria-hidden", "false");
-    $("mobileNavClose")?.focus();
-  }
-
-  function logout() {
-    if (signingOut) return;
-
-    signingOut = true;
-    request += 1;
-    controller?.abort();
-    busy = false;
-
-    closeMobileNav();
-    clear();
-    controls();
-
-    let failed = false;
-
-    for (const name of ["sessionStorage", "localStorage"]) {
-      try {
-        for (const key of KEYS) window[name].removeItem(key);
-
-        if (KEYS.some(key => window[name].getItem(key) !== null)) {
-          failed = true;
+        if (!element) {
+          return;
         }
-      } catch {
-        failed = true;
+
+        element.textContent =
+          label;
+
+        element.classList.remove(
+          "health-good",
+          "health-warning",
+          "health-error"
+        );
+
+        element.classList.add(
+
+          type === "good"
+
+            ? "health-good"
+
+            : type === "error"
+
+              ? "health-error"
+
+              : "health-warning"
+
+        );
+
       }
-    }
 
-    if (failed) {
-      signingOut = false;
-      controls();
+      /* ====================================================
+         LOADING CONTROLS
+      ==================================================== */
 
-      banner(
-        "The browser could not clear every saved administrator session value. Clear this site's storage before leaving a shared device.",
-        "error"
+      function controls() {
+
+        if ($("refreshButton")) {
+
+          $("refreshButton").disabled =
+            busy || signingOut;
+
+        }
+
+        for (const id of [
+          "desktopLogoutButton",
+          "mobileLogoutButton"
+        ]) {
+
+          if ($(id)) {
+
+            $(id).disabled =
+              signingOut;
+
+          }
+
+        }
+
+        $("dashboardContent")
+          ?.setAttribute(
+            "aria-busy",
+            String(busy)
+          );
+
+      }
+
+      /* ====================================================
+         CLEAR PREVIOUS RECORDS
+      ==================================================== */
+
+      function clear() {
+
+        for (const id of KPI) {
+          set(id, "—");
+        }
+
+        for (const id of HELP) {
+          set(id, "Not verified.");
+        }
+
+        set(
+          "adminName",
+          "Not verified"
+        );
+
+        set(
+          "adminAccess",
+          "Access not verified"
+        );
+
+        set(
+          "lastRefresh",
+          "—"
+        );
+
+        set(
+          "dashboardStatus",
+          "Records not verified"
+        );
+
+        set(
+          "sidebarPlatformStatus",
+          "Awaiting verification"
+        );
+
+        set(
+          "sidebarPlatformDescription",
+          "Refresh to verify administrator access and current records."
+        );
+
+        for (const id of [
+          "healthAdmin",
+          "healthGrowthPool",
+          "healthAccess",
+          "healthCards",
+          "healthSupport"
+        ]) {
+
+          setHealth(
+            id,
+            "Not verified"
+          );
+
+        }
+
+        listEmpty(
+          "latestSignups",
+          "No verified signup records loaded."
+        );
+
+        listEmpty(
+          "supportQueue",
+          "No verified support records loaded."
+        );
+
+        for (
+          const element of
+          document.querySelectorAll(".is-loading")
+        ) {
+
+          element.classList.remove(
+            "is-loading"
+          );
+
+        }
+
+      }
+
+      /* ====================================================
+         VALIDATE API RESPONSE
+      ==================================================== */
+
+      function valid(data) {
+
+        if (
+          !data ||
+          data.authenticated !== true ||
+          data.ledgerSource !== "clr" ||
+          data.healthScope !==
+            "database_read_availability_not_production_readiness" ||
+          typeof data.partial !== "boolean" ||
+          !UUID.test(data.admin?.id || "") ||
+          !Number.isFinite(Date.parse(data.fetchedAt))
+        ) {
+
+          throw new Error(
+            "The overview response could not be verified."
+          );
+
+        }
+
+        if (
+          ![
+            "canManageMembers",
+            "canManageRewards",
+            "canViewAuditLogs"
+          ].every(
+            key => data.admin[key] === true
+          )
+        ) {
+
+          throw new Error(
+            "Administrator permissions could not be verified."
+          );
+
+        }
+
+        const s = data.summary;
+        const r = data.revenue;
+        const a = data.allowance;
+        const g = data.growthPool;
+        const f = data.founders;
+        const p = data.payouts;
+
+        if (
+          !s ||
+          !r ||
+          !a ||
+          !g ||
+          !f ||
+          !p ||
+          !data.cards ||
+          !data.access ||
+          !data.support ||
+          !data.referrals ||
+          !data.health
+        ) {
+
+          throw new Error(
+            "The overview is incomplete."
+          );
+
+        }
+
+        for (const key of [
+          "totalMembers",
+          "activePaidMembers",
+          "activeRegularMembers",
+          "activeLifetimeFounders",
+          "pendingPayments",
+          "cardsIssued",
+          "accessPerksReady",
+          "directReferrals",
+          "teamReferrals",
+          "pendingReferralRewards"
+        ]) {
+
+          if (!integer(s[key])) {
+
+            throw new Error(
+              "A dashboard count could not be verified."
+            );
+
+          }
+
+        }
+
+        if (s.totalMembers === null) {
+
+          throw new Error(
+            "The member count is unavailable."
+          );
+
+        }
+
+        if (
+          !integer(r.estimatedMonthlyMembershipCents) ||
+          r.source !==
+            "active_regular_member_estimate_excluding_lifetime_founders"
+        ) {
+
+          throw new Error(
+            "The revenue estimate could not be verified."
+          );
+
+        }
+
+        if (
+          s.activeRegularMembers !== null &&
+          r.estimatedMonthlyMembershipCents !== null &&
+          r.estimatedMonthlyMembershipCents !==
+            s.activeRegularMembers * 2000
+        ) {
+
+          throw new Error(
+            "The recurring estimate does not match regular memberships."
+          );
+
+        }
+
+        if (
+          !integer(a.availableCents) ||
+          !integer(a.pendingCents) ||
+          !integer(g.balanceCents, true) ||
+          !integer(p.settledCents)
+        ) {
+
+          throw new Error(
+            "A ledger amount could not be verified."
+          );
+
+        }
+
+        if (
+          g.available === true &&
+          (
+            g.ledgerSource !== "clr" ||
+            g.payoutIntervalMonths !== 3 ||
+            g.sharedPoolCount !== 1
+          )
+        ) {
+
+          throw new Error(
+            "The pool report could not be verified."
+          );
+
+        }
+
+        if (
+          !integer(data.cards.active) ||
+          !integer(data.access.ready) ||
+          !integer(data.referrals.recordedRewardCents)
+        ) {
+
+          throw new Error(
+            "A module value could not be verified."
+          );
+
+        }
+
+        if (
+          f.available === true &&
+          (
+            ![
+              f.paidSeats,
+              f.reservedSeats,
+              f.availableSpots
+            ].every(
+              value =>
+                value !== null &&
+                integer(value)
+            ) ||
+
+            f.paidSeats +
+            f.reservedSeats +
+            f.availableSpots !== 5000 ||
+
+            f.maximumSeats !== 5000 ||
+            f.maximumPerState !== 100
+          )
+        ) {
+
+          throw new Error(
+            "Founder capacity could not be verified."
+          );
+
+        }
+
+        if (
+          !Array.isArray(data.recentSignups) ||
+          data.recentSignups.length > 8 ||
+          !Array.isArray(data.support.tickets) ||
+          data.support.tickets.length > 8
+        ) {
+
+          throw new Error(
+            "Recent records could not be verified."
+          );
+
+        }
+
+        const seen = new Set();
+
+        for (const row of data.recentSignups) {
+
+          if (
+            !UUID.test(row.id || "") ||
+            seen.has(row.id) ||
+            ![true,false,null].includes(
+              row.benefitsActive
+            ) ||
+            ![true,false,null].includes(
+              row.lifetimeFounderVerified
+            )
+          ) {
+
+            throw new Error(
+              "A signup record could not be verified."
+            );
+
+          }
+
+          seen.add(row.id);
+
+        }
+
+        return data;
+
+      }
+
+      /* ====================================================
+         RENDER RECENT SIGNUPS
+      ==================================================== */
+
+      function renderRows(data) {
+
+        const signups =
+          data.recentSignups.map(row => {
+
+            const article = node(
+              "article",
+              null,
+              "data-row"
+            );
+
+            const main = node(
+              "div",
+              null,
+              "data-row-main"
+            );
+
+            const memberName =
+              text(row.fullName) ||
+
+              [
+                text(row.firstName),
+                text(row.lastName)
+              ]
+                .filter(Boolean)
+                .join(" ") ||
+
+              "Card Leo Member";
+
+            main.append(
+
+              node(
+                "p",
+                memberName,
+                "data-row-title"
+              ),
+
+              node(
+                "p",
+                (
+                  text(row.email) ||
+                  "Email unavailable"
+                ) +
+
+                " · " +
+
+                date(row.createdAt),
+
+                "data-row-meta"
+              )
+
+            );
+
+            const verifiedFounder =
+              row.membershipType === "founder" &&
+              row.lifetimeFounderVerified === true;
+
+            let label;
+
+            if (row.membershipType === "founder") {
+
+              if (verifiedFounder) {
+
+                label = row.benefitsActive
+
+                  ? "Lifetime founder · Active"
+
+                  : "Lifetime founder · Inactive";
+
+              } else {
+
+                label =
+                  "Founder review required";
+
+              }
+
+            } else {
+
+              label =
+                row.benefitsActive === true
+
+                  ? "Benefits active"
+
+                  : row.benefitsActive === false
+
+                    ? "Benefits inactive"
+
+                    : "Access not verified";
+
+            }
+
+            article.append(
+
+              main,
+
+              node(
+                "span",
+                label,
+
+                "pill " +
+
+                (
+                  row.benefitsActive === true
+
+                    ? "green"
+
+                    : "yellow"
+                )
+              )
+
+            );
+
+            return article;
+
+          });
+
+        if (signups.length) {
+
+          $("latestSignups").replaceChildren(
+            ...signups
+          );
+
+        } else {
+
+          listEmpty(
+            "latestSignups",
+            "No recent signups recorded."
+          );
+
+        }
+
+        /* ==================================================
+           RENDER SUPPORT QUEUE
+        ================================================== */
+
+        if (data.support.available !== true) {
+
+          listEmpty(
+            "supportQueue",
+            "Support records are unavailable or require support permissions."
+          );
+
+          return;
+
+        }
+
+        const tickets =
+          data.support.tickets.map(row => {
+
+            const article = node(
+              "article",
+              null,
+              "data-row"
+            );
+
+            const main = node(
+              "div",
+              null,
+              "data-row-main"
+            );
+
+            main.append(
+
+              node(
+                "p",
+                text(row.subject) ||
+                  "Support request",
+
+                "data-row-title"
+              ),
+
+              node(
+                "p",
+                (
+                  text(row.ticketNumber) ||
+                  "Ticket"
+                ) +
+
+                " · " +
+
+                date(
+                  row.updatedAt ||
+                  row.createdAt
+                ),
+
+                "data-row-meta"
+              )
+
+            );
+
+            article.append(
+
+              main,
+
+              node(
+                "span",
+
+                text(row.statusLabel) ||
+                text(row.status) ||
+                "Status unavailable",
+
+                "pill " +
+
+                (
+                  row.priority === "urgent"
+
+                    ? "yellow"
+
+                    : "blue"
+                )
+              )
+
+            );
+
+            return article;
+
+          });
+
+        if (tickets.length) {
+
+          $("supportQueue").replaceChildren(
+            ...tickets
+          );
+
+        } else {
+
+          listEmpty(
+            "supportQueue",
+            "No support tickets recorded."
+          );
+
+        }
+
+      }
+
+      /* ====================================================
+         RENDER DASHBOARD STATISTICS
+      ==================================================== */
+
+      function render(data) {
+
+        const s = data.summary;
+        const g = data.growthPool;
+        const a = data.allowance;
+        const f = data.founders;
+
+        set(
+          "adminName",
+
+          text(data.admin.fullName) ||
+          text(data.admin.email) ||
+          "Verified administrator"
+        );
+
+        set(
+          "adminAccess",
+
+          data.admin.isSuperAdmin
+
+            ? "Super Admin"
+
+            : "Members • Rewards • Audit"
+        );
+
+        set(
+          "lastRefresh",
+          date(data.fetchedAt)
+        );
+
+        set(
+          "totalMembers",
+          count(s.totalMembers)
+        );
+
+        set(
+          "totalMembersSubtext",
+          "Complete registered-account count; not the current page size."
+        );
+
+        set(
+          "activeMembers",
+          count(s.activePaidMembers)
+        );
+
+        set(
+          "activeMembersSubtext",
+
+          count(s.activeRegularMembers) +
+
+          " regular · " +
+
+          count(s.activeLifetimeFounders) +
+
+          " lifetime founders with active benefits"
+        );
+
+        set(
+          "pendingPayments",
+          count(s.pendingPayments)
+        );
+
+        set(
+          "pendingPaymentsSubtext",
+          "Regular memberships requiring payment; founders are excluded."
+        );
+
+        set(
+          "monthlyRevenue",
+          money(
+            data.revenue.estimatedMonthlyMembershipCents
+          )
+        );
+
+        set(
+          "monthlyRevenueSubtext",
+          "Estimate from active regular memberships only. Excludes founder and enrollment fees."
+        );
+
+        /* GROWTH POOL */
+
+        set(
+          "growthPoolBalance",
+
+          g.available === true
+
+            ? money(g.balanceCents)
+
+            : "—"
+        );
+
+        set(
+          "growthPoolSubtext",
+
+          g.available === true
+
+            ? count(g.contributionCount) +
+
+              " paid monthly periods · " +
+
+              count(g.totalMembersContributed) +
+
+              " contributors · shared pool, every 3 months"
+
+            : "Canonical pool accounting is unavailable."
+        );
+
+        /* ALLOWANCE */
+
+        set(
+          "allowanceOutstanding",
+
+          a.available === true
+
+            ? money(a.availableCents)
+
+            : "—"
+        );
+
+        set(
+          "allowanceSubtext",
+          "Available ledger rewards only. Held and reserved awards are separate; this is not card cash."
+        );
+
+        /* CARDS */
+
+        set(
+          "cardsIssued",
+
+          data.cards.available === true
+
+            ? count(data.cards.active)
+
+            : "—"
+        );
+
+        set(
+          "cardsIssuedSubtext",
+          "Stored active/open card records. Provider status and balance are not checked here."
+        );
+
+        /* ACCESS PERKS */
+
+        set(
+          "accessPerksReady",
+
+          data.access.available === true
+
+            ? count(data.access.ready)
+
+            : "—"
+        );
+
+        set(
+          "accessPerksSubtext",
+          "Stored Access sync readiness; individual membership eligibility is checked separately."
+        );
+
+        /* REFERRALS */
+
+        set(
+          "directReferrals",
+
+          data.referrals.available === true
+
+            ? count(s.directReferrals)
+
+            : "—"
+        );
+
+        set(
+          "teamReferrals",
+
+          data.referrals.available === true
+
+            ? count(s.teamReferrals)
+
+            : "—"
+        );
+
+        set(
+          "pendingReferralRewards",
+
+          a.available === true
+
+            ? count(s.pendingReferralRewards)
+
+            : "—"
+        );
+
+        set(
+          "referralRewardTotal",
+
+          a.available === true
+
+            ? money(
+                data.referrals.recordedRewardCents
+              )
+
+            : "—"
+        );
+
+        /* FOUNDERS */
+
+        set(
+          "activeFounders",
+          count(s.activeLifetimeFounders)
+        );
+
+        set(
+          "founderActiveSubtext",
+          "Verified lifetime founders with active benefits. No monthly membership charge."
+        );
+
+        set(
+          "founderPaidSeats",
+
+          f.available === true
+
+            ? count(f.paidSeats)
+
+            : "—"
+        );
+
+        set(
+          "founderSeatsSubtext",
+
+          f.available === true
+
+            ? count(f.availableSpots) +
+
+              " available · " +
+
+              count(f.reservedSeats) +
+
+              " reserved · 100 seats per state"
+
+            : "Founder seat capacity is unavailable."
+        );
+
+        /* REWARDS AND PAYOUTS */
+
+        set(
+          "heldRewards",
+
+          a.available === true
+
+            ? money(a.pendingCents)
+
+            : "—"
+        );
+
+        set(
+          "heldRewardsSubtext",
+          "Recorded held awards; not available to spend or approved for payout."
+        );
+
+        set(
+          "settledPayouts",
+
+          data.payouts.available === true
+
+            ? money(data.payouts.settledCents)
+
+            : "—"
+        );
+
+        set(
+          "settledPayoutsSubtext",
+          "Recorded settled payout items. This refresh does not query provider settlement."
+        );
+
+        renderRows(data);
+
+        /* PLATFORM HEALTH */
+
+        setHealth(
+          "healthAdmin",
+          "Admin verified",
+          "good"
+        );
+
+        for (const [id, key] of [
+
+          [
+            "healthGrowthPool",
+            "growthPool"
+          ],
+
+          [
+            "healthCards",
+            "cards"
+          ],
+
+          [
+            "healthSupport",
+            "support"
+          ]
+
+        ]) {
+
+          const health =
+            data.health[key];
+
+          setHealth(
+
+            id,
+
+            health?.healthy === true
+
+              ? "Records available"
+
+              : health?.status ===
+                  "reconciliation_required"
+
+                ? "Review required"
+
+                : "Unavailable",
+
+            health?.healthy === true
+
+              ? "good"
+
+              : "warning"
+
+          );
+
+        }
+
+        setHealth(
+          "healthAccess",
+
+          data.access.available === true
+
+            ? "Stored flags only"
+
+            : "Unavailable"
+        );
+
+        set(
+          "sidebarPlatformStatus",
+
+          data.partial
+
+            ? "Records require review"
+
+            : "Overview records available"
+        );
+
+        set(
+          "sidebarPlatformDescription",
+          "Read-only database overview. This is not a production-readiness or bank-balance check."
+        );
+
+        set(
+          "dashboardStatus",
+
+          data.partial
+
+            ? "Partial records — review required"
+
+            : "Recorded data loaded"
+        );
+
+        banner(
+
+          data.partial
+
+            ? "Some records are unavailable or need reconciliation. Unknown figures remain blank; no replacement totals were calculated."
+
+            : "Dashboard records refreshed. Revenue is an estimate; ledger balances are not bank or card balances.",
+
+          data.partial
+            ? ""
+            : "success"
+
+        );
+
+      }
+
+      /* ====================================================
+         LOAD ADMIN DASHBOARD
+      ==================================================== */
+
+      async function loadDashboard() {
+
+        if (busy || signingOut) {
+          return;
+        }
+
+        busy = true;
+
+        const serial = ++request;
+
+        controller?.abort();
+
+        const activeController =
+          new AbortController();
+
+        controller =
+          activeController;
+
+        clear();
+
+        controls();
+
+        banner(
+          "Verifying administrator access and loading current records…"
+        );
+
+        let timer;
+
+        try {
+
+          const accessToken =
+            token();
+
+          if (!accessToken) {
+
+            signInHelp(
+              "Sign in with your administrator account to load this dashboard."
+            );
+
+            return;
+
+          }
+
+          timer = setTimeout(
+            () => activeController.abort(),
+            30000
+          );
+
+          const response = await fetch(
+
+            "/api/admin/overview",
+
+            {
+              method: "GET",
+
+              headers: {
+
+                Authorization:
+                  "Bearer " + accessToken,
+
+                Accept:
+                  "application/json"
+
+              },
+
+              credentials: "omit",
+
+              cache: "no-store",
+
+              redirect: "error",
+
+              signal:
+                activeController.signal
+
+            }
+
+          );
+
+          if (
+            serial !== request ||
+            signingOut
+          ) {
+
+            return;
+
+          }
+
+          if (token() !== accessToken) {
+
+            throw new Error(
+              "The administrator session changed. Refresh after signing in."
+            );
+
+          }
+
+          if (response.status === 401) {
+
+            signInHelp(
+              "Your administrator session needs sign-in. No records were loaded."
+            );
+
+            return;
+
+          }
+
+          if (response.status === 403) {
+
+            banner(
+              "This dashboard requires member management, rewards management and audit permissions.",
+              "error"
+            );
+
+            return;
+
+          }
+
+          if (response.status === 429) {
+
+            throw new Error(
+              "Too many requests. Wait briefly before refreshing."
+            );
+
+          }
+
+          if (!response.ok) {
+
+            throw new Error(
+              "The overview is unavailable. Refresh to try again."
+            );
+
+          }
+
+          const body =
+            await response.json();
+
+          if (
+            serial !== request ||
+            signingOut
+          ) {
+
+            return;
+
+          }
+
+          if (
+            body.ok !== true ||
+            body.success !== true
+          ) {
+
+            throw new Error(
+              "The overview response was not successful."
+            );
+
+          }
+
+          if (token() !== accessToken) {
+
+            throw new Error(
+              "The administrator session changed. Refresh after signing in."
+            );
+
+          }
+
+          const data =
+            valid(body.data);
+
+          render(data);
+
+        } catch (error) {
+
+          if (
+            serial !== request ||
+            signingOut
+          ) {
+
+            return;
+
+          }
+
+          clear();
+
+          banner(
+
+            error.name === "AbortError"
+
+              ? "The overview request timed out. Refresh to try again."
+
+              : error.message ||
+                "The overview could not be verified.",
+
+            "error"
+
+          );
+
+        } finally {
+
+          clearTimeout(timer);
+
+          if (serial === request) {
+
+            busy = false;
+
+            controls();
+
+          }
+
+        }
+
+      }
+
+      /* ====================================================
+         MOBILE NAVIGATION CONTROLS
+      ==================================================== */
+
+      function closeMobileNav() {
+
+        $("mobileNav")
+          ?.classList.remove("show");
+
+        $("mobileBackdrop")
+          ?.classList.remove("show");
+
+        document.body.classList.remove(
+          "menu-open"
+        );
+
+        $("mobileMenuButton")
+          ?.setAttribute(
+            "aria-expanded",
+            "false"
+          );
+
+        $("mobileNav")
+          ?.setAttribute(
+            "aria-hidden",
+            "true"
+          );
+
+        if (menuReturnFocus?.isConnected) {
+
+          menuReturnFocus.focus();
+
+        }
+
+        menuReturnFocus = null;
+
+      }
+
+      function openMobileNav() {
+
+        menuReturnFocus =
+          document.activeElement;
+
+        $("mobileNav")
+          ?.classList.add("show");
+
+        $("mobileBackdrop")
+          ?.classList.add("show");
+
+        document.body.classList.add(
+          "menu-open"
+        );
+
+        $("mobileMenuButton")
+          ?.setAttribute(
+            "aria-expanded",
+            "true"
+          );
+
+        $("mobileNav")
+          ?.setAttribute(
+            "aria-hidden",
+            "false"
+          );
+
+        $("mobileNavClose")
+          ?.focus();
+
+      }
+
+      /* ====================================================
+         ADMIN LOGOUT
+      ==================================================== */
+
+      function logout() {
+
+        if (signingOut) {
+          return;
+        }
+
+        signingOut = true;
+
+        request += 1;
+
+        controller?.abort();
+
+        busy = false;
+
+        closeMobileNav();
+
+        clear();
+
+        controls();
+
+        let failed = false;
+
+        for (const name of [
+          "sessionStorage",
+          "localStorage"
+        ]) {
+
+          try {
+
+            for (const key of KEYS) {
+
+              window[name].removeItem(key);
+
+            }
+
+            if (
+              KEYS.some(
+                key =>
+                  window[name].getItem(key) !== null
+              )
+            ) {
+
+              failed = true;
+
+            }
+
+          } catch {
+
+            failed = true;
+
+          }
+
+        }
+
+        if (failed) {
+
+          signingOut = false;
+
+          controls();
+
+          banner(
+            "The browser could not clear every saved administrator session value. Clear this site's storage before leaving a shared device.",
+            "error"
+          );
+
+          return;
+
+        }
+
+        window.location.assign(
+          "/admin/index.html"
+        );
+
+      }
+
+      /* ====================================================
+         EVENT LISTENERS
+      ==================================================== */
+
+      $("refreshButton")
+        ?.addEventListener(
+          "click",
+          loadDashboard
+        );
+
+      for (const id of [
+        "desktopLogoutButton",
+        "mobileLogoutButton"
+      ]) {
+
+        $(id)?.addEventListener(
+          "click",
+          logout
+        );
+
+      }
+
+      $("mobileMenuButton")
+        ?.addEventListener(
+          "click",
+          openMobileNav
+        );
+
+      $("mobileNavClose")
+        ?.addEventListener(
+          "click",
+          closeMobileNav
+        );
+
+      $("mobileBackdrop")
+        ?.addEventListener(
+          "click",
+          closeMobileNav
+        );
+
+      $("mobileNav")
+        ?.querySelectorAll("a")
+        .forEach(
+          link =>
+            link.addEventListener(
+              "click",
+              closeMobileNav
+            )
+        );
+
+      document.addEventListener(
+        "keydown",
+
+        event => {
+
+          if (event.key === "Escape") {
+
+            closeMobileNav();
+
+          }
+
+        }
       );
 
-      return;
-    }
+      for (
+        const element of
+        document.querySelectorAll("[data-year]")
+      ) {
 
-    window.location.assign("/admin/index.html");
-  }
+        element.textContent =
+          new Date().getFullYear();
 
-  $("refreshButton")?.addEventListener("click", loadDashboard);
+      }
 
-  for (const id of ["desktopLogoutButton", "mobileLogoutButton"]) {
-    $(id)?.addEventListener("click", logout);
-  }
+      window.addEventListener(
+        "pagehide",
 
-  $("mobileMenuButton")?.addEventListener("click", openMobileNav);
-  $("mobileNavClose")?.addEventListener("click", closeMobileNav);
-  $("mobileBackdrop")?.addEventListener("click", closeMobileNav);
+        () => {
 
-  $("mobileNav")?.querySelectorAll("a").forEach(
-    link => link.addEventListener("click", closeMobileNav)
-  );
+          request += 1;
 
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape") closeMobileNav();
-  });
+          controller?.abort();
 
-  for (const element of document.querySelectorAll("[data-year]")) {
-    element.textContent = new Date().getFullYear();
-  }
+          clear();
 
-  window.addEventListener("pagehide", () => {
-    request += 1;
-    controller?.abort();
-    clear();
-  });
+        }
+      );
 
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) {
-      busy = false;
-      signingOut = false;
+      window.addEventListener(
+        "pageshow",
+
+        event => {
+
+          if (event.persisted) {
+
+            busy = false;
+
+            signingOut = false;
+
+            loadDashboard();
+
+          }
+
+        }
+      );
+
+      /* ====================================================
+         INITIALIZE DASHBOARD
+      ==================================================== */
+
+      window.CardLeoAdminDashboard =
+        Object.freeze({
+
+          version: 52,
+
+          reload: loadDashboard
+
+        });
+
       loadDashboard();
-    }
-  });
 
-  window.CardLeoAdminDashboard = Object.freeze({
-    version: 52,
-    reload: loadDashboard
-  });
+    })();
 
-  loadDashboard();
-})();
-</script>
+  </script>
+
 </body>
 </html>

@@ -1,1981 +1,4756 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Admin Members | Card Leo Rewards</title>
-<meta name="description" content="Card Leo Rewards administrator member management dashboard." />
-<meta name="theme-color" content="#030303" />
-<meta name="robots" content="noindex, nofollow" />
-<meta name="referrer" content="no-referrer" />
-<link rel="stylesheet" href="/style.css" />
-<link rel="stylesheet" href="/assets/css/admin.css" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet" />
+  <meta charset="UTF-8">
 
-<style>
-:root {
-  --black: #030303;
-  --panel: rgba(11, 11, 11, 0.94);
-  --gold: #e7b64f;
-  --gold-light: #f7d98b;
-  --gold-dark: #9d6810;
-  --white: #f8f3e7;
-  --muted: rgba(248, 243, 231, 0.66);
-  --muted-2: rgba(248, 243, 231, 0.45);
-  --green: #48f06b;
-  --red: #ff7676;
-  --yellow: #ffd166;
-  --blue: #79b8ff;
-  --line: rgba(231, 182, 79, 0.2);
-  --sidebar: 290px;
-  --shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
-}
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
-  margin: 0;
-  min-height: 100vh;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: var(--white);
-  background:
-    radial-gradient(circle at 84% 8%, rgba(231, 182, 79, 0.13), transparent 27%),
-    radial-gradient(circle at 50% 100%, rgba(231, 182, 79, 0.08), transparent 30%),
-    linear-gradient(180deg, #030303 0%, #080808 50%, #010101 100%);
-}
-a { color: inherit; text-decoration: none; }
-button, input, select { font: inherit; }
-button { -webkit-tap-highlight-color: transparent; }
-.admin-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: var(--sidebar) 1fr;
-  background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    radial-gradient(circle at 70% 20%, rgba(231, 182, 79, 0.06), transparent 30%);
-  background-size: 96px 96px, auto;
-}
-.sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  overflow-y: auto;
-  padding: 28px 20px;
-  border-right: 1px solid rgba(231, 182, 79, 0.17);
-  background:
-    radial-gradient(circle at top, rgba(231, 182, 79, 0.12), transparent 31%),
-    rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(20px);
-}
-.brand { text-align: center; margin-bottom: 28px; }
-.brand-logo {
-  width: 78px;
-  height: 78px;
-  display: grid;
-  place-items: center;
-  margin: 0 auto 10px;
-  border-radius: 24px;
-  border: 1px solid rgba(231, 182, 79, 0.3);
-  background: radial-gradient(circle, rgba(231, 182, 79, 0.15), transparent 70%);
-  color: var(--gold-light);
-  font-size: 2.5rem;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-}
-.brand h1 {
-  margin: 0;
-  font-family: "Playfair Display", serif;
-  font-size: 1.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.brand span {
-  display: block;
-  margin-top: 5px;
-  color: var(--gold);
-  font-size: 0.75rem;
-  font-weight: 900;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-}
-.nav-section-label {
-  margin: 24px 12px 8px;
-  color: var(--muted-2);
-  font-size: 0.68rem;
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.15em;
-}
-.side-nav { display: grid; gap: 6px; }
-.side-link, .logout-button {
-  width: 100%;
-  min-height: 50px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 15px;
-  border-radius: 13px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: rgba(248, 243, 231, 0.78);
-  font-size: 0.93rem;
-  font-weight: 750;
-  cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
-}
-.side-link:hover, .logout-button:hover {
-  border-color: rgba(231, 182, 79, 0.18);
-  background: rgba(231, 182, 79, 0.08);
-  color: var(--gold-light);
-  transform: translateX(2px);
-}
-.side-link.active {
-  color: #080808;
-  background: linear-gradient(135deg, #f7d98b, #d99b24, #a66d0e);
-  box-shadow: 0 16px 40px rgba(184, 121, 18, 0.24);
-}
-.nav-icon {
-  width: 24px;
-  flex: 0 0 24px;
-  text-align: center;
-  font-size: 1.05rem;
-}
-.sidebar-card {
-  margin-top: 28px;
-  padding: 18px;
-  border-radius: 20px;
-  border: 1px solid rgba(231, 182, 79, 0.22);
-  background:
-    radial-gradient(circle at top right, rgba(231, 182, 79, 0.15), transparent 40%),
-    rgba(255, 255, 255, 0.03);
-}
-.sidebar-card strong {
-  display: block;
-  color: var(--gold-light);
-  margin-bottom: 8px;
-}
-.sidebar-card p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.84rem;
-  line-height: 1.55;
-}
-.mobile-header { display: none; }
-.main { min-width: 0; padding: 28px; }
-.banner {
-  display: none;
-  margin-bottom: 18px;
-  padding: 14px 16px;
-  border-radius: 15px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--muted);
-  line-height: 1.5;
-}
-.banner.show { display: block; }
-.banner.success {
-  color: #c9ffd6;
-  border-color: rgba(72, 240, 107, 0.24);
-  background: rgba(72, 240, 107, 0.09);
-}
-.banner.error {
-  color: #ffd2d8;
-  border-color: rgba(255, 118, 118, 0.24);
-  background: rgba(255, 118, 118, 0.09);
-}
-.banner.warning {
-  color: #ffeaa6;
-  border-color: rgba(255, 209, 102, 0.24);
-  background: rgba(255, 209, 102, 0.09);
-}
-.panel {
-  position: relative;
-  overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid rgba(231, 182, 79, 0.21);
-  background:
-    radial-gradient(circle at 90% 5%, rgba(231, 182, 79, 0.12), transparent 35%),
-    linear-gradient(180deg, rgba(18, 18, 18, 0.95), rgba(5, 5, 5, 0.96));
-  box-shadow: var(--shadow);
-}
-.panel-inner { padding: 23px; }
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 390px);
-  gap: 20px;
-  margin-bottom: 20px;
-}
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 14px;
-  color: var(--gold);
-  font-size: 0.72rem;
-  font-weight: 900;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-.eyebrow::before {
-  content: "";
-  width: 28px;
-  height: 1px;
-  background: linear-gradient(90deg, var(--gold), transparent);
-}
-.hero h1 {
-  margin: 0;
-  font-size: clamp(2rem, 4vw, 3.15rem);
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-.hero h1 span { color: var(--gold); }
-.hero-copy {
-  max-width: 780px;
-  margin: 14px 0 0;
-  color: var(--muted);
-  line-height: 1.7;
-}
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 24px;
-}
-.button {
-  min-height: 46px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 17px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  font-weight: 850;
-  cursor: pointer;
-  transition: transform 0.2s ease, opacity 0.2s ease, border-color 0.2s ease;
-}
-.button:hover:not(:disabled) { transform: translateY(-1px); }
-.button:disabled { opacity: 0.55; cursor: not-allowed; }
-.button-primary {
-  color: #080808;
-  background: linear-gradient(135deg, #f7d98b, #d89a22, #8b5b0b);
-  box-shadow: 0 16px 40px rgba(216, 154, 34, 0.24);
-}
-.button-secondary {
-  color: var(--white);
-  border-color: rgba(231, 182, 79, 0.2);
-  background: rgba(255, 255, 255, 0.04);
-}
-.button-danger {
-  color: #ffd2d8;
-  border-color: rgba(255, 118, 118, 0.25);
-  background: rgba(255, 118, 118, 0.09);
-}
-.admin-preview {
-  min-height: 250px;
-  padding: 22px;
-  border-radius: 24px;
-  border: 1px solid rgba(231, 182, 79, 0.27);
-  background:
-    radial-gradient(circle at 80% 10%, rgba(247, 217, 139, 0.23), transparent 32%),
-    linear-gradient(145deg, #050505, #111 50%, #000);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.preview-top, .preview-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.preview-logo {
-  width: 62px;
-  height: 62px;
-  display: grid;
-  place-items: center;
-  border-radius: 20px;
-  border: 1px solid rgba(231, 182, 79, 0.32);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--gold-light);
-  font-weight: 900;
-}
-.preview-chip {
-  width: 52px;
-  height: 37px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #f7d98b, #a66f10);
-}
-.preview-middle h2 {
-  margin: 0;
-  font-size: 1.75rem;
-  letter-spacing: -0.04em;
-}
-.preview-middle p { margin: 7px 0 0; color: var(--muted); }
-.preview-bottom {
-  color: var(--gold);
-  font-size: 0.75rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.stats {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 14px;
-  margin-bottom: 20px;
-}
-.stat {
-  min-height: 135px;
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-.stat-label {
-  color: var(--muted-2);
-  font-size: 0.7rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.stat-number {
-  margin: 10px 0 7px;
-  color: var(--gold);
-  font-size: clamp(1.6rem, 3vw, 2.2rem);
-  font-weight: 900;
-  line-height: 1;
-}
-.stat-note { color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
-.section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 14px;
-  margin-bottom: 18px;
-}
-.section-heading h2 {
-  margin: 0;
-  font-size: 1.45rem;
-  letter-spacing: -0.03em;
-}
-.section-heading p { margin: 7px 0 0; color: var(--muted); line-height: 1.6; }
-.status-pill {
-  min-height: 34px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 12px;
-  border-radius: 999px;
-  color: #c9ffd6;
-  border: 1px solid rgba(72, 240, 107, 0.22);
-  background: rgba(72, 240, 107, 0.1);
-  font-size: 0.8rem;
-  font-weight: 850;
-  white-space: nowrap;
-}
-.status-pill.loading {
-  color: #ffeaa6;
-  border-color: rgba(255, 209, 102, 0.24);
-  background: rgba(255, 209, 102, 0.1);
-}
-.status-pill.error {
-  color: #ffd2d8;
-  border-color: rgba(255, 118, 118, 0.24);
-  background: rgba(255, 118, 118, 0.1);
-}
-.filters {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) 180px 180px 180px auto;
-  gap: 10px;
-  margin-bottom: 17px;
-}
-.filters input, .filters select {
-  width: 100%;
-  min-height: 46px;
-  padding: 0 13px;
-  border-radius: 13px;
-  border: 1px solid rgba(231, 182, 79, 0.16);
-  outline: none;
-  color: var(--white);
-  background: rgba(255, 255, 255, 0.04);
-}
-.filters input:focus, .filters select:focus {
-  border-color: rgba(231, 182, 79, 0.5);
-  box-shadow: 0 0 0 3px rgba(231, 182, 79, 0.08);
-}
-.filters input::placeholder { color: rgba(248, 243, 231, 0.4); }
-.filters option { color: #111; }
-.table-wrap {
-  overflow-x: auto;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-table { width: 100%; min-width: 1500px; border-collapse: collapse; }
-th, td {
-  padding: 13px 14px;
-  text-align: left;
-  vertical-align: middle;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  color: rgba(248, 243, 231, 0.56);
-  background: #101010;
-  font-size: 0.7rem;
-  font-weight: 900;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-td { font-size: 0.86rem; }
-tbody tr { transition: background 0.18s ease; }
-tbody tr:hover { background: rgba(231, 182, 79, 0.035); }
-tbody tr:last-child td { border-bottom: 0; }
-.member-cell { display: flex; align-items: center; gap: 10px; }
-.avatar {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  color: var(--gold-light);
-  border: 1px solid rgba(231, 182, 79, 0.23);
-  background: rgba(231, 182, 79, 0.12);
-  font-weight: 900;
-}
-.member-name { font-weight: 800; }
-.member-id {
-  margin-top: 3px;
-  max-width: 180px;
-  overflow: hidden;
-  color: var(--muted-2);
-  font-size: 0.68rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.muted { color: var(--muted); }
-.money { color: var(--green); font-weight: 900; }
-.tag {
-  min-height: 27px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 0.74rem;
-  font-weight: 850;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-}
-.tag.green {
-  color: #d9ffe2;
-  border-color: rgba(72, 240, 107, 0.24);
-  background: rgba(72, 240, 107, 0.11);
-}
-.tag.yellow {
-  color: #ffeaa6;
-  border-color: rgba(255, 209, 102, 0.24);
-  background: rgba(255, 209, 102, 0.1);
-}
-.tag.red {
-  color: #ffd2d8;
-  border-color: rgba(255, 118, 118, 0.24);
-  background: rgba(255, 118, 118, 0.1);
-}
-.tag.blue {
-  color: #d9ebff;
-  border-color: rgba(121, 184, 255, 0.24);
-  background: rgba(121, 184, 255, 0.1);
-}
-.tag.gold {
-  color: var(--gold-light);
-  border-color: rgba(231, 182, 79, 0.26);
-  background: rgba(231, 182, 79, 0.1);
-}
-.row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.mini-button {
-  min-height: 32px;
-  padding: 0 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(231, 182, 79, 0.17);
-  color: var(--white);
-  background: rgba(255, 255, 255, 0.04);
-  font-size: 0.72rem;
-  font-weight: 850;
-  cursor: pointer;
-}
-.mini-button:hover { border-color: rgba(231, 182, 79, 0.42); }
-.mini-button.success {
-  color: #071309;
-  border-color: transparent;
-  background: linear-gradient(135deg, #a6ffd0, #48f06b);
-}
-.mini-button.danger {
-  color: #ffd2d8;
-  border-color: rgba(255, 118, 118, 0.24);
-  background: rgba(255, 118, 118, 0.09);
-}
-.empty { padding: 24px; color: var(--muted); text-align: center; }
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(10px);
-}
-.modal-backdrop.open { display: flex; }
-.modal {
-  width: min(760px, 100%);
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-  border-radius: 24px;
-  border: 1px solid rgba(231, 182, 79, 0.27);
-  background: linear-gradient(180deg, #151515, #050505);
-  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.75);
-}
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 15px;
-  padding: 22px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-.modal-header h2 { margin: 0; font-size: 1.55rem; }
-.modal-header p { margin: 6px 0 0; color: var(--muted); }
-.close-button {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 1px solid rgba(231, 182, 79, 0.2);
-  color: var(--white);
-  background: rgba(255, 255, 255, 0.04);
-  cursor: pointer;
-}
-.modal-body { padding: 22px; }
-.detail-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-.detail {
-  min-width: 0;
-  padding: 14px;
-  border-radius: 15px;
-  border: 1px solid rgba(231, 182, 79, 0.13);
-  background: rgba(255, 255, 255, 0.03);
-}
-.detail-label {
-  display: block;
-  margin-bottom: 7px;
-  color: var(--muted-2);
-  font-size: 0.68rem;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.detail-value {
-  overflow-wrap: anywhere;
-  color: var(--white);
-  font-weight: 750;
-}
-.modal-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-.footer {
-  margin-top: 22px;
-  text-align: center;
-  color: var(--muted-2);
-  font-size: 0.82rem;
-}
-@media (max-width: 1350px) {
-  .stats { grid-template-columns: repeat(3, 1fr); }
-  .filters { grid-template-columns: 1fr 1fr 1fr; }
-}
-@media (max-width: 1180px) {
-  .admin-shell { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
-  .mobile-header {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 18px;
-    border-bottom: 1px solid rgba(231, 182, 79, 0.18);
-    background: rgba(0, 0, 0, 0.88);
-    backdrop-filter: blur(18px);
-  }
-  .mobile-header strong { color: var(--gold-light); }
-  .hero { grid-template-columns: 1fr; }
-}
-@media (max-width: 760px) {
-  .main { padding: 16px; }
-  .panel-inner { padding: 18px; }
-  .stats, .filters, .detail-grid { grid-template-columns: 1fr; }
-  .hero-actions, .hero-actions .button { width: 100%; }
-  .section-heading { flex-direction: column; }
-  .preview-bottom { align-items: flex-start; flex-direction: column; }
-}
-</style>
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+  >
 
-<style>
-.filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.filters input { grid-column: span 2; }
-.founder-summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem;
-  margin-bottom: 1.2rem;
-}
-.directory-pagination {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  margin-top: 1rem;
-}
-.muted {
-  color: var(--muted);
-  font-size: .85rem;
-  overflow-wrap: anywhere;
-}
-caption {
-  text-align: left;
-  color: var(--muted);
-  padding: 0 0 1rem;
-  font-size: .9rem;
-}
-button:disabled { cursor: not-allowed; opacity: .5; }
-:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
-@media (max-width: 760px) {
-  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .founder-summary, .directory-pagination {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-@media (max-width: 480px) {
-  .filters { grid-template-columns: 1fr; }
-  .filters input { grid-column: auto; }
-}
-@media (prefers-reduced-motion: reduce) {
-  * {
-    scroll-behavior: auto !important;
-    animation: none !important;
-    transition: none !important;
-  }
-}
-</style>
+  <title>Admin Members | Card Leo Rewards</title>
+
+  <meta
+    name="description"
+    content="Card Leo Rewards administrator member management and staging testing dashboard."
+  >
+
+  <meta name="theme-color" content="#030303">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/assets/css/admin.css">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
+    rel="stylesheet"
+  >
+
+  <style>
+
+    /* ======================================================
+       CARD LEO REWARDS
+       FILE 129 — ADMIN MEMBER MANAGEMENT
+    ====================================================== */
+
+    :root {
+      --black: #030303;
+      --panel: rgba(11,11,11,.94);
+
+      --gold: #e7b64f;
+      --gold-light: #f7d98b;
+      --gold-dark: #9d6810;
+
+      --white: #f8f3e7;
+      --muted: rgba(248,243,231,.66);
+      --muted-2: rgba(248,243,231,.45);
+
+      --green: #48f06b;
+      --red: #ff7676;
+      --yellow: #ffd166;
+      --blue: #79b8ff;
+
+      --line: rgba(231,182,79,.2);
+
+      --sidebar: 290px;
+
+      --shadow:
+        0 28px 90px rgba(0,0,0,.62);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+
+      font-family:
+        Inter,
+        ui-sans-serif,
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+
+      color: var(--white);
+
+      background:
+        radial-gradient(
+          circle at 84% 8%,
+          rgba(231,182,79,.13),
+          transparent 27%
+        ),
+        radial-gradient(
+          circle at 50% 100%,
+          rgba(231,182,79,.08),
+          transparent 30%
+        ),
+        linear-gradient(
+          180deg,
+          #030303 0%,
+          #080808 50%,
+          #010101 100%
+        );
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    button {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ======================================================
+       ADMIN SHELL
+    ====================================================== */
+
+    .admin-shell {
+      min-height: 100vh;
+
+      display: grid;
+
+      grid-template-columns:
+        var(--sidebar)
+        1fr;
+
+      background:
+        linear-gradient(
+          90deg,
+          rgba(255,255,255,.025) 1px,
+          transparent 1px
+        ),
+        radial-gradient(
+          circle at 70% 20%,
+          rgba(231,182,79,.06),
+          transparent 30%
+        );
+
+      background-size:
+        96px 96px,
+        auto;
+    }
+
+    /* ======================================================
+       SIDEBAR
+    ====================================================== */
+
+    .sidebar {
+      position: sticky;
+      top: 0;
+
+      height: 100vh;
+
+      overflow-y: auto;
+
+      padding: 28px 20px;
+
+      border-right:
+        1px solid rgba(231,182,79,.17);
+
+      background:
+        radial-gradient(
+          circle at top,
+          rgba(231,182,79,.12),
+          transparent 31%
+        ),
+        rgba(0,0,0,.78);
+
+      backdrop-filter: blur(20px);
+    }
+
+    .brand {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .brand-logo {
+      width: 78px;
+      height: 78px;
+
+      display: grid;
+      place-items: center;
+
+      margin: 0 auto 10px;
+
+      border-radius: 24px;
+
+      border:
+        1px solid rgba(231,182,79,.3);
+
+      background:
+        radial-gradient(
+          circle,
+          rgba(231,182,79,.15),
+          transparent 70%
+        );
+
+      color: var(--gold-light);
+
+      font-size: 2.5rem;
+
+      box-shadow:
+        0 20px 50px rgba(0,0,0,.45);
+    }
+
+    .brand h1 {
+      margin: 0;
+
+      font-family:
+        "Playfair Display",
+        serif;
+
+      font-size: 1.8rem;
+
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    .brand span {
+      display: block;
+
+      margin-top: 5px;
+
+      color: var(--gold);
+
+      font-size: .75rem;
+      font-weight: 900;
+
+      letter-spacing: .22em;
+      text-transform: uppercase;
+    }
+
+    .nav-section-label {
+      margin: 24px 12px 8px;
+
+      color: var(--muted-2);
+
+      font-size: .68rem;
+      font-weight: 900;
+
+      text-transform: uppercase;
+      letter-spacing: .15em;
+    }
+
+    .side-nav {
+      display: grid;
+      gap: 6px;
+    }
+
+    .side-link,
+    .logout-button {
+      width: 100%;
+      min-height: 50px;
+
+      display: flex;
+      align-items: center;
+
+      gap: 12px;
+      padding: 0 15px;
+
+      border-radius: 13px;
+      border: 1px solid transparent;
+
+      background: transparent;
+
+      color: rgba(248,243,231,.78);
+
+      font-size: .93rem;
+      font-weight: 750;
+
+      cursor: pointer;
+
+      transition:
+        background .2s ease,
+        border-color .2s ease,
+        color .2s ease,
+        transform .2s ease;
+    }
+
+    .side-link:hover,
+    .logout-button:hover {
+      border-color:
+        rgba(231,182,79,.18);
+
+      background:
+        rgba(231,182,79,.08);
+
+      color: var(--gold-light);
+
+      transform: translateX(2px);
+    }
+
+    .side-link.active {
+      color: #080808;
+
+      background:
+        linear-gradient(
+          135deg,
+          #f7d98b,
+          #d99b24,
+          #a66d0e
+        );
+
+      box-shadow:
+        0 16px 40px rgba(184,121,18,.24);
+    }
+
+    .nav-icon {
+      width: 24px;
+      flex: 0 0 24px;
+
+      text-align: center;
+
+      font-size: 1.05rem;
+    }
+
+    .sidebar-card {
+      margin-top: 28px;
+
+      padding: 18px;
+
+      border-radius: 20px;
+
+      border:
+        1px solid rgba(231,182,79,.22);
+
+      background:
+        radial-gradient(
+          circle at top right,
+          rgba(231,182,79,.15),
+          transparent 40%
+        ),
+        rgba(255,255,255,.03);
+    }
+
+    .sidebar-card strong {
+      display: block;
+
+      color: var(--gold-light);
+
+      margin-bottom: 8px;
+    }
+
+    .sidebar-card p {
+      margin: 0;
+
+      color: var(--muted);
+
+      font-size: .84rem;
+      line-height: 1.55;
+    }
+
+    .mobile-header {
+      display: none;
+    }
+
+    /* ======================================================
+       MAIN CONTENT
+    ====================================================== */
+
+    .main {
+      min-width: 0;
+      padding: 28px;
+    }
+
+    .banner {
+      display: none;
+
+      margin-bottom: 18px;
+
+      padding: 14px 16px;
+
+      border-radius: 15px;
+
+      border:
+        1px solid var(--line);
+
+      background:
+        rgba(255,255,255,.04);
+
+      color: var(--muted);
+
+      line-height: 1.5;
+    }
+
+    .banner.show {
+      display: block;
+    }
+
+    .banner.success {
+      color: #c9ffd6;
+
+      border-color:
+        rgba(72,240,107,.24);
+
+      background:
+        rgba(72,240,107,.09);
+    }
+
+    .banner.error {
+      color: #ffd2d8;
+
+      border-color:
+        rgba(255,118,118,.24);
+
+      background:
+        rgba(255,118,118,.09);
+    }
+
+    .banner.warning {
+      color: #ffeaa6;
+
+      border-color:
+        rgba(255,209,102,.24);
+
+      background:
+        rgba(255,209,102,.09);
+    }
+
+    /* ======================================================
+       PANELS
+    ====================================================== */
+
+    .panel {
+      position: relative;
+      overflow: hidden;
+
+      border-radius: 22px;
+
+      border:
+        1px solid rgba(231,182,79,.21);
+
+      background:
+        radial-gradient(
+          circle at 90% 5%,
+          rgba(231,182,79,.12),
+          transparent 35%
+        ),
+        linear-gradient(
+          180deg,
+          rgba(18,18,18,.95),
+          rgba(5,5,5,.96)
+        );
+
+      box-shadow: var(--shadow);
+    }
+
+    .panel-inner {
+      padding: 23px;
+    }
+
+    /* ======================================================
+       HERO
+    ====================================================== */
+
+    .hero {
+      display: grid;
+
+      grid-template-columns:
+        minmax(0,1fr)
+        minmax(280px,390px);
+
+      gap: 20px;
+
+      margin-bottom: 20px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+
+      gap: 9px;
+
+      margin-bottom: 14px;
+
+      color: var(--gold);
+
+      font-size: .72rem;
+      font-weight: 900;
+
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      content: "";
+
+      width: 28px;
+      height: 1px;
+
+      background:
+        linear-gradient(
+          90deg,
+          var(--gold),
+          transparent
+        );
+    }
+
+    .hero h1 {
+      margin: 0;
+
+      font-size:
+        clamp(2rem,4vw,3.15rem);
+
+      line-height: 1;
+
+      letter-spacing: -.05em;
+    }
+
+    .hero h1 span {
+      color: var(--gold);
+    }
+
+    .hero-copy {
+      max-width: 780px;
+
+      margin: 14px 0 0;
+
+      color: var(--muted);
+
+      line-height: 1.7;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+
+      gap: 10px;
+
+      margin-top: 24px;
+    }
+
+    /* ======================================================
+       BUTTONS
+    ====================================================== */
+
+    .button {
+      min-height: 46px;
+
+      display: inline-flex;
+
+      align-items: center;
+      justify-content: center;
+
+      gap: 8px;
+      padding: 0 17px;
+
+      border-radius: 999px;
+
+      border:
+        1px solid transparent;
+
+      font-weight: 850;
+
+      cursor: pointer;
+
+      transition:
+        transform .2s ease,
+        opacity .2s ease,
+        border-color .2s ease;
+    }
+
+    .button:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    .button:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+
+    .button-primary {
+      color: #080808;
+
+      background:
+        linear-gradient(
+          135deg,
+          #f7d98b,
+          #d89a22,
+          #8b5b0b
+        );
+
+      box-shadow:
+        0 16px 40px rgba(216,154,34,.24);
+    }
+
+    .button-secondary {
+      color: var(--white);
+
+      border-color:
+        rgba(231,182,79,.2);
+
+      background:
+        rgba(255,255,255,.04);
+    }
+
+    .button-danger {
+      color: #ffd2d8;
+
+      border-color:
+        rgba(255,118,118,.25);
+
+      background:
+        rgba(255,118,118,.09);
+    }
+
+    /* ======================================================
+       ADMIN PREVIEW CARD
+    ====================================================== */
+
+    .admin-preview {
+      min-height: 250px;
+
+      padding: 22px;
+
+      border-radius: 24px;
+
+      border:
+        1px solid rgba(231,182,79,.27);
+
+      background:
+        radial-gradient(
+          circle at 80% 10%,
+          rgba(247,217,139,.23),
+          transparent 32%
+        ),
+        linear-gradient(
+          145deg,
+          #050505,
+          #111 50%,
+          #000
+        );
+
+      display: flex;
+
+      flex-direction: column;
+
+      justify-content: space-between;
+    }
+
+    .preview-top,
+    .preview-bottom {
+      display: flex;
+
+      align-items: center;
+      justify-content: space-between;
+
+      gap: 12px;
+    }
+
+    .preview-logo {
+      width: 62px;
+      height: 62px;
+
+      display: grid;
+      place-items: center;
+
+      border-radius: 20px;
+
+      border:
+        1px solid rgba(231,182,79,.32);
+
+      background:
+        rgba(255,255,255,.04);
+
+      color: var(--gold-light);
+
+      font-weight: 900;
+    }
+
+    .preview-chip {
+      width: 52px;
+      height: 37px;
+
+      border-radius: 11px;
+
+      background:
+        linear-gradient(
+          135deg,
+          #f7d98b,
+          #a66f10
+        );
+    }
+
+    .preview-middle h2 {
+      margin: 0;
+
+      font-size: 1.75rem;
+
+      letter-spacing: -.04em;
+    }
+
+    .preview-middle p {
+      margin: 7px 0 0;
+
+      color: var(--muted);
+    }
+
+    .preview-bottom {
+      color: var(--gold);
+
+      font-size: .75rem;
+      font-weight: 900;
+
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    /* ======================================================
+       MEMBER STATISTICS
+    ====================================================== */
+
+    .stats {
+      display: grid;
+
+      grid-template-columns:
+        repeat(6,1fr);
+
+      gap: 14px;
+
+      margin-bottom: 20px;
+    }
+
+    .stat {
+      min-height: 135px;
+
+      padding: 18px;
+
+      display: flex;
+
+      flex-direction: column;
+
+      justify-content: center;
+
+      text-align: center;
+    }
+
+    .stat-label {
+      color: var(--muted-2);
+
+      font-size: .7rem;
+      font-weight: 900;
+
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .stat-number {
+      margin: 10px 0 7px;
+
+      color: var(--gold);
+
+      font-size:
+        clamp(1.6rem,3vw,2.2rem);
+
+      font-weight: 900;
+
+      line-height: 1;
+    }
+
+    .stat-note {
+      color: var(--muted);
+
+      font-size: .78rem;
+      line-height: 1.4;
+    }
+
+    /* ======================================================
+       DIRECTORY SECTION
+    ====================================================== */
+
+    .section-heading {
+      display: flex;
+
+      justify-content: space-between;
+      align-items: flex-start;
+
+      gap: 14px;
+
+      margin-bottom: 18px;
+    }
+
+    .section-heading h2 {
+      margin: 0;
+
+      font-size: 1.45rem;
+
+      letter-spacing: -.03em;
+    }
+
+    .section-heading p {
+      margin: 7px 0 0;
+
+      color: var(--muted);
+
+      line-height: 1.6;
+    }
+
+    .status-pill {
+      min-height: 34px;
+
+      display: inline-flex;
+
+      align-items: center;
+
+      padding: 0 12px;
+
+      border-radius: 999px;
+
+      color: #c9ffd6;
+
+      border:
+        1px solid rgba(72,240,107,.22);
+
+      background:
+        rgba(72,240,107,.1);
+
+      font-size: .8rem;
+      font-weight: 850;
+
+      white-space: nowrap;
+    }
+
+    .status-pill.loading {
+      color: #ffeaa6;
+
+      border-color:
+        rgba(255,209,102,.24);
+
+      background:
+        rgba(255,209,102,.1);
+    }
+
+    .status-pill.error {
+      color: #ffd2d8;
+
+      border-color:
+        rgba(255,118,118,.24);
+
+      background:
+        rgba(255,118,118,.1);
+    }
+
+    /* ======================================================
+       SEARCH AND FILTERS
+    ====================================================== */
+
+    .filters {
+      display: grid;
+
+      grid-template-columns:
+        minmax(240px,1fr)
+        180px
+        180px
+        180px
+        auto;
+
+      gap: 10px;
+
+      margin-bottom: 17px;
+    }
+
+    .filters input,
+    .filters select {
+      width: 100%;
+
+      min-height: 46px;
+
+      padding: 0 13px;
+
+      border-radius: 13px;
+
+      border:
+        1px solid rgba(231,182,79,.16);
+
+      outline: none;
+
+      color: var(--white);
+
+      background:
+        rgba(255,255,255,.04);
+    }
+
+    .filters input:focus,
+    .filters select:focus {
+      border-color:
+        rgba(231,182,79,.5);
+
+      box-shadow:
+        0 0 0 3px rgba(231,182,79,.08);
+    }
+
+    .filters input::placeholder {
+      color:
+        rgba(248,243,231,.4);
+    }
+
+    .filters option {
+      color: #111;
+    }
+
+    /* ======================================================
+       MEMBER TABLE
+    ====================================================== */
+
+    .table-wrap {
+      overflow-x: auto;
+
+      border-radius: 16px;
+
+      border:
+        1px solid rgba(255,255,255,.07);
+    }
+
+    table {
+      width: 100%;
+
+      min-width: 1500px;
+
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      padding: 13px 14px;
+
+      text-align: left;
+
+      vertical-align: middle;
+
+      border-bottom:
+        1px solid rgba(255,255,255,.07);
+    }
+
+    th {
+      position: sticky;
+
+      top: 0;
+
+      z-index: 2;
+
+      color:
+        rgba(248,243,231,.56);
+
+      background: #101010;
+
+      font-size: .7rem;
+
+      font-weight: 900;
+
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+
+    td {
+      font-size: .86rem;
+    }
+
+    tbody tr {
+      transition:
+        background .18s ease;
+    }
+
+    tbody tr:hover {
+      background:
+        rgba(231,182,79,.035);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .member-cell {
+      display: flex;
+
+      align-items: center;
+
+      gap: 10px;
+    }
+
+    .avatar {
+      width: 38px;
+      height: 38px;
+
+      display: grid;
+      place-items: center;
+
+      flex: 0 0 auto;
+
+      border-radius: 50%;
+
+      color: var(--gold-light);
+
+      border:
+        1px solid rgba(231,182,79,.23);
+
+      background:
+        rgba(231,182,79,.12);
+
+      font-weight: 900;
+    }
+
+    .member-name {
+      font-weight: 800;
+    }
+
+    .member-id {
+      margin-top: 3px;
+
+      max-width: 180px;
+
+      overflow: hidden;
+
+      color: var(--muted-2);
+
+      font-size: .68rem;
+
+      text-overflow: ellipsis;
+
+      white-space: nowrap;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .money {
+      color: var(--green);
+      font-weight: 900;
+    }
+
+    /* ======================================================
+       MEMBER STATUS TAGS
+    ====================================================== */
+
+    .tag {
+      min-height: 27px;
+
+      display: inline-flex;
+      align-items: center;
+
+      padding: 0 10px;
+
+      border-radius: 999px;
+
+      font-size: .74rem;
+      font-weight: 850;
+
+      border:
+        1px solid rgba(255,255,255,.12);
+
+      background:
+        rgba(255,255,255,.05);
+    }
+
+    .tag.green {
+      color: #d9ffe2;
+
+      border-color:
+        rgba(72,240,107,.24);
+
+      background:
+        rgba(72,240,107,.11);
+    }
+
+    .tag.yellow {
+      color: #ffeaa6;
+
+      border-color:
+        rgba(255,209,102,.24);
+
+      background:
+        rgba(255,209,102,.1);
+    }
+
+    .tag.red {
+      color: #ffd2d8;
+
+      border-color:
+        rgba(255,118,118,.24);
+
+      background:
+        rgba(255,118,118,.1);
+    }
+
+    .tag.blue {
+      color: #d9ebff;
+
+      border-color:
+        rgba(121,184,255,.24);
+
+      background:
+        rgba(121,184,255,.1);
+    }
+
+    .tag.gold {
+      color: var(--gold-light);
+
+      border-color:
+        rgba(231,182,79,.26);
+
+      background:
+        rgba(231,182,79,.1);
+    }
+
+    .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+
+      gap: 6px;
+    }
+
+    .mini-button {
+      min-height: 32px;
+
+      padding: 0 9px;
+
+      border-radius: 999px;
+
+      border:
+        1px solid rgba(231,182,79,.17);
+
+      color: var(--white);
+
+      background:
+        rgba(255,255,255,.04);
+
+      font-size: .72rem;
+      font-weight: 850;
+
+      cursor: pointer;
+    }
+
+    .mini-button:hover {
+      border-color:
+        rgba(231,182,79,.42);
+    }
+
+    .mini-button.success {
+      color: #071309;
+
+      border-color: transparent;
+
+      background:
+        linear-gradient(
+          135deg,
+          #a6ffd0,
+          #48f06b
+        );
+    }
+
+    .mini-button.danger {
+      color: #ffd2d8;
+
+      border-color:
+        rgba(255,118,118,.24);
+
+      background:
+        rgba(255,118,118,.09);
+    }
+
+    .empty {
+      padding: 24px;
+
+      color: var(--muted);
+
+      text-align: center;
+    }
+
+    /* ======================================================
+       MEMBER DETAILS MODAL
+    ====================================================== */
+
+    .modal-backdrop {
+      position: fixed;
+
+      inset: 0;
+
+      z-index: 1000;
+
+      display: none;
+
+      align-items: center;
+      justify-content: center;
+
+      padding: 20px;
+
+      background:
+        rgba(0,0,0,.78);
+
+      backdrop-filter: blur(10px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width:
+        min(760px,100%);
+
+      max-height:
+        calc(100vh - 40px);
+
+      overflow-y: auto;
+
+      border-radius: 24px;
+
+      border:
+        1px solid rgba(231,182,79,.27);
+
+      background:
+        linear-gradient(
+          180deg,
+          #151515,
+          #050505
+        );
+
+      box-shadow:
+        0 40px 120px rgba(0,0,0,.75);
+    }
+
+    .modal-header {
+      display: flex;
+
+      justify-content: space-between;
+      align-items: flex-start;
+
+      gap: 15px;
+
+      padding: 22px;
+
+      border-bottom:
+        1px solid rgba(255,255,255,.07);
+    }
+
+    .modal-header h2 {
+      margin: 0;
+
+      font-size: 1.55rem;
+    }
+
+    .modal-header p {
+      margin: 6px 0 0;
+
+      color: var(--muted);
+    }
+
+    .close-button {
+      width: 38px;
+      height: 38px;
+
+      display: grid;
+
+      place-items: center;
+
+      border-radius: 50%;
+
+      border:
+        1px solid rgba(231,182,79,.2);
+
+      color: var(--white);
+
+      background:
+        rgba(255,255,255,.04);
+
+      cursor: pointer;
+    }
+
+    .modal-body {
+      padding: 22px;
+    }
+
+    .detail-grid {
+      display: grid;
+
+      grid-template-columns:
+        repeat(2,1fr);
+
+      gap: 12px;
+    }
+
+    .detail {
+      min-width: 0;
+
+      padding: 14px;
+
+      border-radius: 15px;
+
+      border:
+        1px solid rgba(231,182,79,.13);
+
+      background:
+        rgba(255,255,255,.03);
+    }
+
+    .detail-label {
+      display: block;
+
+      margin-bottom: 7px;
+
+      color: var(--muted-2);
+
+      font-size: .68rem;
+      font-weight: 900;
+
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .detail-value {
+      overflow-wrap: anywhere;
+
+      color: var(--white);
+
+      font-weight: 750;
+    }
+
+    .modal-actions {
+      display: flex;
+
+      flex-wrap: wrap;
+
+      gap: 10px;
+
+      margin-top: 20px;
+    }
+
+    .footer {
+      margin-top: 22px;
+
+      text-align: center;
+
+      color: var(--muted-2);
+
+      font-size: .82rem;
+    }
+
+    /* ======================================================
+       RESPONSIVE DESIGN
+    ====================================================== */
+
+    @media (max-width: 1350px) {
+
+      .stats {
+        grid-template-columns:
+          repeat(3,1fr);
+      }
+
+      .filters {
+        grid-template-columns:
+          1fr 1fr 1fr;
+      }
+    }
+
+    @media (max-width: 1180px) {
+
+      .admin-shell {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar {
+        display: none;
+      }
+
+      .mobile-header {
+        position: sticky;
+
+        top: 0;
+
+        z-index: 100;
+
+        display: flex;
+
+        justify-content: space-between;
+        align-items: center;
+
+        gap: 12px;
+        padding: 14px 18px;
+
+        border-bottom:
+          1px solid rgba(231,182,79,.18);
+
+        background:
+          rgba(0,0,0,.88);
+
+        backdrop-filter: blur(18px);
+      }
+
+      .mobile-header strong {
+        color: var(--gold-light);
+      }
+
+      .hero {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 760px) {
+
+      .main {
+        padding: 16px;
+      }
+
+      .panel-inner {
+        padding: 18px;
+      }
+
+      .stats,
+      .filters,
+      .detail-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .hero-actions,
+      .hero-actions .button {
+        width: 100%;
+      }
+
+      .section-heading {
+        flex-direction: column;
+      }
+
+      .preview-bottom {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+    }
+
+  </style>
+
+  <style>
+
+    .filters {
+      grid-template-columns:
+        repeat(4,minmax(0,1fr));
+    }
+
+    .filters input {
+      grid-column: span 2;
+    }
+
+    .founder-summary {
+      display: flex;
+
+      justify-content: space-between;
+      align-items: center;
+
+      gap: 1rem;
+
+      padding: 1rem;
+      margin-bottom: 1.2rem;
+    }
+
+    .directory-pagination {
+      display: flex;
+
+      justify-content: space-between;
+      align-items: center;
+
+      gap: 1rem;
+
+      margin-top: 1rem;
+    }
+
+    .muted {
+      color: var(--muted);
+
+      font-size: .85rem;
+
+      overflow-wrap: anywhere;
+    }
+
+    caption {
+      text-align: left;
+
+      color: var(--muted);
+
+      padding: 0 0 1rem;
+
+      font-size: .9rem;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: .5;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 3px;
+    }
+
+    @media (max-width: 760px) {
+
+      .filters {
+        grid-template-columns:
+          repeat(2,minmax(0,1fr));
+      }
+
+      .founder-summary,
+      .directory-pagination {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+    }
+
+    @media (max-width: 480px) {
+
+      .filters {
+        grid-template-columns: 1fr;
+      }
+
+      .filters input {
+        grid-column: auto;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      * {
+        scroll-behavior: auto !important;
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
+  </style>
 </head>
 
-<body data-admin-members-version="53" data-admin-members-controller="inline">
-<header class="mobile-header">
-  <strong>Card Leo Admin</strong>
-  <a class="tag gold" href="/admin/dashboard.html">Dashboard</a>
-</header>
+<body
+  data-admin-members-version="53"
+  data-admin-members-controller="inline"
+>
 
-<div class="admin-shell">
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-logo" aria-hidden="true">♛</div>
-      <h1>Card Leo</h1>
-      <span>Administration</span>
-    </div>
+  <!-- MOBILE HEADER -->
 
-    <div class="nav-section-label">Overview</div>
-    <nav class="side-nav" aria-label="Admin navigation">
-      <a class="side-link" href="/admin/dashboard.html">
-        <span class="nav-icon">⌂</span><span>Dashboard</span>
-      </a>
-      <a class="side-link active" href="/admin/members.html">
-        <span class="nav-icon">♙</span><span>Members</span>
-      </a>
-      <a class="side-link" href="/admin/founders.html">
-        <span class="nav-icon">♔</span><span>Founders</span>
-      </a>
-      <a class="side-link" href="/admin/payouts.html">
-        <span class="nav-icon">$</span><span>Payouts</span>
-      </a>
-      <a class="side-link" href="/admin/signups.html">
-        <span class="nav-icon">＋</span><span>Signups</span>
-      </a>
-    </nav>
+  <header class="mobile-header">
 
-    <div class="nav-section-label">Member Systems</div>
-    <nav class="side-nav">
-      <a class="side-link" href="/admin/rewards.html">
-        <span class="nav-icon">◆</span><span>Rewards</span>
-      </a>
-      <a class="side-link" href="/admin/cards.html">
-        <span class="nav-icon">▰</span><span>Cards</span>
-      </a>
-      <a class="side-link" href="/admin/referrals.html">
-        <span class="nav-icon">♧</span><span>Referrals</span>
-      </a>
-      <a class="side-link" href="/admin/growth-pool.html">
-        <span class="nav-icon">◉</span><span>Growth Pool</span>
-      </a>
-      <a class="side-link" href="/admin/access-perks.html">
-        <span class="nav-icon">★</span><span>Access Perks</span>
-      </a>
-    </nav>
+    <strong>Card Leo Admin</strong>
 
-    <div class="nav-section-label">Operations</div>
-    <nav class="side-nav">
-      <a class="side-link" href="/admin/activity.html">
-        <span class="nav-icon">◷</span><span>Activity</span>
-      </a>
-      <a class="side-link" href="/admin/support.html">
-        <span class="nav-icon">?</span><span>Support</span>
-      </a>
-      <a class="side-link" href="/admin/reports.html">
-        <span class="nav-icon">▤</span><span>Reports</span>
-      </a>
-      <a class="side-link" href="/portal/index.html">
-        <span class="nav-icon">♚</span><span>Member Portal</span>
-      </a>
-      <button class="logout-button" id="logoutButton" type="button">
-        <span class="nav-icon">↪</span><span>Logout</span>
-      </button>
-    </nav>
+    <a
+      class="tag gold"
+      href="/admin/dashboard.html"
+    >
+      Dashboard
+    </a>
 
-    <div class="sidebar-card">
-      <strong>Member Operations</strong>
-      <p>Review billing, membership, Access Perks, Growth Pool, rewards, cards and account status from one place.</p>
-    </div>
-  </aside>
+    <a
+      class="tag gold"
+      href="/admin/financial-tester.html"
+    >
+      Testing Center
+    </a>
 
-  <main class="main">
-    <div id="statusBanner" class="banner" role="status" aria-live="polite"></div>
+  </header>
 
-    <section class="hero">
-      <article class="panel">
-        <div class="panel-inner">
-          <div class="eyebrow">Member Operations</div>
-          <h1>Manage Card Leo <span>Members.</span></h1>
-          <p class="hero-copy">
-            Search and review Card Leo accounts, membership status, billing,
-            Access Perks, Growth Pool participation, card status, referrals and rewards.
-          </p>
-          <div class="hero-actions">
-            <button id="refreshButton" class="button button-primary" type="button">
-              Refresh Members
-            </button>
-            <button id="exportButton" class="button button-secondary" type="button">
-              Export Current Page
-            </button>
-            <a class="button button-secondary" href="/admin/dashboard.html">
-              Admin Overview
-            </a>
-          </div>
+  <div class="admin-shell">
+
+    <!-- SIDEBAR -->
+
+    <aside class="sidebar">
+
+      <div class="brand">
+
+        <div
+          class="brand-logo"
+          aria-hidden="true"
+        >
+          ♛
         </div>
-      </article>
 
-      <aside class="admin-preview">
-        <div class="preview-top">
-          <div class="preview-logo">CL</div>
-          <div class="preview-chip" aria-hidden="true"></div>
-        </div>
-        <div class="preview-middle">
-          <h2>Members Admin</h2>
-          <p id="previewSubtitle">Loading member records...</p>
-        </div>
-        <div class="preview-bottom">
-          <span>Card Leo Rewards</span>
-          <span id="previewStatus">Loading</span>
-        </div>
-      </aside>
-    </section>
+        <h1>Card Leo</h1>
 
-    <section class="stats">
-      <article class="panel stat">
-        <div class="stat-label">Total Members</div>
-        <div id="totalMembers" class="stat-number">—</div>
-        <div class="stat-note">Signup records</div>
-      </article>
-      <article class="panel stat">
-        <div class="stat-label">Active Paid</div>
-        <div id="activePaidMembers" class="stat-number">—</div>
-        <div class="stat-note">Verified access, including founders</div>
-      </article>
-      <article class="panel stat">
-        <div class="stat-label">Payment Pending</div>
-        <div id="pendingMembers" class="stat-number">—</div>
-        <div class="stat-note">Payment required</div>
-      </article>
-      <article class="panel stat">
-        <div class="stat-label">Access Perks</div>
-        <div id="accessReadyMembers" class="stat-number">—</div>
-        <div class="stat-note">Ready / OPEN</div>
-      </article>
-      <article class="panel stat">
-        <div class="stat-label">Cards</div>
-        <div id="cardMembers" class="stat-number">—</div>
-        <div class="stat-note">Card configured</div>
-      </article>
-      <article class="panel stat">
-        <div class="stat-label">Suspended</div>
-        <div id="suspendedMembers" class="stat-number">—</div>
-        <div class="stat-note">Restricted accounts</div>
-      </article>
-    </section>
+        <span>Administration</span>
 
-    <section class="panel founder-summary" aria-label="Founder membership summary">
-      <div>
-        <strong id="activeFounders">—</strong> active lifetime founders ·
-        Founder membership replaces the founder’s own $25 enrollment and $20 monthly charges.
       </div>
-      <a class="button button-secondary" href="/admin/founders.html">Review Founders</a>
-    </section>
 
-    <section class="panel">
-      <div class="panel-inner">
-        <div class="section-heading">
-          <div>
-            <h2>Member Directory</h2>
-            <p>Operational view of every Card Leo Rewards member.</p>
-          </div>
-          <span id="membersBadge" class="status-pill loading">Loading</span>
-        </div>
-
-        <div class="filters">
-          <input
-            id="searchInput"
-            aria-label="Search all members"
-            maxlength="200"
-            type="search"
-            autocomplete="off"
-            placeholder="Search name, email, phone, member ID..."
-          />
-
-          <select id="statusFilter" aria-label="Membership status">
-            <option value="">All Membership</option>
-            <option value="active">Active</option>
-            <option value="pending">Pending</option>
-            <option value="suspended">Suspended</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-
-          <select id="paymentFilter" aria-label="Payment status">
-            <option value="">All Payments</option>
-            <option value="paid">Paid</option>
-            <option value="pending">Payment Pending</option>
-            <option value="past_due">Past Due</option>
-            <option value="failed">Failed</option>
-          </select>
-
-          <select id="accessFilter" aria-label="Access sync status">
-            <option value="">All Access Perks</option>
-            <option value="ready">Ready</option>
-            <option value="pending">Pending</option>
-            <option value="suspended">Suspended</option>
-            <option value="error">Sync Error</option>
-          </select>
-
-          <select id="membershipTypeFilter" aria-label="Membership type">
-            <option value="">All membership types</option>
-            <option value="regular">Regular members</option>
-            <option value="founder">Founders</option>
-          </select>
-
-          <select id="stateFilter" aria-label="Enrollment state">
-            <option value="">All states</option>
-          </select>
-
-          <select id="sortFilter" aria-label="Sort members">
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="name">Name</option>
-            <option value="status">Membership status</option>
-            <option value="payment">Payment status</option>
-            <option value="access">Access status</option>
-            <option value="rewards">Recorded rewards</option>
-            <option value="referrals">Referral count</option>
-          </select>
-
-          <select id="limitFilter" aria-label="Rows per page">
-            <option value="50">50 rows</option>
-            <option value="25">25 rows</option>
-            <option value="100">100 rows</option>
-            <option value="250">250 rows</option>
-          </select>
-
-          <button id="clearFiltersButton" class="button button-secondary" type="button">
-            Clear
-          </button>
-        </div>
-
-        <div class="table-wrap">
-          <table aria-label="Card Leo member directory">
-            <caption>
-              USD amounts come from recorded ledger entries.
-              Card balances are not verified here.
-            </caption>
-            <thead>
-              <tr>
-                <th>Member</th>
-                <th>Contact</th>
-                <th>Membership</th>
-                <th>Payment</th>
-                <th>Access Perks</th>
-                <th>Card</th>
-                <th>Growth Pool</th>
-                <th>Referrals</th>
-                <th>Rewards</th>
-                <th>Joined</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody id="membersTableBody">
-              <tr>
-                <td colspan="11">
-                  <div class="empty">Loading members...</div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="directory-pagination">
-          <span id="pageLabel">No page loaded.</span>
-          <div>
-            <button class="button button-secondary" id="previousPage" type="button" disabled>
-              Previous page
-            </button>
-            <button class="button button-secondary" id="nextPage" type="button" disabled>
-              Next page
-            </button>
-          </div>
-        </div>
+      <div class="nav-section-label">
+        Overview
       </div>
-    </section>
 
-    <div class="footer">Card Leo Rewards Admin · Member Operations</div>
-  </main>
-</div>
+      <nav
+        class="side-nav"
+        aria-label="Admin navigation"
+      >
 
-<div id="memberModal" class="modal-backdrop" aria-hidden="true">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="memberModalTitle">
-    <div class="modal-header">
-      <div>
-        <h2 id="memberModalTitle">Member Details</h2>
-        <p id="memberModalSubtitle">Card Leo member account</p>
+        <a
+          class="side-link"
+          href="/admin/dashboard.html"
+        >
+          <span class="nav-icon">⌂</span>
+          <span>Dashboard</span>
+        </a>
+
+        <a
+          class="side-link active"
+          href="/admin/members.html"
+          aria-current="page"
+        >
+          <span class="nav-icon">♙</span>
+          <span>Members</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/founders.html"
+        >
+          <span class="nav-icon">♔</span>
+          <span>Founders</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/payouts.html"
+        >
+          <span class="nav-icon">$</span>
+          <span>Payouts</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/signups.html"
+        >
+          <span class="nav-icon">＋</span>
+          <span>Signups</span>
+        </a>
+
+      </nav>
+
+      <div class="nav-section-label">
+        Member Systems
       </div>
-      <button
-        id="closeModalButton"
-        class="close-button"
-        type="button"
-        aria-label="Close member details"
-      >×</button>
-    </div>
 
-    <div class="modal-body">
-      <div id="memberDetails" class="detail-grid"></div>
+      <nav class="side-nav">
 
-      <p>
-        Payment and access status are verified through their dedicated workflows.
-        This directory does not override them.
-      </p>
+        <a
+          class="side-link"
+          href="/admin/rewards.html"
+        >
+          <span class="nav-icon">◆</span>
+          <span>Rewards</span>
+        </a>
 
-      <div class="modal-actions">
-        <button
-          id="modalMarkPaidButton"
-          disabled
-          title="Payment status requires verified billing records."
-          class="button button-primary"
-          type="button"
-        >Verified Billing Only</button>
+        <a
+          class="side-link"
+          href="/admin/cards.html"
+        >
+          <span class="nav-icon">▰</span>
+          <span>Cards</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/referrals.html"
+        >
+          <span class="nav-icon">♧</span>
+          <span>Referrals</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/growth-pool.html"
+        >
+          <span class="nav-icon">◉</span>
+          <span>Growth Pool</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/access-perks.html"
+        >
+          <span class="nav-icon">★</span>
+          <span>Access Perks</span>
+        </a>
+
+      </nav>
+
+      <div class="nav-section-label">
+        Operations
+      </div>
+
+      <nav class="side-nav">
+
+        <a
+          class="side-link"
+          href="/admin/activity.html"
+        >
+          <span class="nav-icon">◷</span>
+          <span>Activity</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/support.html"
+        >
+          <span class="nav-icon">?</span>
+          <span>Support</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/reports.html"
+        >
+          <span class="nav-icon">▤</span>
+          <span>Reports</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/admin/financial-tester.html"
+        >
+          <span
+            class="nav-icon"
+            aria-hidden="true"
+          >
+            ⚙
+          </span>
+
+          <span>Testing Center</span>
+        </a>
+
+        <a
+          class="side-link"
+          href="/portal/index.html"
+        >
+          <span class="nav-icon">♚</span>
+          <span>Member Portal</span>
+        </a>
 
         <button
-          id="modalSuspendButton"
-          disabled
-          title="Access changes require a verified administrator workflow."
-          class="button button-danger"
+          class="logout-button"
+          id="logoutButton"
           type="button"
-        >Access Review Required</button>
-
-        <button id="modalCloseButton" class="button button-secondary" type="button">
-          Close
+        >
+          <span class="nav-icon">↪</span>
+          <span>Logout</span>
         </button>
+
+      </nav>
+
+      <div class="sidebar-card">
+
+        <strong>Member Operations</strong>
+
+        <p>
+          Review billing, membership,
+          Access Perks, Growth Pool,
+          rewards, cards and account status.
+        </p>
+
       </div>
-    </div>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+
+    <main class="main">
+
+      <div
+        id="statusBanner"
+        class="banner"
+        role="status"
+        aria-live="polite"
+      ></div>
+
+      <!-- MEMBER MANAGEMENT HERO -->
+
+      <section class="hero">
+
+        <article class="panel">
+
+          <div class="panel-inner">
+
+            <div class="eyebrow">
+              Member Operations
+            </div>
+
+            <h1>
+              Manage Card Leo
+              <span>Members.</span>
+            </h1>
+
+            <p class="hero-copy">
+              Search and review Card Leo accounts,
+              membership status, billing, Access Perks,
+              Growth Pool participation, card status,
+              referrals and rewards.
+            </p>
+
+            <div class="hero-actions">
+
+              <a
+                class="button button-primary"
+                href="/admin/financial-tester.html#testing-center"
+              >
+                Open Interactive Testing
+              </a>
+
+              <button
+                id="refreshButton"
+                class="button button-primary"
+                type="button"
+              >
+                Refresh Members
+              </button>
+
+              <button
+                id="exportButton"
+                class="button button-secondary"
+                type="button"
+              >
+                Export Current Page
+              </button>
+
+              <a
+                class="button button-secondary"
+                href="/admin/dashboard.html"
+              >
+                Admin Overview
+              </a>
+
+            </div>
+
+          </div>
+
+        </article>
+
+        <aside class="admin-preview">
+
+          <div class="preview-top">
+
+            <div class="preview-logo">
+              CL
+            </div>
+
+            <div
+              class="preview-chip"
+              aria-hidden="true"
+            ></div>
+
+          </div>
+
+          <div class="preview-middle">
+
+            <h2>Members Admin</h2>
+
+            <p id="previewSubtitle">
+              Loading member records...
+            </p>
+
+          </div>
+
+          <div class="preview-bottom">
+
+            <span>Card Leo Rewards</span>
+
+            <span id="previewStatus">
+              Loading
+            </span>
+
+          </div>
+
+        </aside>
+
+      </section>
+
+      <!-- STAGING MEMBER TESTING -->
+
+      <section
+        class="panel founder-summary"
+        aria-label="Test member management"
+      >
+
+        <div>
+
+          <strong>
+            Staging Test Members
+          </strong>
+
+          <p class="muted">
+            Create synthetic members, assign referrals,
+            simulate payments and inspect commissions
+            in the Testing Center.
+
+            The directory below reads stored records
+            for the current deployment. Test member
+            model results are available in their scenario.
+          </p>
+
+        </div>
+
+        <a
+          class="button button-secondary"
+          href="/admin/financial-tester.html#testing-center"
+        >
+          Manage Test Scenarios
+        </a>
+
+      </section>
+
+      <!-- MEMBERSHIP STATISTICS -->
+
+      <section class="stats">
+
+        <article class="panel stat">
+
+          <div class="stat-label">
+            Total Members
+          </div>
+
+          <div
+            id="totalMembers"
+            class="stat-number"
+          >—</div>
+
+          <div class="stat-note">
+            Signup records
+          </div>
+
+        </article>
+
+        <article class="panel stat">
+
+          <div class="stat-label">
+            Active Paid
+          </div>
+
+          <div
+            id="activePaidMembers"
+            class="stat-number"
+          >—</div>
+
+          <div class="stat-note">
+            Verified access, including founders
+          </div>
+
+        </article>
+
+        <article class="panel stat">
+
+          <div class="stat-label">
+            Payment Pending
+          </div>
+
+          <div
+            id="pendingMembers"
+            class="stat-number"
+          >—</div>
+
+          <div class="stat-note">
+            Payment required
+          </div>
+
+        </article>
+
+        <article class="panel stat">
+
+          <div class="stat-label">
+            Access Perks
+          </div>
+
+          <div
+            id="accessReadyMembers"
+            class="stat-number"
+          >—</div>
+
+          <div class="stat-note">
+            Ready / OPEN
+          </div>
+
+        </article>
+
+        <article class="panel stat">
+
+          <div class="stat-label">
+            Cards
+          </div>
+
+          <div
+            id="cardMembers"
+            class="stat-number"
+          >—</div>
+
+          <div class="stat-note">
+            Card configured
+          </div>
+
+        </article>
+
+        <article class="panel stat">
+
+          <div class="stat-label">
+            Suspended
+          </div>
+
+          <div
+            id="suspendedMembers"
+            class="stat-number"
+          >—</div>
+
+          <div class="stat-note">
+            Restricted accounts
+          </div>
+
+        </article>
+
+      </section>
+
+      <!-- FOUNDER SUMMARY -->
+
+      <section
+        class="panel founder-summary"
+        aria-label="Founder membership summary"
+      >
+
+        <div>
+
+          <strong id="activeFounders">
+            —
+          </strong>
+
+          active lifetime founders · Founder membership
+          replaces the founder’s own $25 enrollment
+          and $20 monthly charges.
+
+        </div>
+
+        <a
+          class="button button-secondary"
+          href="/admin/founders.html"
+        >
+          Review Founders
+        </a>
+
+      </section>
+
+      <!-- MEMBER DIRECTORY -->
+
+      <section class="panel">
+
+        <div class="panel-inner">
+
+          <div class="section-heading">
+
+            <div>
+
+              <h2>Member Directory</h2>
+
+              <p>
+                Stored member records for this deployment.
+                Synthetic accounts are labeled when their
+                testing source is recorded.
+              </p>
+
+            </div>
+
+            <span
+              id="membersBadge"
+              class="status-pill loading"
+            >
+              Loading
+            </span>
+
+          </div>
+
+          <!-- DIRECTORY FILTERS -->
+
+          <div class="filters">
+
+            <input
+              id="searchInput"
+              aria-label="Search all members"
+              maxlength="200"
+              type="search"
+              autocomplete="off"
+              placeholder="Search name, email, phone, member ID..."
+            >
+
+            <select
+              id="statusFilter"
+              aria-label="Membership status"
+            >
+
+              <option value="">
+                All Membership
+              </option>
+
+              <option value="active">
+                Active
+              </option>
+
+              <option value="pending">
+                Pending
+              </option>
+
+              <option value="suspended">
+                Suspended
+              </option>
+
+              <option value="cancelled">
+                Cancelled
+              </option>
+
+            </select>
+
+            <select
+              id="paymentFilter"
+              aria-label="Payment status"
+            >
+
+              <option value="">
+                All Payments
+              </option>
+
+              <option value="paid">
+                Paid
+              </option>
+
+              <option value="pending">
+                Payment Pending
+              </option>
+
+              <option value="past_due">
+                Past Due
+              </option>
+
+              <option value="failed">
+                Failed
+              </option>
+
+            </select>
+
+            <select
+              id="accessFilter"
+              aria-label="Access sync status"
+            >
+
+              <option value="">
+                All Access Perks
+              </option>
+
+              <option value="ready">
+                Ready
+              </option>
+
+              <option value="pending">
+                Pending
+              </option>
+
+              <option value="suspended">
+                Suspended
+              </option>
+
+              <option value="error">
+                Sync Error
+              </option>
+
+            </select>
+
+            <select
+              id="membershipTypeFilter"
+              aria-label="Membership type"
+            >
+
+              <option value="">
+                All membership types
+              </option>
+
+              <option value="regular">
+                Regular members
+              </option>
+
+              <option value="founder">
+                Founders
+              </option>
+
+            </select>
+
+            <select
+              id="stateFilter"
+              aria-label="Enrollment state"
+            >
+
+              <option value="">
+                All states
+              </option>
+
+            </select>
+
+            <select
+              id="sortFilter"
+              aria-label="Sort members"
+            >
+
+              <option value="newest">
+                Newest first
+              </option>
+
+              <option value="oldest">
+                Oldest first
+              </option>
+
+              <option value="name">
+                Name
+              </option>
+
+              <option value="status">
+                Membership status
+              </option>
+
+              <option value="payment">
+                Payment status
+              </option>
+
+              <option value="access">
+                Access status
+              </option>
+
+              <option value="rewards">
+                Recorded rewards
+              </option>
+
+              <option value="referrals">
+                Referral count
+              </option>
+
+            </select>
+
+            <select
+              id="limitFilter"
+              aria-label="Rows per page"
+            >
+
+              <option value="50">
+                50 rows
+              </option>
+
+              <option value="25">
+                25 rows
+              </option>
+
+              <option value="100">
+                100 rows
+              </option>
+
+              <option value="250">
+                250 rows
+              </option>
+
+            </select>
+
+            <button
+              id="clearFiltersButton"
+              class="button button-secondary"
+              type="button"
+            >
+              Clear
+            </button>
+
+          </div>
+
+          <!-- DIRECTORY TABLE -->
+
+          <div class="table-wrap">
+
+            <table aria-label="Card Leo member directory">
+
+              <caption>
+                USD amounts come from recorded ledger entries.
+                Card balances are not verified here.
+              </caption>
+
+              <thead>
+
+                <tr>
+
+                  <th>Member</th>
+                  <th>Contact</th>
+                  <th>Membership</th>
+                  <th>Payment</th>
+                  <th>Access Perks</th>
+                  <th>Card</th>
+                  <th>Growth Pool</th>
+                  <th>Referrals</th>
+                  <th>Rewards</th>
+                  <th>Joined</th>
+                  <th>Details</th>
+
+                </tr>
+
+              </thead>
+
+              <tbody id="membersTableBody">
+
+                <tr>
+
+                  <td colspan="11">
+
+                    <div class="empty">
+                      Loading members...
+                    </div>
+
+                  </td>
+
+                </tr>
+
+              </tbody>
+
+            </table>
+
+          </div>
+
+          <!-- PAGINATION -->
+
+          <div class="directory-pagination">
+
+            <span id="pageLabel">
+              No page loaded.
+            </span>
+
+            <div>
+
+              <button
+                class="button button-secondary"
+                id="previousPage"
+                type="button"
+                disabled
+              >
+                Previous page
+              </button>
+
+              <button
+                class="button button-secondary"
+                id="nextPage"
+                type="button"
+                disabled
+              >
+                Next page
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </section>
+
+      <div class="footer">
+        Card Leo Rewards Admin · Member Operations
+      </div>
+
+    </main>
+
   </div>
-</div>
 
-<script>
-(function bootAdminMembers() {
-  "use strict";
+  <!-- MEMBER DETAILS MODAL -->
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootAdminMembers, { once: true });
-    return;
-  }
+  <div
+    id="memberModal"
+    class="modal-backdrop"
+    aria-hidden="true"
+  >
 
-  if (window.CardLeoAdminMembers) return;
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="memberModalTitle"
+    >
 
-  const $ = id => document.getElementById(id);
-  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      <div class="modal-header">
 
-  const STATES = [
-    "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA",
-    "HI","ID","IL","IN","IA","KS","KY","LA","ME","MD",
-    "MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ",
-    "NM","NY","NC","ND","OH","OK","OR","PA","RI","SC",
-    "SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"
-  ];
+        <div>
 
-  const KEYS = [
-    "cardleo_admin_access_token",
-    "cardleo_admin_refresh_token",
-    "cardleo_admin_expires_at",
-    "cardleo_admin_profile"
-  ];
+          <h2 id="memberModalTitle">
+            Member Details
+          </h2>
 
-  const ids = [
-    "statusBanner", "refreshButton", "exportButton", "logoutButton",
-    "searchInput", "statusFilter", "paymentFilter", "accessFilter",
-    "membershipTypeFilter", "stateFilter", "sortFilter", "limitFilter",
-    "clearFiltersButton", "membersBadge", "membersTableBody",
-    "totalMembers", "activePaidMembers", "pendingMembers",
-    "accessReadyMembers", "cardMembers", "suspendedMembers",
-    "activeFounders", "previewSubtitle", "previewStatus",
-    "memberModal", "memberModalTitle", "memberModalSubtitle",
-    "memberDetails", "closeModalButton", "modalMarkPaidButton",
-    "modalSuspendButton", "modalCloseButton", "previousPage",
-    "nextPage", "pageLabel"
-  ];
+          <p id="memberModalSubtitle">
+            Card Leo member account
+          </p>
 
-  const el = Object.fromEntries(ids.map(id => [id, $(id)]));
-  if (Object.values(el).some(value => !value)) return;
+        </div>
 
-  let busy = false;
-  let signingOut = false;
-  let request = 0;
-  let controller = null;
-  let debounce = null;
-  let page = 1;
-  let data = null;
-  let loadedToken = null;
-  let returnFocus = null;
+        <button
+          id="closeModalButton"
+          class="close-button"
+          type="button"
+          aria-label="Close member details"
+        >
+          ×
+        </button>
 
-  const text = value => typeof value === "string" ? value : "";
+      </div>
 
-  const label = value => text(value)
-    .replace(/[_-]+/g, " ")
-    .replace(/\b\w/g, c => c.toUpperCase());
+      <div class="modal-body">
 
-  const count = value => value == null
-    ? "—"
-    : new Intl.NumberFormat("en-US").format(value);
+        <div
+          id="memberDetails"
+          class="detail-grid"
+        ></div>
 
-  const money = value => value == null
-    ? "—"
-    : new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD"
-      }).format(value / 100);
+        <p class="muted">
+          Payment and access status are verified through
+          their dedicated workflows. This directory
+          does not override them.
+        </p>
 
-  const date = value =>
-    value && Number.isFinite(Date.parse(value))
-      ? new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/New_York",
-          dateStyle: "medium",
-          timeStyle: "short"
-        }).format(new Date(value)) + " ET"
-      : "Not verified";
+        <div class="modal-actions">
 
-  const integer = value =>
-    value === null ||
-    (
-      typeof value === "number" &&
-      Number.isSafeInteger(value) &&
-      value >= 0
-    );
+          <button
+            id="modalMarkPaidButton" disabled
+            title="Payment status requires verified billing records."
+            class="button button-primary"
+            type="button"
+          >
+            Verified Billing Only
+          </button>
 
-  const node = (tag, value, className) => {
-    const element = document.createElement(tag);
-    if (value != null) element.textContent = String(value);
-    if (className) element.className = className;
-    return element;
-  };
+          <button
+            id="modalSuspendButton" disabled
+            title="Access changes require a verified administrator workflow."
+            class="button button-danger"
+            type="button"
+          >
+            Access Review Required
+          </button>
 
-  function token() {
-    for (const name of ["sessionStorage", "localStorage"]) {
-      try {
-        const value = window[name].getItem(KEYS[0]);
+          <button
+            id="modalCloseButton"
+            class="button button-secondary"
+            type="button"
+          >
+            Close
+          </button>
+
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <script>
+
+    /* ======================================================
+       FILE 129 — MEMBER MANAGEMENT CONTROLLER
+    ====================================================== */
+
+    (function bootAdminMembers() {
+
+      "use strict";
+
+      if (document.readyState === "loading") {
+        document.addEventListener(
+          "DOMContentLoaded",
+          bootAdminMembers,
+          { once: true }
+        );
+
+        return;
+      }
+
+      if (window.CardLeoAdminMembers) {
+        return;
+      }
+
+      const $ = id =>
+        document.getElementById(id);
+
+      const UUID =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+      const STATES = [
+        "AL","AK","AZ","AR","CA",
+        "CO","CT","DE","FL","GA",
+        "HI","ID","IL","IN","IA",
+        "KS","KY","LA","ME","MD",
+        "MA","MI","MN","MS","MO",
+        "MT","NE","NV","NH","NJ",
+        "NM","NY","NC","ND","OH",
+        "OK","OR","PA","RI","SC",
+        "SD","TN","TX","UT","VT",
+        "VA","WA","WV","WI","WY"
+      ];
+
+      const KEYS = [
+        "cardleo_admin_access_token",
+        "cardleo_admin_refresh_token",
+        "cardleo_admin_expires_at",
+        "cardleo_admin_profile"
+      ];
+
+      const ids = [
+        "statusBanner",
+        "refreshButton",
+        "exportButton",
+        "logoutButton",
+        "searchInput",
+        "statusFilter",
+        "paymentFilter",
+        "accessFilter",
+        "membershipTypeFilter",
+        "stateFilter",
+        "sortFilter",
+        "limitFilter",
+        "clearFiltersButton",
+        "membersBadge",
+        "membersTableBody",
+        "totalMembers",
+        "activePaidMembers",
+        "pendingMembers",
+        "accessReadyMembers",
+        "cardMembers",
+        "suspendedMembers",
+        "activeFounders",
+        "previewSubtitle",
+        "previewStatus",
+        "memberModal",
+        "memberModalTitle",
+        "memberModalSubtitle",
+        "memberDetails",
+        "closeModalButton",
+        "modalMarkPaidButton",
+        "modalSuspendButton",
+        "modalCloseButton",
+        "previousPage",
+        "nextPage",
+        "pageLabel"
+      ];
+
+      const el = Object.fromEntries(
+        ids.map(id => [id, $(id)])
+      );
+
+      if (
+        Object.values(el)
+          .some(value => !value)
+      ) {
+        return;
+      }
+
+      let busy = false;
+      let signingOut = false;
+      let request = 0;
+      let controller = null;
+      let debounce = null;
+
+      let page = 1;
+      let data = null;
+      let loadedToken = null;
+
+      let returnFocus = null;
+
+      /* ====================================================
+         FORMATTERS
+      ==================================================== */
+
+      const text = value =>
+        typeof value === "string"
+          ? value
+          : "";
+
+      const label = value =>
+        text(value)
+          .replace(/[_-]+/g, " ")
+          .replace(
+            /\b\w/g,
+            character => character.toUpperCase()
+          );
+
+      const count = value =>
+        value == null
+          ? "—"
+          : new Intl.NumberFormat(
+              "en-US"
+            ).format(value);
+
+      const money = value =>
+        value == null
+          ? "—"
+          : new Intl.NumberFormat(
+              "en-US",
+              {
+                style: "currency",
+                currency: "USD"
+              }
+            ).format(value / 100);
+
+      const date = value =>
+        value &&
+        Number.isFinite(Date.parse(value))
+
+          ? new Intl.DateTimeFormat(
+              "en-US",
+              {
+                timeZone: "America/New_York",
+                dateStyle: "medium",
+                timeStyle: "short"
+              }
+            ).format(new Date(value)) + " ET"
+
+          : "Not verified";
+
+      const integer = value =>
+        value === null ||
+        (
+          typeof value === "number" &&
+          Number.isSafeInteger(value) &&
+          value >= 0
+        );
+
+      /* ====================================================
+         SAFE DOM ELEMENTS
+      ==================================================== */
+
+      function node(
+        tag,
+        value,
+        className
+      ) {
+        const element =
+          document.createElement(tag);
+
+        if (value != null) {
+          element.textContent =
+            String(value);
+        }
+
+        if (className) {
+          element.className =
+            className;
+        }
+
+        return element;
+      }
+
+      /* ====================================================
+         ADMIN TOKEN
+      ==================================================== */
+
+      function token() {
+
+        for (const name of [
+          "sessionStorage",
+          "localStorage"
+        ]) {
+
+          try {
+
+            const value =
+              window[name].getItem(KEYS[0]);
+
+            if (
+              typeof value === "string" &&
+              value.trim() &&
+              value.length <= 10000
+            ) {
+              return value.trim();
+            }
+
+          } catch {
+            // Storage may be unavailable.
+          }
+
+        }
+
+        return "";
+      }
+
+      /* ====================================================
+         STATUS BANNERS
+      ==================================================== */
+
+      function banner(
+        message,
+        type = ""
+      ) {
+
+        el.statusBanner.textContent =
+          message;
+
+        el.statusBanner.className =
+          "banner" +
+          (message ? " show" : "") +
+          (type ? " " + type : "");
+
+      }
+
+      function login(message) {
+
+        banner(
+          message,
+          "error"
+        );
+
+        const link = node(
+          "a",
+          " Open admin sign-in"
+        );
+
+        link.href =
+          "/admin/index.html";
+
+        el.statusBanner.append(link);
+
+      }
+
+      /* ====================================================
+         CONTROL STATE
+      ==================================================== */
+
+      function controls() {
+
+        el.refreshButton.disabled =
+          busy || signingOut;
+
+        el.exportButton.disabled =
+          busy ||
+          !data?.members.length ||
+          signingOut;
+
+        el.logoutButton.disabled =
+          signingOut;
+
+        el.previousPage.disabled =
+          busy ||
+          !data ||
+          !data.pagination.hasPreviousPage;
+
+        el.nextPage.disabled =
+          busy ||
+          !data ||
+          !data.pagination.hasNextPage;
+
+        el.modalMarkPaidButton.disabled =
+          true;
+
+        el.modalSuspendButton.disabled =
+          true;
+
+        el.membersTableBody.setAttribute(
+          "aria-busy",
+          String(busy)
+        );
+
+      }
+
+      /* ====================================================
+         EMPTY TABLE
+      ==================================================== */
+
+      function empty(message) {
+
+        const row =
+          node("tr");
+
+        const cell =
+          node("td");
+
+        cell.colSpan = 11;
+
+        cell.append(
+          node(
+            "div",
+            message,
+            "empty"
+          )
+        );
+
+        row.append(cell);
+
+        el.membersTableBody.replaceChildren(
+          row
+        );
+
+      }
+
+      /* ====================================================
+         CLOSE MEMBER MODAL
+      ==================================================== */
+
+      function closeModal() {
+
+        el.memberModal.classList.remove(
+          "open"
+        );
+
+        el.memberModal.setAttribute(
+          "aria-hidden",
+          "true"
+        );
+
+        el.memberDetails.replaceChildren();
+
+        if (returnFocus?.isConnected) {
+          returnFocus.focus();
+        }
+
+        returnFocus = null;
+
+      }
+
+      /* ====================================================
+         CLEAR MEMBER RECORDS
+      ==================================================== */
+
+      function clear() {
+
+        data = null;
+
+        loadedToken = null;
+
+        closeModal();
+
+        for (const id of [
+          "totalMembers",
+          "activePaidMembers",
+          "pendingMembers",
+          "accessReadyMembers",
+          "cardMembers",
+          "suspendedMembers",
+          "activeFounders"
+        ]) {
+
+          el[id].textContent = "—";
+
+        }
+
+        empty(
+          "No verified member records loaded."
+        );
+
+        el.membersBadge.textContent =
+          "Not verified";
+
+        el.membersBadge.className =
+          "status-pill loading";
+
+        el.previewSubtitle.textContent =
+          "Administrator access and current member records must be verified.";
+
+        el.previewStatus.textContent =
+          "Not verified";
+
+        el.pageLabel.textContent =
+          "No page loaded.";
+
+      }
+
+      /* ====================================================
+         DIRECTORY FILTERS
+      ==================================================== */
+
+      function filters() {
+
+        return {
+
+          search:
+            el.searchInput.value
+              .trim()
+              .toLowerCase(),
+
+          status:
+            el.statusFilter.value ||
+            "all",
+
+          payment:
+            el.paymentFilter.value ||
+            "all",
+
+          access:
+            el.accessFilter.value ||
+            "all",
+
+          membershipType:
+            el.membershipTypeFilter.value ||
+            "all",
+
+          state:
+            el.stateFilter.value ||
+            "ALL",
+
+          sort:
+            el.sortFilter.value ||
+            "newest",
+
+          limit:
+            Number(el.limitFilter.value),
+
+          page
+
+        };
+
+      }
+
+      /* ====================================================
+         VALIDATE MEMBER API RESPONSE
+      ==================================================== */
+
+      function validate(
+        payload,
+        expected
+      ) {
+
+        const d = payload?.data;
 
         if (
-          typeof value === "string" &&
-          value.trim() &&
-          value.length <= 10000
-        ) {
-          return value.trim();
-        }
-      } catch {}
-    }
-
-    return "";
-  }
-
-  function banner(message, type = "") {
-    el.statusBanner.textContent = message;
-    el.statusBanner.className =
-      "banner" +
-      (message ? " show" : "") +
-      (type ? ` ${type}` : "");
-  }
-
-  function login(message) {
-    banner(message, "error");
-    const link = node("a", " Open admin sign-in");
-    link.href = "/admin/index.html";
-    el.statusBanner.append(link);
-  }
-
-  function controls() {
-    el.refreshButton.disabled = busy || signingOut;
-    el.exportButton.disabled = busy || !data?.members.length || signingOut;
-    el.logoutButton.disabled = signingOut;
-
-    el.previousPage.disabled =
-      busy || !data || !data.pagination.hasPreviousPage;
-
-    el.nextPage.disabled =
-      busy || !data || !data.pagination.hasNextPage;
-
-    el.modalMarkPaidButton.disabled = true;
-    el.modalSuspendButton.disabled = true;
-    el.membersTableBody.setAttribute("aria-busy", String(busy));
-  }
-
-  function empty(message) {
-    const row = node("tr");
-    const cell = node("td");
-    cell.colSpan = 11;
-    cell.append(node("div", message, "empty"));
-    row.append(cell);
-    el.membersTableBody.replaceChildren(row);
-  }
-
-  function closeModal() {
-    el.memberModal.classList.remove("open");
-    el.memberModal.setAttribute("aria-hidden", "true");
-    el.memberDetails.replaceChildren();
-
-    if (returnFocus?.isConnected) returnFocus.focus();
-    returnFocus = null;
-  }
-
-  function clear() {
-    data = null;
-    loadedToken = null;
-    closeModal();
-
-    for (const id of [
-      "totalMembers", "activePaidMembers", "pendingMembers",
-      "accessReadyMembers", "cardMembers", "suspendedMembers",
-      "activeFounders"
-    ]) {
-      el[id].textContent = "—";
-    }
-
-    empty("No verified member records loaded.");
-    el.membersBadge.textContent = "Not verified";
-    el.membersBadge.className = "status-pill loading";
-    el.previewSubtitle.textContent =
-      "Administrator access and current member records must be verified.";
-    el.previewStatus.textContent = "Not verified";
-    el.pageLabel.textContent = "No page loaded.";
-  }
-
-  function filters() {
-    return {
-      search: el.searchInput.value.trim().toLowerCase(),
-      status: el.statusFilter.value || "all",
-      payment: el.paymentFilter.value || "all",
-      access: el.accessFilter.value || "all",
-      membershipType: el.membershipTypeFilter.value || "all",
-      state: el.stateFilter.value || "ALL",
-      sort: el.sortFilter.value || "newest",
-      limit: Number(el.limitFilter.value),
-      page
-    };
-  }
-
-  function validate(payload, expected) {
-    const d = payload?.data;
-
-    if (
-      payload?.ok !== true ||
-      payload.success !== true ||
-      !d ||
-      d.authenticated !== true ||
-      d.readOnly !== true ||
-      d.ledgerSource !== "clr" ||
-      !UUID.test(d.admin?.id || "") ||
-      typeof d.partial !== "boolean" ||
-      ![
-        "canManageMembers",
-        "canManageRewards",
-        "canViewAuditLogs"
-      ].every(key => d.admin.permissions?.[key] === true)
-    ) {
-      throw new Error("The member response could not be verified.");
-    }
-
-    if (
-      !d.filters ||
-      Object.entries(expected).some(([key, value]) => d.filters[key] !== value)
-    ) {
-      throw new Error("The response does not match the requested filters.");
-    }
-
-    const p = d.pagination;
-
-    if (
-      !p ||
-      ![
-        p.page, p.limit, p.total,
-        p.totalPages, p.from, p.to
-      ].every(value =>
-        typeof value === "number" &&
-        Number.isSafeInteger(value) &&
-        value >= 0
-      ) ||
-      p.page !== expected.page ||
-      p.limit !== expected.limit ||
-      p.limit < 1 ||
-      p.limit > 250 ||
-      p.totalPages !== Math.max(1, Math.ceil(p.total / p.limit)) ||
-      p.hasNextPage !== (p.page < p.totalPages) ||
-      p.hasPreviousPage !== (p.page > 1) ||
-      !Array.isArray(d.members) ||
-      d.members.length > expected.limit ||
-      d.count !== d.members.length ||
-      d.total !== p.total
-    ) {
-      throw new Error("Member pagination could not be verified.");
-    }
-
-    const start = (p.page - 1) * p.limit;
-
-    if (
-      p.from !== (d.members.length ? start + 1 : 0) ||
-      p.to !== (d.members.length ? start + d.members.length : 0) ||
-      start + d.members.length > Math.max(start, p.total)
-    ) {
-      throw new Error("The member page range could not be verified.");
-    }
-
-    if (
-      !d.summary ||
-      ![
-        "totalMembers", "activePaidMembers", "pendingPayments",
-        "accessPerksReady", "cardsIssued", "suspended",
-        "activeLifetimeFounders"
-      ].every(key => integer(d.summary[key])) ||
-      d.summary.totalMembers === null ||
-      d.summary.totalMembers < p.total
-    ) {
-      throw new Error("Global member counts could not be verified.");
-    }
-
-    const seen = new Set();
-
-    for (const row of d.members) {
-      if (
-        !UUID.test(row.id || "") ||
-        seen.has(row.id) ||
-        !["regular", "founder", "unknown"].includes(row.membershipType) ||
-        typeof row.membershipVerified !== "boolean" ||
-        ![true, false, null].includes(row.active) ||
-        ![true, false, null].includes(row.isLifetimeFounder) ||
-        !row.access ||
-        !row.card ||
-        !row.growthPool ||
-        !row.referrals ||
-        !row.rewards ||
-        !row.allowance ||
-        typeof row.requiresReview !== "boolean"
-      ) {
-        throw new Error("A member record could not be verified.");
-      }
-
-      seen.add(row.id);
-
-      if (
-        ![
-          row.monthlyFeeAmount,
-          row.activationFeeAmount
-        ].every(value =>
-          value === null ||
-          (
-            typeof value === "number" &&
-            Number.isFinite(value) &&
-            value >= 0
+          payload?.ok !== true ||
+          payload.success !== true ||
+          !d ||
+          d.authenticated !== true ||
+          d.readOnly !== true ||
+          d.ledgerSource !== "clr" ||
+          !UUID.test(d.admin?.id || "") ||
+          typeof d.partial !== "boolean" ||
+          ![
+            "canManageMembers",
+            "canManageRewards",
+            "canViewAuditLogs"
+          ].every(
+            key =>
+              d.admin.permissions?.[key] === true
           )
-        ) ||
-        ![
-          row.rewards.totalEarnedCents,
-          row.allowance.availableCents,
-          row.allowance.pendingCents,
-          row.growthPool.contributionCents,
-          row.directReferrals,
-          row.teamReferrals,
-          row.totalReferrals
-        ].every(integer)
-      ) {
-        throw new Error("A member amount or count could not be verified.");
-      }
+        ) {
 
-      if (
-        row.isLifetimeFounder === true &&
-        (
-          row.membershipType !== "founder" ||
-          !STATES.includes(row.founderState) ||
-          !Number.isInteger(row.founderSeatNumber) ||
-          row.founderSeatNumber < 1 ||
-          row.founderSeatNumber > 100 ||
-          row.monthlyFeeAmount !== 0 ||
-          row.activationFeeAmount !== 0 ||
-          row.billingDay !== null ||
-          row.paymentRequired !== false
-        )
-      ) {
-        throw new Error("Founder membership terms could not be verified.");
-      }
+          throw new Error(
+            "The member response could not be verified."
+          );
 
-      if (
-        expected.membershipType !== "all" &&
-        row.membershipType !== expected.membershipType
-      ) {
-        throw new Error("The membership filter could not be verified.");
-      }
-
-      if (expected.state !== "ALL" && row.state !== expected.state) {
-        throw new Error("The state filter could not be verified.");
-      }
-    }
-
-    return d;
-  }
-
-  function tag(value, color = "gold") {
-    return node("span", value, `tag ${color}`);
-  }
-
-  function openMember(row, button) {
-    if (!data || loadedToken !== token()) return;
-    returnFocus = button;
-
-    el.memberModalTitle.textContent =
-      text(row.fullName) || "Card Leo Member";
-    el.memberModalSubtitle.textContent = text(row.email) || row.id;
-
-    const values = {
-      "Member ID": row.id,
-      "Membership type": label(row.membershipType),
-      "Benefits":
-        row.active === true
-          ? "Active"
-          : row.active === false
-            ? "Inactive"
-            : "Not verified",
-      "Lifetime founder":
-        row.isLifetimeFounder === true
-          ? "Verified"
-          : row.membershipType === "founder"
-            ? "Review required"
-            : "Not a verified founder",
-      "Permanent founder state":
-        row.founderState || "Not applicable / not verified",
-      "Founder seat":
-        row.founderSeatNumber || "Not applicable / not verified",
-      "Phone": row.phone || "Not provided",
-      "Membership status": label(row.membershipStatus),
-      "Payment status": label(row.paymentStatus),
-      "Stored payment flag": text(row.storedPaymentStatus) || "Not provided",
-      "Approval": label(row.approvalStatus) || "Not recorded",
-      "Enrollment fee":
-        row.activationFeeAmount == null
-          ? "Not verified"
-          : money(Math.round(row.activationFeeAmount * 100)),
-      "Monthly membership fee":
-        row.monthlyFeeAmount == null
-          ? "Not verified"
-          : money(Math.round(row.monthlyFeeAmount * 100)),
-      "Billing day":
-        row.membershipType === "founder"
-          ? "None for founder membership"
-          : row.billingDay ?? "Not verified",
-      "Access sync status": label(row.access.status),
-      "Access membership eligibility":
-        row.access.membershipEligible === true
-          ? "Eligible"
-          : row.access.membershipEligible === false
-            ? "Not eligible"
-            : "Not verified",
-      "Access identifier": row.accessMemberIdentifier || "Not recorded",
-      "Access last sync": date(row.accessSyncedAt),
-      "Card": label(row.card.status),
-      "Card balance": "Not verified by this directory",
-      "Personal referrals": count(row.directReferrals),
-      "Second-level referrals": count(row.teamReferrals),
-      "Recorded rewards including held": money(row.rewards.totalEarnedCents),
-      "Held rewards": money(row.allowance.pendingCents),
-      "Available ledger rewards": money(row.allowance.availableCents),
-      "Reserved rewards": money(row.allowance.reservedCents),
-      "Processing rewards": money(row.allowance.processingCents),
-      "Recorded settled payouts": money(row.allowance.paidCents),
-      "Recruitment bonuses": money(row.rewards.bonusEarnedCents),
-      "Founder pool awards": money(row.rewards.founderPoolEarnedCents),
-      "Paid monthly pool contributions": money(row.growthPool.contributionCents),
-      "Pool contribution note": "Company pool allocation; not a personal reward",
-      "Open support tickets": count(row.openSupportTickets),
-      "Admin notes": count(row.noteCount),
-      "Joined": date(row.createdAt),
-      "Stripe customer record": row.stripeCustomerId || "Not recorded",
-      "Stripe subscription record": row.stripeSubscriptionId || "Not recorded",
-      "Review":
-        row.requiresReview
-          ? "Review required"
-          : "No additional record review flagged"
-    };
-
-    el.memberDetails.replaceChildren(
-      ...Object.entries(values).map(([name, value]) => {
-        const item = node("div", null, "detail");
-        item.append(
-          node("span", name, "detail-label"),
-          node("div", value, "detail-value")
-        );
-        return item;
-      })
-    );
-
-    el.modalMarkPaidButton.disabled = true;
-    el.modalSuspendButton.disabled = true;
-    el.memberModal.classList.add("open");
-    el.memberModal.setAttribute("aria-hidden", "false");
-    el.closeModalButton.focus();
-  }
-
-  function render(d) {
-    const summary = d.summary;
-
-    for (const [id, key] of Object.entries({
-      totalMembers: "totalMembers",
-      activePaidMembers: "activePaidMembers",
-      pendingMembers: "pendingPayments",
-      accessReadyMembers: "accessPerksReady",
-      cardMembers: "cardsIssued",
-      suspendedMembers: "suspended",
-      activeFounders: "activeLifetimeFounders"
-    })) {
-      el[id].textContent = count(summary[key]);
-    }
-
-    el.previewSubtitle.textContent =
-      `${count(summary.totalMembers)} registered accounts · ` +
-      `${count(summary.activeLifetimeFounders)} active lifetime founders. ` +
-      "Global totals are independent of the current page.";
-
-    el.previewStatus.textContent =
-      d.partial ? "Review required" : "Records verified";
-
-    el.membersBadge.textContent =
-      `${d.members.length} on page · ${count(d.total)} matching`;
-
-    el.membersBadge.className =
-      "status-pill " + (d.partial ? "loading" : "ready");
-
-    const rows = d.members.map(row => {
-      const tr = node("tr");
-
-      const member = node("td");
-      member.append(
-        node("strong", text(row.fullName) || "Card Leo Member"),
-        node("div", row.id, "muted")
-      );
-
-      const contact = node("td");
-      contact.append(
-        node("div", text(row.email) || "Email unavailable"),
-        node("div", text(row.phone) || "Phone unavailable", "muted")
-      );
-
-      const membership = node("td");
-      membership.append(
-        tag(
-          row.membershipType === "founder"
-            ? row.isLifetimeFounder
-              ? "Lifetime founder"
-              : "Founder review"
-            : row.membershipType === "regular"
-              ? "Regular member"
-              : "Not verified"
-        ),
-        node(
-          "div",
-          row.active === true
-            ? "Benefits active"
-            : row.active === false
-              ? "Benefits inactive"
-              : "Benefits not verified",
-          "muted"
-        )
-      );
-
-      const payment = node("td");
-      payment.append(
-        tag(label(row.paymentStatus), row.paid === true ? "green" : "gold"),
-        node(
-          "div",
-          row.membershipType === "founder"
-            ? "No regular enrollment or monthly charges"
-            : "Stored billing status; see details",
-          "muted"
-        )
-      );
-
-      const access = node("td");
-      access.append(
-        tag(label(row.access.status)),
-        node("div", "Stored sync flags", "muted")
-      );
-
-      const card = node("td");
-      card.append(
-        node("div", label(row.card.status)),
-        node(
-          "div",
-          row.cardLastFour
-            ? `Ending ${row.cardLastFour}`
-            : "Balance not verified",
-          "muted"
-        )
-      );
-
-      const pool = node("td");
-      pool.append(
-        node("div", money(row.growthPool.contributionCents)),
-        node("div", "Recorded pool contribution", "muted")
-      );
-
-      const referrals = node("td");
-      referrals.append(
-        node("div", `${count(row.directReferrals)} personal`),
-        node("div", `${count(row.teamReferrals)} second-level`, "muted")
-      );
-
-      const rewards = node("td");
-      rewards.append(
-        node("strong", money(row.rewards.totalEarnedCents)),
-        node(
-          "div",
-          `Available ${money(row.allowance.availableCents)} · ` +
-          `Held ${money(row.allowance.pendingCents)}`,
-          "muted"
-        )
-      );
-
-      const joined = node("td", date(row.createdAt));
-      const actions = node("td");
-      const button = node("button", "View details", "button button-secondary");
-      button.type = "button";
-      button.addEventListener("click", () => openMember(row, button));
-      actions.append(button);
-
-      tr.append(
-        member, contact, membership, payment, access, card,
-        pool, referrals, rewards, joined, actions
-      );
-
-      return tr;
-    });
-
-    if (rows.length) {
-      el.membersTableBody.replaceChildren(...rows);
-    } else {
-      empty("No member records match these filters.");
-    }
-
-    el.pageLabel.textContent =
-      `Page ${d.pagination.page} of ${d.pagination.totalPages} · ` +
-      `${count(d.pagination.from)}–${count(d.pagination.to)} ` +
-      `of ${count(d.total)} matching records`;
-
-    banner(
-      d.partial
-        ? "Some records are unavailable or require review. Unknown amounts are shown as —. CSV exports contain only the currently loaded page."
-        : "Member directory loaded. Global totals cover all members; the table and CSV contain the selected page.",
-      d.partial ? "warning" : "success"
-    );
-  }
-
-  async function loadMembers() {
-    if (signingOut) return;
-
-    clearTimeout(debounce);
-    const serial = ++request;
-    controller?.abort();
-
-    const activeController = new AbortController();
-    controller = activeController;
-    busy = true;
-
-    clear();
-    controls();
-    banner("Verifying administrator access and loading the member directory…");
-
-    let timer;
-
-    try {
-      const accessToken = token();
-
-      if (!accessToken) {
-        login("Sign in with your administrator account to view member records.");
-        return;
-      }
-
-      const expected = filters();
-      const params = new URLSearchParams();
-
-      for (const [key, value] of Object.entries(expected)) {
-        params.set(key, String(value));
-      }
-
-      timer = setTimeout(() => activeController.abort(), 30000);
-
-      const response = await fetch(`/api/admin/members?${params}`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/json"
-        },
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        signal: activeController.signal
-      });
-
-      if (serial !== request || signingOut) return;
-
-      if (response.status === 401) {
-        login("Your administrator session needs sign-in. No member records were loaded.");
-        return;
-      }
-
-      if (response.status === 403) {
-        throw new Error(
-          "This directory requires member management, rewards management and audit permissions."
-        );
-      }
-
-      if (response.status === 429) {
-        throw new Error("Too many requests. Wait briefly before refreshing.");
-      }
-
-      if (!response.ok) {
-        throw new Error("Member records are unavailable. Refresh to try again.");
-      }
-
-      const body = await response.json();
-
-      if (serial !== request || signingOut) return;
-
-      if (token() !== accessToken) {
-        throw new Error(
-          "The administrator session changed. Refresh after signing in."
-        );
-      }
-
-      data = validate(body, expected);
-      loadedToken = accessToken;
-      render(data);
-    } catch (error) {
-      if (serial !== request || signingOut) return;
-
-      clear();
-      el.membersBadge.textContent = "Unavailable";
-
-      banner(
-        error.name === "AbortError"
-          ? "The request timed out. Refresh to try again."
-          : error.message || "Member records could not be verified.",
-        "error"
-      );
-    } finally {
-      clearTimeout(timer);
-
-      if (serial === request) {
-        busy = false;
-        controls();
-      }
-    }
-  }
-
-  function schedule() {
-    if (signingOut) return;
-
-    page = 1;
-    request += 1;
-    controller?.abort();
-    busy = false;
-
-    clear();
-    controls();
-    clearTimeout(debounce);
-    debounce = setTimeout(loadMembers, 300);
-  }
-
-  function csvCell(value) {
-    let cell = value == null ? "Not verified" : String(value);
-
-    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(cell)) {
-      cell = "'" + cell;
-    }
-
-    return '"' + cell.replaceAll('"', '""') + '"';
-  }
-
-  function exportCsv() {
-    if (busy || !data?.members.length || loadedToken !== token()) return;
-
-    const headers = [
-      "Member ID",
-      "Name",
-      "Email",
-      "Phone",
-      "Membership type",
-      "Membership status",
-      "Benefits active",
-      "Payment status",
-      "Stored payment flag",
-      "Lifetime founder verified",
-      "Founder state",
-      "Founder seat",
-      "Access sync status",
-      "Access identifier",
-      "Card status",
-      "Personal referrals",
-      "Second-level referrals",
-      "Recorded earned USD including held",
-      "Held USD",
-      "Available ledger USD",
-      "Founder pool contribution USD",
-      "Enrollment fee USD",
-      "Monthly fee USD",
-      "Billing day",
-      "Joined"
-    ];
-
-    const rows = data.members.map(row => [
-      row.id,
-      row.fullName,
-      row.email,
-      row.phone,
-      row.membershipType,
-      row.membershipStatus,
-      row.active,
-      row.paymentStatus,
-      row.storedPaymentStatus,
-      row.isLifetimeFounder,
-      row.founderState,
-      row.founderSeatNumber,
-      row.access.status,
-      row.accessMemberIdentifier,
-      row.card.status,
-      row.directReferrals,
-      row.teamReferrals,
-      row.rewards.totalEarnedCents == null
-        ? null
-        : row.rewards.totalEarnedCents / 100,
-      row.allowance.pendingCents == null
-        ? null
-        : row.allowance.pendingCents / 100,
-      row.allowance.availableCents == null
-        ? null
-        : row.allowance.availableCents / 100,
-      row.growthPool.contributionCents == null
-        ? null
-        : row.growthPool.contributionCents / 100,
-      row.activationFeeAmount,
-      row.monthlyFeeAmount,
-      row.billingDay,
-      row.createdAt
-    ]);
-
-    const blob = new Blob(
-      [[headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n")],
-      { type: "text/csv;charset=utf-8" }
-    );
-
-    const url = URL.createObjectURL(blob);
-    const link = node("a");
-    link.href = url;
-    link.download = `cardleo-members-page-${data.pagination.page}.csv`;
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-    banner(
-      `${data.members.length} records from the current page exported. ` +
-      "This is not an export of every member.",
-      "success"
-    );
-  }
-
-  function logout() {
-    if (signingOut) return;
-
-    signingOut = true;
-    request += 1;
-    controller?.abort();
-    clearTimeout(debounce);
-    busy = false;
-
-    clear();
-    controls();
-
-    let failed = false;
-
-    for (const name of ["sessionStorage", "localStorage"]) {
-      try {
-        for (const key of KEYS) window[name].removeItem(key);
-
-        if (KEYS.some(key => window[name].getItem(key) !== null)) {
-          failed = true;
         }
-      } catch {
-        failed = true;
+
+        if (
+          !d.filters ||
+          Object.entries(expected).some(
+            ([key, value]) =>
+              d.filters[key] !== value
+          )
+        ) {
+
+          throw new Error(
+            "The response does not match the requested filters."
+          );
+
+        }
+
+        const p = d.pagination;
+
+        if (
+          !p ||
+          ![
+            p.page,
+            p.limit,
+            p.total,
+            p.totalPages,
+            p.from,
+            p.to
+          ].every(
+            value =>
+              typeof value === "number" &&
+              Number.isSafeInteger(value) &&
+              value >= 0
+          ) ||
+          p.page !== expected.page ||
+          p.limit !== expected.limit ||
+          p.limit < 1 ||
+          p.limit > 250 ||
+          p.totalPages !== Math.max(
+            1,
+            Math.ceil(p.total / p.limit)
+          ) ||
+          p.hasNextPage !== (
+            p.page < p.totalPages
+          ) ||
+          p.hasPreviousPage !== (
+            p.page > 1
+          ) ||
+          !Array.isArray(d.members) ||
+          d.members.length > expected.limit ||
+          d.count !== d.members.length ||
+          d.total !== p.total
+        ) {
+
+          throw new Error(
+            "Member pagination could not be verified."
+          );
+
+        }
+
+        const start =
+          (p.page - 1) * p.limit;
+
+        if (
+          p.from !== (
+            d.members.length
+              ? start + 1
+              : 0
+          ) ||
+          p.to !== (
+            d.members.length
+              ? start + d.members.length
+              : 0
+          ) ||
+          start + d.members.length >
+            Math.max(start, p.total)
+        ) {
+
+          throw new Error(
+            "The member page range could not be verified."
+          );
+
+        }
+
+        if (
+          !d.summary ||
+          ![
+            "totalMembers",
+            "activePaidMembers",
+            "pendingPayments",
+            "accessPerksReady",
+            "cardsIssued",
+            "suspended",
+            "activeLifetimeFounders"
+          ].every(
+            key => integer(d.summary[key])
+          ) ||
+          d.summary.totalMembers === null ||
+          d.summary.totalMembers < p.total
+        ) {
+
+          throw new Error(
+            "Global member counts could not be verified."
+          );
+
+        }
+
+        const seen = new Set();
+
+        for (const row of d.members) {
+
+          if (
+            !UUID.test(row.id || "") ||
+            seen.has(row.id) ||
+            ![
+              "regular",
+              "founder",
+              "unknown"
+            ].includes(row.membershipType) ||
+            typeof row.membershipVerified !== "boolean" ||
+            ![true,false,null].includes(row.active) ||
+            ![true,false,null].includes(row.isLifetimeFounder) ||
+            !row.access ||
+            !row.card ||
+            !row.growthPool ||
+            !row.referrals ||
+            !row.rewards ||
+            !row.allowance ||
+            typeof row.requiresReview !== "boolean"
+          ) {
+
+            throw new Error(
+              "A member record could not be verified."
+            );
+
+          }
+
+          seen.add(row.id);
+
+          if (
+            ![
+              row.monthlyFeeAmount,
+              row.activationFeeAmount
+            ].every(
+              value =>
+                value === null ||
+                (
+                  typeof value === "number" &&
+                  Number.isFinite(value) &&
+                  value >= 0
+                )
+            ) ||
+            ![
+              row.rewards.totalEarnedCents,
+              row.allowance.availableCents,
+              row.allowance.pendingCents,
+              row.growthPool.contributionCents,
+              row.directReferrals,
+              row.teamReferrals,
+              row.totalReferrals
+            ].every(integer)
+          ) {
+
+            throw new Error(
+              "A member amount or count could not be verified."
+            );
+
+          }
+
+          if (
+            row.isLifetimeFounder === true &&
+            (
+              row.membershipType !== "founder" ||
+              !STATES.includes(row.founderState) ||
+              !Number.isInteger(row.founderSeatNumber) ||
+              row.founderSeatNumber < 1 ||
+              row.founderSeatNumber > 100 ||
+              row.monthlyFeeAmount !== 0 ||
+              row.activationFeeAmount !== 0 ||
+              row.billingDay !== null ||
+              row.paymentRequired !== false
+            )
+          ) {
+
+            throw new Error(
+              "Founder membership terms could not be verified."
+            );
+
+          }
+
+          if (
+            expected.membershipType !== "all" &&
+            row.membershipType !== expected.membershipType
+          ) {
+
+            throw new Error(
+              "The membership filter could not be verified."
+            );
+
+          }
+
+          if (
+            expected.state !== "ALL" &&
+            row.state !== expected.state
+          ) {
+
+            throw new Error(
+              "The state filter could not be verified."
+            );
+
+          }
+
+        }
+
+        return d;
+
       }
-    }
 
-    if (failed) {
-      signingOut = false;
-      controls();
+      /* ====================================================
+         IDENTIFY TEST MEMBERS
+      ==================================================== */
 
-      banner(
-        "The browser could not clear all saved admin-session values. " +
-        "Clear this site's storage before leaving a shared device.",
-        "error"
+      function isTestMember(row) {
+
+        return row.source === "testing-center";
+
+      }
+
+      function tag(
+        value,
+        color = "gold"
+      ) {
+
+        return node(
+          "span",
+          value,
+          "tag " + color
+        );
+
+      }
+
+      /* ====================================================
+         MEMBER DETAIL VIEW
+      ==================================================== */
+
+      function openMember(
+        row,
+        button
+      ) {
+
+        if (
+          !data ||
+          loadedToken !== token()
+        ) {
+          return;
+        }
+
+        returnFocus = button;
+
+        el.memberModalTitle.textContent =
+          text(row.fullName) ||
+          "Card Leo Member";
+
+        el.memberModalSubtitle.textContent =
+          text(row.email) ||
+          row.id;
+
+        const values = {
+
+          "Member ID":
+            row.id,
+
+          "Record source":
+            isTestMember(row)
+
+              ? "Staging test member — view simulation in Testing Center"
+
+              : text(row.source) ||
+                "Not recorded",
+
+          "Membership type":
+            label(row.membershipType),
+
+          "Benefits":
+            row.active === true
+              ? "Active"
+              : row.active === false
+                ? "Inactive"
+                : "Not verified",
+
+          "Lifetime founder":
+            row.isLifetimeFounder === true
+              ? "Verified"
+              : row.membershipType === "founder"
+                ? "Review required"
+                : "Not a verified founder",
+
+          "Permanent founder state":
+            row.founderState ||
+            "Not applicable / not verified",
+
+          "Founder seat":
+            row.founderSeatNumber ||
+            "Not applicable / not verified",
+
+          "Phone":
+            row.phone ||
+            "Not provided",
+
+          "Membership status":
+            label(row.membershipStatus),
+
+          "Payment status":
+            label(row.paymentStatus),
+
+          "Stored payment flag":
+            text(row.storedPaymentStatus) ||
+            "Not provided",
+
+          "Approval":
+            label(row.approvalStatus) ||
+            "Not recorded",
+
+          "Enrollment fee":
+            row.activationFeeAmount == null
+
+              ? "Not verified"
+
+              : money(
+                  Math.round(
+                    row.activationFeeAmount * 100
+                  )
+                ),
+
+          "Monthly membership fee":
+            row.monthlyFeeAmount == null
+
+              ? "Not verified"
+
+              : money(
+                  Math.round(
+                    row.monthlyFeeAmount * 100
+                  )
+                ),
+
+          "Billing day":
+            row.membershipType === "founder"
+
+              ? "None for founder membership"
+
+              : row.billingDay ??
+                "Not verified",
+
+          "Access sync status":
+            label(row.access.status),
+
+          "Access membership eligibility":
+            row.access.membershipEligible === true
+              ? "Eligible"
+              : row.access.membershipEligible === false
+                ? "Not eligible"
+                : "Not verified",
+
+          "Access identifier":
+            row.accessMemberIdentifier ||
+            "Not recorded",
+
+          "Access last sync":
+            date(row.accessSyncedAt),
+
+          "Card":
+            label(row.card.status),
+
+          "Card balance":
+            "Not verified by this directory",
+
+          "Personal referrals":
+            count(row.directReferrals),
+
+          "Second-level referrals":
+            count(row.teamReferrals),
+
+          "Recorded rewards including held":
+            money(row.rewards.totalEarnedCents),
+
+          "Held rewards":
+            money(row.allowance.pendingCents),
+
+          "Available ledger rewards":
+            money(row.allowance.availableCents),
+
+          "Reserved rewards":
+            money(row.allowance.reservedCents),
+
+          "Processing rewards":
+            money(row.allowance.processingCents),
+
+          "Recorded settled payouts":
+            money(row.allowance.paidCents),
+
+          "Recruitment bonuses":
+            money(row.rewards.bonusEarnedCents),
+
+          "Founder pool awards":
+            money(row.rewards.founderPoolEarnedCents),
+
+          "Paid monthly pool contributions":
+            money(row.growthPool.contributionCents),
+
+          "Pool contribution note":
+            "Company pool allocation; not a personal reward",
+
+          "Open support tickets":
+            count(row.openSupportTickets),
+
+          "Admin notes":
+            count(row.noteCount),
+
+          "Joined":
+            date(row.createdAt),
+
+          "Stripe customer record":
+            row.stripeCustomerId ||
+            "Not recorded",
+
+          "Stripe subscription record":
+            row.stripeSubscriptionId ||
+            "Not recorded",
+
+          "Review":
+            row.requiresReview
+              ? "Review required"
+              : "No additional record review flagged"
+
+        };
+
+        el.memberDetails.replaceChildren(
+
+          ...Object.entries(values).map(
+            ([name, value]) => {
+
+              const item =
+                node(
+                  "div",
+                  null,
+                  "detail"
+                );
+
+              item.append(
+
+                node(
+                  "span",
+                  name,
+                  "detail-label"
+                ),
+
+                node(
+                  "div",
+                  value,
+                  "detail-value"
+                )
+
+              );
+
+              return item;
+
+            }
+          )
+
+        );
+
+        el.modalMarkPaidButton.disabled =
+          true;
+
+        el.modalSuspendButton.disabled =
+          true;
+
+        el.memberModal.classList.add(
+          "open"
+        );
+
+        el.memberModal.setAttribute(
+          "aria-hidden",
+          "false"
+        );
+
+        el.closeModalButton.focus();
+
+      }
+
+      /* ====================================================
+         RENDER MEMBERSHIP STATISTICS
+      ==================================================== */
+
+      function render(d) {
+
+        const summary = d.summary;
+
+        const statistics = {
+
+          totalMembers:
+            "totalMembers",
+
+          activePaidMembers:
+            "activePaidMembers",
+
+          pendingMembers:
+            "pendingPayments",
+
+          accessReadyMembers:
+            "accessPerksReady",
+
+          cardMembers:
+            "cardsIssued",
+
+          suspendedMembers:
+            "suspended",
+
+          activeFounders:
+            "activeLifetimeFounders"
+
+        };
+
+        for (const [id, key] of Object.entries(statistics)) {
+
+          el[id].textContent =
+            count(summary[key]);
+
+        }
+
+        el.previewSubtitle.textContent =
+
+          count(summary.totalMembers) +
+
+          " registered accounts · " +
+
+          count(summary.activeLifetimeFounders) +
+
+          " active lifetime founders. Global totals are independent of the current page.";
+
+        el.previewStatus.textContent =
+          d.partial
+            ? "Review required"
+            : "Records verified";
+
+        el.membersBadge.textContent =
+
+          d.members.length +
+
+          " on page · " +
+
+          count(d.total) +
+
+          " matching";
+
+        el.membersBadge.className =
+          "status-pill " +
+          (d.partial ? "loading" : "ready");
+
+        /* ==================================================
+           RENDER MEMBER DIRECTORY ROWS
+        ================================================== */
+
+        const rows = d.members.map(row => {
+
+          const tr =
+            node("tr");
+
+          /* MEMBER */
+
+          const member =
+            node("td");
+
+          member.append(
+
+            node(
+              "strong",
+              text(row.fullName) ||
+                "Card Leo Member"
+            ),
+
+            node(
+              "div",
+              row.id,
+              "muted"
+            )
+
+          );
+
+          if (isTestMember(row)) {
+
+            member.append(
+              tag(
+                "Test member",
+                "gold"
+              )
+            );
+
+          }
+
+          /* CONTACT */
+
+          const contact =
+            node("td");
+
+          contact.append(
+
+            node(
+              "div",
+              text(row.email) ||
+                "Email unavailable"
+            ),
+
+            node(
+              "div",
+              text(row.phone) ||
+                "Phone unavailable",
+              "muted"
+            )
+
+          );
+
+          /* MEMBERSHIP */
+
+          const membership =
+            node("td");
+
+          const membershipLabel =
+            row.membershipType === "founder"
+
+              ? row.isLifetimeFounder
+
+                ? "Lifetime founder"
+
+                : "Founder review"
+
+              : row.membershipType === "regular"
+
+                ? "Regular member"
+
+                : "Not verified";
+
+          membership.append(
+
+            tag(membershipLabel),
+
+            node(
+              "div",
+
+              row.active === true
+
+                ? "Benefits active"
+
+                : row.active === false
+
+                  ? "Benefits inactive"
+
+                  : "Benefits not verified",
+
+              "muted"
+            )
+
+          );
+
+          /* PAYMENT */
+
+          const payment =
+            node("td");
+
+          payment.append(
+
+            tag(
+              label(row.paymentStatus),
+
+              row.paid === true
+                ? "green"
+                : "gold"
+            ),
+
+            node(
+              "div",
+
+              row.membershipType === "founder"
+
+                ? "No regular enrollment or monthly charges"
+
+                : "Stored billing status; see details",
+
+              "muted"
+            )
+
+          );
+
+          /* ACCESS PERKS */
+
+          const access =
+            node("td");
+
+          access.append(
+
+            tag(
+              label(row.access.status)
+            ),
+
+            node(
+              "div",
+              "Stored sync flags",
+              "muted"
+            )
+
+          );
+
+          /* MEMBER CARD */
+
+          const card =
+            node("td");
+
+          card.append(
+
+            node(
+              "div",
+              label(row.card.status)
+            ),
+
+            node(
+              "div",
+
+              row.cardLastFour
+
+                ? "Ending " + row.cardLastFour
+
+                : "Balance not verified",
+
+              "muted"
+            )
+
+          );
+
+          /* GROWTH POOL */
+
+          const pool =
+            node("td");
+
+          pool.append(
+
+            node(
+              "div",
+              money(row.growthPool.contributionCents)
+            ),
+
+            node(
+              "div",
+              "Recorded pool contribution",
+              "muted"
+            )
+
+          );
+
+          /* REFERRALS */
+
+          const referrals =
+            node("td");
+
+          referrals.append(
+
+            node(
+              "div",
+
+              count(row.directReferrals) +
+                " personal"
+            ),
+
+            node(
+              "div",
+
+              count(row.teamReferrals) +
+                " second-level",
+
+              "muted"
+            )
+
+          );
+
+          /* REWARDS */
+
+          const rewards =
+            node("td");
+
+          rewards.append(
+
+            node(
+              "strong",
+              money(row.rewards.totalEarnedCents)
+            ),
+
+            node(
+              "div",
+
+              "Available " +
+
+              money(row.allowance.availableCents) +
+
+              " · Held " +
+
+              money(row.allowance.pendingCents),
+
+              "muted"
+            )
+
+          );
+
+          /* JOINED */
+
+          const joined =
+            node(
+              "td",
+              date(row.createdAt)
+            );
+
+          /* ACTIONS */
+
+          const actions =
+            node("td");
+
+          const button =
+            node(
+              "button",
+              "View details",
+              "button button-secondary"
+            );
+
+          button.type = "button";
+
+          button.addEventListener(
+            "click",
+            () => openMember(row, button)
+          );
+
+          actions.append(button);
+
+          /* TEST MEMBER SHORTCUT */
+
+          if (isTestMember(row)) {
+
+            const testingLink =
+              node(
+                "a",
+                "Open testing scenario",
+                "button button-secondary"
+              );
+
+            testingLink.href =
+              "/admin/financial-tester.html#testing-center";
+
+            actions.append(testingLink);
+
+          }
+
+          tr.append(
+
+            member,
+            contact,
+            membership,
+            payment,
+            access,
+            card,
+            pool,
+            referrals,
+            rewards,
+            joined,
+            actions
+
+          );
+
+          return tr;
+
+        });
+
+        if (rows.length) {
+
+          el.membersTableBody.replaceChildren(
+            ...rows
+          );
+
+        } else {
+
+          empty(
+            "No member records match these filters."
+          );
+
+        }
+
+        /* ==================================================
+           PAGINATION INFORMATION
+        ================================================== */
+
+        el.pageLabel.textContent =
+
+          "Page " +
+
+          d.pagination.page +
+
+          " of " +
+
+          d.pagination.totalPages +
+
+          " · " +
+
+          count(d.pagination.from) +
+
+          "–" +
+
+          count(d.pagination.to) +
+
+          " of " +
+
+          count(d.total) +
+
+          " matching records";
+
+        banner(
+
+          d.partial
+
+            ? "Some records are unavailable or require review. Unknown amounts are shown as —. CSV exports contain only the currently loaded page."
+
+            : "Member directory loaded. Global totals cover all members; the table and CSV contain the selected page.",
+
+          d.partial
+            ? "warning"
+            : "success"
+
+        );
+
+      }
+
+      /* ====================================================
+         FETCH MEMBER DIRECTORY
+      ==================================================== */
+
+      async function loadMembers() {
+
+        if (signingOut) {
+          return;
+        }
+
+        clearTimeout(debounce);
+
+        const serial =
+          ++request;
+
+        controller?.abort();
+
+        const activeController =
+          new AbortController();
+
+        controller =
+          activeController;
+
+        busy = true;
+
+        clear();
+
+        controls();
+
+        banner(
+          "Verifying administrator access and loading the member directory…"
+        );
+
+        let timer;
+
+        try {
+
+          const accessToken =
+            token();
+
+          if (!accessToken) {
+
+            login(
+              "Sign in with your administrator account to view member records."
+            );
+
+            return;
+
+          }
+
+          const expected =
+            filters();
+
+          const params =
+            new URLSearchParams();
+
+          for (const [key, value] of Object.entries(expected)) {
+
+            params.set(
+              key,
+              String(value)
+            );
+
+          }
+
+          timer = setTimeout(
+
+            () => activeController.abort(),
+
+            30000
+
+          );
+
+          const response = await fetch(
+
+            "/api/admin/members?" +
+              params.toString(),
+
+            {
+
+              method: "GET",
+
+              headers: {
+
+                Authorization:
+                  "Bearer " + accessToken,
+
+                Accept:
+                  "application/json"
+
+              },
+
+              credentials: "omit",
+
+              cache: "no-store",
+
+              redirect: "error",
+
+              signal:
+                activeController.signal
+
+            }
+
+          );
+
+          if (
+            serial !== request ||
+            signingOut
+          ) {
+            return;
+          }
+
+          if (response.status === 401) {
+
+            login(
+              "Your administrator session needs sign-in. No member records were loaded."
+            );
+
+            return;
+
+          }
+
+          if (response.status === 403) {
+
+            throw new Error(
+              "This directory requires member management, rewards management and audit permissions."
+            );
+
+          }
+
+          if (response.status === 429) {
+
+            throw new Error(
+              "Too many requests. Wait briefly before refreshing."
+            );
+
+          }
+
+          if (!response.ok) {
+
+            throw new Error(
+              "Member records are unavailable. Refresh to try again."
+            );
+
+          }
+
+          const body =
+            await response.json();
+
+          if (
+            serial !== request ||
+            signingOut
+          ) {
+
+            return;
+
+          }
+
+          if (token() !== accessToken) {
+
+            throw new Error(
+              "The administrator session changed. Refresh after signing in."
+            );
+
+          }
+
+          data =
+            validate(
+              body,
+              expected
+            );
+
+          loadedToken =
+            accessToken;
+
+          render(data);
+
+        } catch (error) {
+
+          if (
+            serial !== request ||
+            signingOut
+          ) {
+
+            return;
+
+          }
+
+          clear();
+
+          el.membersBadge.textContent =
+            "Unavailable";
+
+          banner(
+
+            error.name === "AbortError"
+
+              ? "The request timed out. Refresh to try again."
+
+              : error.message ||
+                "Member records could not be verified.",
+
+            "error"
+
+          );
+
+        } finally {
+
+          clearTimeout(timer);
+
+          if (serial === request) {
+
+            busy = false;
+
+            controls();
+
+          }
+
+        }
+
+      }
+
+      /* ====================================================
+         DEBOUNCED SEARCH
+      ==================================================== */
+
+      function schedule() {
+
+        if (signingOut) {
+
+          return;
+
+        }
+
+        page = 1;
+
+        request += 1;
+
+        controller?.abort();
+
+        busy = false;
+
+        clear();
+
+        controls();
+
+        clearTimeout(debounce);
+
+        debounce = setTimeout(
+          loadMembers,
+          300
+        );
+
+      }
+
+      /* ====================================================
+         CSV CELL PROTECTION
+      ==================================================== */
+
+      function csvCell(value) {
+
+        let cell =
+          value == null
+
+            ? "Not verified"
+
+            : String(value);
+
+        if (
+          /^[\s\u0000-\u001f]*[=+\-@]/.test(
+            cell
+          )
+        ) {
+
+          cell = "'" + cell;
+
+        }
+
+        return '"' +
+          cell.replaceAll('"', '""') +
+          '"';
+
+      }
+
+      /* ====================================================
+         EXPORT CURRENT MEMBER PAGE
+      ==================================================== */
+
+      function exportCsv() {
+
+        if (
+          busy ||
+          !data?.members.length ||
+          loadedToken !== token()
+        ) {
+
+          return;
+
+        }
+
+        const headers = [
+
+          "Member ID",
+          "Name",
+          "Email",
+          "Phone",
+          "Membership type",
+          "Membership status",
+          "Benefits active",
+          "Payment status",
+          "Stored payment flag",
+          "Lifetime founder verified",
+          "Founder state",
+          "Founder seat",
+          "Access sync status",
+          "Access identifier",
+          "Card status",
+          "Personal referrals",
+          "Second-level referrals",
+          "Recorded earned USD including held",
+          "Held USD",
+          "Available ledger USD",
+          "Founder pool contribution USD",
+          "Enrollment fee USD",
+          "Monthly fee USD",
+          "Billing day",
+          "Joined",
+          "Record source"
+
+        ];
+
+        const rows = data.members.map(row => [
+
+          row.id,
+
+          row.fullName,
+
+          row.email,
+
+          row.phone,
+
+          row.membershipType,
+
+          row.membershipStatus,
+
+          row.active,
+
+          row.paymentStatus,
+
+          row.storedPaymentStatus,
+
+          row.isLifetimeFounder,
+
+          row.founderState,
+
+          row.founderSeatNumber,
+
+          row.access.status,
+
+          row.accessMemberIdentifier,
+
+          row.card.status,
+
+          row.directReferrals,
+
+          row.teamReferrals,
+
+          row.rewards.totalEarnedCents == null
+
+            ? null
+
+            : row.rewards.totalEarnedCents / 100,
+
+          row.allowance.pendingCents == null
+
+            ? null
+
+            : row.allowance.pendingCents / 100,
+
+          row.allowance.availableCents == null
+
+            ? null
+
+            : row.allowance.availableCents / 100,
+
+          row.growthPool.contributionCents == null
+
+            ? null
+
+            : row.growthPool.contributionCents / 100,
+
+          row.activationFeeAmount,
+
+          row.monthlyFeeAmount,
+
+          row.billingDay,
+
+          row.createdAt,
+
+          row.source || null
+
+        ]);
+
+        const csv = [
+          headers,
+          ...rows
+        ].map(
+
+          row =>
+            row.map(csvCell).join(",")
+
+        ).join("\r\n");
+
+        const blob = new Blob(
+
+          [csv],
+
+          {
+            type: "text/csv;charset=utf-8"
+          }
+
+        );
+
+        const url =
+          URL.createObjectURL(blob);
+
+        const anchor =
+          node("a");
+
+        anchor.href = url;
+
+        anchor.download =
+
+          "cardleo-members-page-" +
+
+          data.pagination.page +
+
+          ".csv";
+
+        document.body.appendChild(
+          anchor
+        );
+
+        anchor.click();
+
+        anchor.remove();
+
+        setTimeout(
+
+          () => URL.revokeObjectURL(url),
+
+          1000
+
+        );
+
+        banner(
+
+          data.members.length +
+
+          " records from the current page exported. This is not an export of every member.",
+
+          "success"
+
+        );
+
+      }
+
+      /* ====================================================
+         ADMIN LOGOUT
+      ==================================================== */
+
+      function logout() {
+
+        if (signingOut) {
+          return;
+        }
+
+        signingOut = true;
+
+        request += 1;
+
+        controller?.abort();
+
+        clearTimeout(debounce);
+
+        busy = false;
+
+        clear();
+
+        controls();
+
+        let failed = false;
+
+        for (const name of [
+
+          "sessionStorage",
+          "localStorage"
+
+        ]) {
+
+          try {
+
+            for (const key of KEYS) {
+
+              window[name].removeItem(key);
+
+            }
+
+            if (
+              KEYS.some(
+
+                key =>
+                  window[name].getItem(key) !== null
+
+              )
+            ) {
+
+              failed = true;
+
+            }
+
+          } catch {
+
+            failed = true;
+
+          }
+
+        }
+
+        if (failed) {
+
+          signingOut = false;
+
+          controls();
+
+          banner(
+            "The browser could not clear all saved admin-session values. Clear this site's storage before leaving a shared device.",
+            "error"
+          );
+
+          return;
+
+        }
+
+        window.location.assign(
+          "/admin/index.html"
+        );
+
+      }
+
+      /* ====================================================
+         INITIALIZE STATE FILTER
+      ==================================================== */
+
+      for (const state of STATES) {
+
+        el.stateFilter.add(
+
+          new Option(
+            state,
+            state
+          )
+
+        );
+
+      }
+
+      /* ====================================================
+         SEARCH AND FILTER EVENTS
+      ==================================================== */
+
+      el.searchInput.addEventListener(
+
+        "input",
+
+        schedule
+
       );
 
-      return;
-    }
+      for (const id of [
 
-    window.location.assign("/admin/index.html");
-  }
+        "statusFilter",
+        "paymentFilter",
+        "accessFilter",
+        "membershipTypeFilter",
+        "stateFilter",
+        "sortFilter",
+        "limitFilter"
 
-  for (const state of STATES) {
-    el.stateFilter.add(new Option(state, state));
-  }
+      ]) {
 
-  el.searchInput.addEventListener("input", schedule);
+        el[id].addEventListener(
 
-  for (const id of [
-    "statusFilter", "paymentFilter", "accessFilter",
-    "membershipTypeFilter", "stateFilter", "sortFilter", "limitFilter"
-  ]) {
-    el[id].addEventListener("change", () => {
-      page = 1;
-      loadMembers();
-    });
-  }
+          "change",
 
-  el.clearFiltersButton.addEventListener("click", () => {
-    el.searchInput.value = "";
+          () => {
 
-    for (const id of [
-      "statusFilter", "paymentFilter", "accessFilter",
-      "membershipTypeFilter", "stateFilter"
-    ]) {
-      el[id].value = "";
-    }
+            page = 1;
 
-    el.sortFilter.value = "newest";
-    el.limitFilter.value = "50";
-    page = 1;
-    loadMembers();
-  });
+            loadMembers();
 
-  el.previousPage.addEventListener("click", () => {
-    if (busy || !data?.pagination.hasPreviousPage) return;
-    page = data.pagination.page - 1;
-    loadMembers();
-  });
+          }
 
-  el.nextPage.addEventListener("click", () => {
-    if (busy || !data?.pagination.hasNextPage) return;
-    page = data.pagination.page + 1;
-    loadMembers();
-  });
+        );
 
-  el.refreshButton.addEventListener("click", loadMembers);
-  el.exportButton.addEventListener("click", exportCsv);
-  el.logoutButton.addEventListener("click", logout);
-  el.closeModalButton.addEventListener("click", closeModal);
-  el.modalCloseButton.addEventListener("click", closeModal);
-
-  el.memberModal.addEventListener("click", event => {
-    if (event.target === el.memberModal) closeModal();
-  });
-
-  document.addEventListener("keydown", event => {
-    if (!el.memberModal.classList.contains("open")) return;
-
-    if (event.key === "Escape") {
-      closeModal();
-      return;
-    }
-
-    if (event.key === "Tab") {
-      const buttons = [el.closeModalButton, el.modalCloseButton];
-
-      if (event.shiftKey && document.activeElement === buttons[0]) {
-        event.preventDefault();
-        buttons[1].focus();
-      } else if (!event.shiftKey && document.activeElement === buttons[1]) {
-        event.preventDefault();
-        buttons[0].focus();
       }
-    }
-  });
 
-  window.addEventListener("pagehide", () => {
-    request += 1;
-    controller?.abort();
-    clearTimeout(debounce);
-    clear();
-  });
+      el.clearFiltersButton.addEventListener(
 
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) {
-      busy = false;
-      signingOut = false;
+        "click",
+
+        () => {
+
+          el.searchInput.value = "";
+
+          for (const id of [
+
+            "statusFilter",
+            "paymentFilter",
+            "accessFilter",
+            "membershipTypeFilter",
+            "stateFilter"
+
+          ]) {
+
+            el[id].value = "";
+
+          }
+
+          el.sortFilter.value =
+            "newest";
+
+          el.limitFilter.value =
+            "50";
+
+          page = 1;
+
+          loadMembers();
+
+        }
+
+      );
+
+      /* ====================================================
+         PAGINATION EVENTS
+      ==================================================== */
+
+      el.previousPage.addEventListener(
+
+        "click",
+
+        () => {
+
+          if (
+            busy ||
+            !data?.pagination.hasPreviousPage
+          ) {
+            return;
+          }
+
+          page =
+            data.pagination.page - 1;
+
+          loadMembers();
+
+        }
+
+      );
+
+      el.nextPage.addEventListener(
+
+        "click",
+
+        () => {
+
+          if (
+            busy ||
+            !data?.pagination.hasNextPage
+          ) {
+            return;
+          }
+
+          page =
+            data.pagination.page + 1;
+
+          loadMembers();
+
+        }
+
+      );
+
+      /* ====================================================
+         ADMIN ACTION EVENTS
+      ==================================================== */
+
+      el.refreshButton.addEventListener(
+
+        "click",
+
+        loadMembers
+
+      );
+
+      el.exportButton.addEventListener(
+
+        "click",
+
+        exportCsv
+
+      );
+
+      el.logoutButton.addEventListener(
+
+        "click",
+
+        logout
+
+      );
+
+      /* ====================================================
+         MODAL EVENTS
+      ==================================================== */
+
+      el.closeModalButton.addEventListener(
+
+        "click",
+
+        closeModal
+
+      );
+
+      el.modalCloseButton.addEventListener(
+
+        "click",
+
+        closeModal
+
+      );
+
+      el.memberModal.addEventListener(
+
+        "click",
+
+        event => {
+
+          if (
+            event.target === el.memberModal
+          ) {
+
+            closeModal();
+
+          }
+
+        }
+
+      );
+
+      document.addEventListener(
+
+        "keydown",
+
+        event => {
+
+          if (
+            !el.memberModal.classList.contains(
+              "open"
+            )
+          ) {
+            return;
+          }
+
+          if (event.key === "Escape") {
+
+            closeModal();
+
+            return;
+
+          }
+
+          if (event.key === "Tab") {
+
+            const buttons = [
+
+              el.closeModalButton,
+
+              el.modalCloseButton
+
+            ];
+
+            if (
+              event.shiftKey &&
+              document.activeElement === buttons[0]
+            ) {
+
+              event.preventDefault();
+
+              buttons[1].focus();
+
+            } else if (
+              !event.shiftKey &&
+              document.activeElement === buttons[1]
+            ) {
+
+              event.preventDefault();
+
+              buttons[0].focus();
+
+            }
+
+          }
+
+        }
+
+      );
+
+      /* ====================================================
+         PAGE SESSION LIFECYCLE
+      ==================================================== */
+
+      window.addEventListener(
+
+        "pagehide",
+
+        () => {
+
+          request += 1;
+
+          controller?.abort();
+
+          clearTimeout(debounce);
+
+          clear();
+
+        }
+
+      );
+
+      window.addEventListener(
+
+        "pageshow",
+
+        event => {
+
+          if (event.persisted) {
+
+            busy = false;
+
+            signingOut = false;
+
+            loadMembers();
+
+          }
+
+        }
+
+      );
+
+      /* ====================================================
+         INITIALIZE MEMBER CONTROLLER
+      ==================================================== */
+
+      window.CardLeoAdminMembers =
+        Object.freeze({
+
+          version: 53,
+
+          mode: "inline-53",
+
+          reload: loadMembers
+
+        });
+
       loadMembers();
-    }
-  });
 
-  window.CardLeoAdminMembers = Object.freeze({
-    version: 53,
-    mode: "inline-53",
-    reload: loadMembers
-  });
+    })();
 
-  loadMembers();
-})();
-</script>
+  </script>
+
 </body>
 </html>

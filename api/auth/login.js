@@ -1,10 +1,32 @@
-// api/auth/login.js
+/**
+ * ============================================================
+ * CARD LEO REWARDS
+ * FILE 132 — MEMBER LOGIN & TESTING AUTHENTICATION
+ * ============================================================
+ *
+ * Path:
+ * api/auth/login.js
+ *
+ * Route:
+ * POST /api/auth/login
+ *
+ * Supports:
+ * - Regular member authentication
+ * - Lifetime founder authentication
+ * - Synthetic staging member authentication
+ * - Verified membership entitlements
+ * - Server-persisted member sessions
+ * - Payment-required checkout routing
+ *
+ * Testing accounts require a verified staging environment
+ * and an active registered testing scenario.
+ *
+ * Simulated membership and financial results are loaded
+ * separately from the production membership ledger.
+ * ============================================================
+ */
 
-import crypto from "crypto";
-
-import {
-  supabaseAdmin,
-} from "../../lib/supabase-admin.js";
+import crypto from "node:crypto";
 
 import {
   ok,
@@ -12,1224 +34,705 @@ import {
   unauthorized,
   forbidden,
   methodNotAllowed,
-  serverError,
+  serverError
 } from "../../lib/responses.js";
 
 import {
-  validateLoginInput,
+  validateLoginInput
 } from "../../lib/validation.js";
 
 import {
-  clearAuthCookies,
+  clearAuthCookies
 } from "../../lib/cookies.js";
 
 import {
-  loginRateLimit,
+  loginRateLimit
 } from "../../lib/rate-limit.js";
 
 import {
   logRequestStart,
   logRequestSuccess,
-  logRequestError,
-  logAuthEvent,
+  logRequestError
 } from "../../lib/logger.js";
 
-/* ==========================================================================
-   CARD LEO REWARDS
-   MEMBER LOGIN API
+import {
+  createMemberEntitlements,
+  MemberAccessError
+} from "../../lib/member-entitlements.js";
 
-   ROUTE
-   -----
-   POST /api/auth/login
+import {
+  requireTestingEnvironment,
+  TestingConfigurationError
+} from "../../lib/testing-config.js";
 
-   PURPOSE
-   -------
-   Authenticate a Card Leo member and create the member session consumed by:
+import {
+  getSignupIntent
+} from "../signup.js";
 
-   - /api/auth/me
-   - assets/js/auth-guard.js
-   - login.html
-   - /portal/index.html
-   - /portal/card.html
-   - all protected Card Leo portal pages
-
-   SESSION ARCHITECTURE
-   --------------------
-   Primary session cookie:
-
-     cardleo_session
-
-   Session-token cookie:
-
-     cardleo_session_token
-
-   Compatibility cookie:
-
-     cardleo_auth
-
-   IMPORTANT
-   ---------
-   Successful login means:
-
-   1. Member exists
-   2. Password matches
-   3. Account is not blocked
-   4. Membership/payment grants portal access
-   5. Session cookies are created
-   6. Database session token is updated when supported
-
-============================================================================ */
-
-/* ==========================================================================
-   ROUTES
-============================================================================ */
+/* ============================================================
+   CONFIGURATION
+============================================================ */
 
 const DEFAULT_REDIRECT =
   "/portal/index.html";
 
-const LOGIN_PATH =
-  "/login.html";
+const TEST_SOURCE =
+  "testing-center";
 
-const PAYMENT_REQUIRED_REDIRECT =
-  "/signup.html?status=payment_required";
+const TEST_DOMAIN =
+  "@cardleo-test.invalid";
 
-/* ==========================================================================
-   SESSION COOKIES
-============================================================================ */
+const UUID =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
-const SESSION_COOKIE_NAME =
-  "cardleo_session";
+const HASH =
+  /^[a-f0-9]{64}$/i;
 
-const SESSION_TOKEN_COOKIE_NAME =
-  "cardleo_session_token";
+const BLOCKED = new Set([
+  "blocked",
+  "banned",
+  "disabled",
+  "suspended",
+  "paused",
+  "denied",
+  "rejected",
+  "closed",
+  "deleted",
+  "fraud",
+  "canceled",
+  "cancelled"
+]);
 
-const COMPATIBILITY_SESSION_COOKIE_NAME =
-  "cardleo_auth";
+const TOKEN_COLUMNS = [
+  "session_token",
+  "auth_token",
+  "login_token",
+  "portal_token"
+];
 
-/* ==========================================================================
-   SESSION DURATIONS
-============================================================================ */
-
-const DEFAULT_SESSION_SECONDS =
-  60 * 60 * 24;
-
-const REMEMBER_SESSION_SECONDS =
-  60 * 60 * 24 * 30;
-
-/* ==========================================================================
-   STATUS RULES
-
-   These intentionally match /api/auth/me and auth-guard.js.
-============================================================================ */
-
-const ACTIVE_ACCOUNT_STATUSES =
-  new Set([
-    "active",
-    "approved",
-    "paid",
-    "current",
-    "complete",
-    "completed",
-    "succeeded",
-    "auto_approved",
-  ]);
-
-const PAID_PAYMENT_STATUSES =
-  new Set([
-    "paid",
-    "active",
-    "current",
-    "complete",
-    "completed",
-    "succeeded",
-  ]);
-
-const ACTIVE_MEMBERSHIP_STATUSES =
-  new Set([
-    "active",
-    "activated",
-    "approved",
-    "paid",
-    "current",
-    "complete",
-    "completed",
-    "succeeded",
-    "auto_approved",
-  ]);
-
-const PAYMENT_REQUIRED_STATUSES =
-  new Set([
-    "",
-    "unpaid",
-    "payment_pending",
-    "pending_payment",
-    "requires_payment",
-    "incomplete",
-    "past_due",
-    "failed",
-    "payment_failed",
-    "pending",
-    "inactive",
-  ]);
-
-const BLOCKED_ACCOUNT_STATUSES =
-  new Set([
-    "disabled",
-    "suspended",
-    "paused",
-    "denied",
-    "closed",
-    "cancelled",
-    "canceled",
-  ]);
-
-/* ==========================================================================
-   REQUEST HELPERS
-============================================================================ */
-
-function getRequestBody(
-  req
-) {
-  if (!req?.body) {
-    return {};
-  }
-
-  if (
-    typeof req.body ===
-    "string"
-  ) {
-    try {
-      const parsed =
-        JSON.parse(
-          req.body
-        );
-
-      return (
-        parsed &&
-        typeof parsed ===
-          "object"
-      )
-        ? parsed
-        : {};
-    } catch {
-      return {};
-    }
-  }
-
-  if (
-    typeof req.body ===
-    "object"
-  ) {
-    return req.body;
-  }
-
-  return {};
-}
-
-/* ==========================================================================
+/* ============================================================
    NORMALIZATION
-============================================================================ */
+============================================================ */
 
-function normalizeString(
-  value
-) {
-  return String(
-    value ?? ""
-  ).trim();
+const text = value =>
+  typeof value === "string"
+    ? value.trim()
+    : "";
+
+const status = value =>
+  text(value).toLowerCase();
+
+const emailFor = value =>
+  text(value).toLowerCase();
+
+/* ============================================================
+   IDENTIFY SYNTHETIC ACCOUNTS
+============================================================ */
+
+function isSynthetic(row) {
+  return (
+    status(row?.source) === TEST_SOURCE ||
+    emailFor(row?.email).endsWith(TEST_DOMAIN)
+  );
 }
 
-function normalizeEmail(
-  value
-) {
-  return normalizeString(
-    value
-  ).toLowerCase();
-}
+/* ============================================================
+   IDENTIFY DEDICATED TESTING DEPLOYMENT
+============================================================ */
 
-function normalizeStatus(
-  value
-) {
-  return normalizeString(
-    value
-  ).toLowerCase();
-}
-
-function normalizeBoolean(
-  value
-) {
+function isTestingDeployment(env) {
   if (
-    typeof value ===
-    "boolean"
+    text(env.CARDLEO_TESTING_ENABLED) === "true"
   ) {
-    return value;
+    return true;
+  }
+
+  const reference =
+    text(
+      env.CARDLEO_TEST_SUPABASE_PROJECT_REF
+    );
+
+  function origin(value) {
+    try {
+      return new URL(value).origin;
+    } catch {
+      return "";
+    }
+  }
+
+  const stage =
+    origin(env.CARDLEO_TEST_SITE_URL);
+
+  const databaseUrls = [
+    env.SUPABASE_URL,
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    env.VITE_SUPABASE_URL
+  ];
+
+  const siteUrls = [
+    env.CARDLEO_SITE_URL,
+    env.APP_BASE_URL,
+    env.SITE_URL,
+    env.APP_URL,
+    env.NEXT_PUBLIC_SITE_URL,
+    env.NEXT_PUBLIC_APP_URL,
+    env.VITE_SITE_URL,
+    env.URL
+  ];
+
+  return Boolean(
+    (
+      reference &&
+      databaseUrls.some(
+        value =>
+          origin(value) ===
+          `https://${reference}.supabase.co`
+      )
+    ) ||
+    (
+      stage &&
+      siteUrls.some(
+        value =>
+          origin(value) === stage
+      )
+    )
+  );
+}
+
+/* ============================================================
+   REQUEST BODY
+============================================================ */
+
+function requestBody(req) {
+  let value = req.body;
+
+  if (Buffer.isBuffer(value)) {
+    value = value.toString("utf8");
+  }
+
+  if (typeof value === "string") {
+    if (Buffer.byteLength(value) > 8192) {
+      return null;
+    }
+
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
   }
 
   if (
-    typeof value ===
-    "number"
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value)
   ) {
-    return value !== 0;
+    return null;
   }
 
-  const normalized =
-    normalizeString(
-      value
-    ).toLowerCase();
+  try {
+    return (
+      Buffer.byteLength(
+        JSON.stringify(value)
+      ) <= 8192
+    )
+      ? value
+      : null;
 
+  } catch {
+    return null;
+  }
+}
+
+/* ============================================================
+   PASSWORD VERIFICATION
+============================================================ */
+
+/*
+ * Compatible with the existing signup password format.
+ * Passwords are compared using a timing-safe comparison.
+ */
+
+function passwordMatches(value, hash) {
+  if (
+    typeof value !== "string" ||
+    !HASH.test(hash || "")
+  ) {
+    return false;
+  }
+
+  const supplied = crypto
+    .createHash("sha256")
+    .update(value)
+    .digest();
+
+  return crypto.timingSafeEqual(
+    supplied,
+    Buffer.from(hash, "hex")
+  );
+}
+
+/* ============================================================
+   BLOCKED ACCOUNT VERIFICATION
+============================================================ */
+
+function blocked(row) {
   return [
-    "true",
-    "1",
-    "yes",
-    "y",
-    "on",
-  ].includes(
-    normalized
+    row.status,
+    row.account_status,
+    row.membership_status,
+    row.approval_status
+  ].some(
+    value =>
+      BLOCKED.has(status(value))
   );
 }
 
-function normalizeNumber(
-  value,
-  fallback = 0
-) {
-  const number =
-    Number(value);
-
-  return Number.isFinite(
-    number
-  )
-    ? number
-    : fallback;
-}
-
-/* ==========================================================================
-   CLIENT IP
-============================================================================ */
-
-function getClientIp(
-  req
-) {
-  const forwardedFor =
-    req.headers?.[
-      "x-forwarded-for"
-    ] ||
-    req.headers?.[
-      "x-real-ip"
-    ] ||
-    req.headers?.[
-      "cf-connecting-ip"
-    ];
-
-  if (
-    typeof forwardedFor ===
-      "string" &&
-    forwardedFor.trim()
-  ) {
-    return forwardedFor
-      .split(",")[0]
-      .trim();
-  }
-
-  return (
-    req.socket
-      ?.remoteAddress ||
-    null
-  );
-}
-
-/* ==========================================================================
-   PASSWORD
-============================================================================ */
-
-function hashPassword(
-  password
-) {
-  return crypto
-    .createHash(
-      "sha256"
-    )
-    .update(
-      String(
-        password ||
-        ""
-      )
-    )
-    .digest(
-      "hex"
-    );
-}
-
-function safeCompareHash(
-  inputHash,
-  storedHash
-) {
-  const cleanInput =
-    normalizeString(
-      inputHash
-    );
-
-  const cleanStored =
-    normalizeString(
-      storedHash
-    );
-
-  if (
-    !cleanInput ||
-    !cleanStored
-  ) {
-    return false;
-  }
-
-  let left;
-  let right;
-
-  try {
-    left =
-      Buffer.from(
-        cleanInput,
-        "hex"
-      );
-
-    right =
-      Buffer.from(
-        cleanStored,
-        "hex"
-      );
-  } catch {
-    return false;
-  }
-
-  if (
-    !left.length ||
-    !right.length ||
-    left.length !==
-      right.length
-  ) {
-    return false;
-  }
-
-  try {
-    return crypto
-      .timingSafeEqual(
-        left,
-        right
-      );
-  } catch {
-    return false;
-  }
-}
-
-/* ==========================================================================
-   DISPLAY NAME
-============================================================================ */
-
-function getDisplayName(
-  member
-) {
-  const fullName =
-    normalizeString(
-      member?.full_name ||
-      member?.fullName
-    );
-
-  if (fullName) {
-    return fullName;
-  }
-
-  const joined =
-    [
-      member?.first_name,
-      member?.last_name,
-    ]
-      .map(
-        normalizeString
-      )
-      .filter(Boolean)
-      .join(" ");
-
-  return (
-    joined ||
-    "Card Leo Member"
-  );
-}
-
-/* ==========================================================================
-   TIER
-============================================================================ */
-
-function normalizeTier(
-  value
-) {
-  const tier =
-    normalizeString(
-      value ||
-      "core"
-    ).toLowerCase();
-
-  if (
-    [
-      "core",
-      "silver",
-      "gold",
-      "platinum",
-      "vip",
-    ].includes(
-      tier
-    )
-  ) {
-    return tier;
-  }
-
-  return "core";
-}
-
-function titleCase(
-  value
-) {
-  return String(
-    value ||
-    ""
-  )
-    .split(
-      /[\s_-]+/
-    )
-    .filter(Boolean)
-    .map(
-      (part) =>
-        part
-          .charAt(0)
-          .toUpperCase() +
-        part
-          .slice(1)
-          .toLowerCase()
-    )
-    .join(" ");
-}
-
-/* ==========================================================================
-   MEMBER STATUS
-============================================================================ */
-
-function getMemberStatuses(
-  member
-) {
-  return {
-    status:
-      normalizeStatus(
-        member?.status
-      ),
-
-    paymentStatus:
-      normalizeStatus(
-        member
-          ?.payment_status
-      ),
-
-    membershipStatus:
-      normalizeStatus(
-        member
-          ?.membership_status
-      ),
-
-    approvalStatus:
-      normalizeStatus(
-        member
-          ?.approval_status
-      ),
-  };
-}
-
-function isBlockedMember(
-  member
-) {
-  if (!member) {
-    return true;
-  }
-
-  const {
-    status,
-    membershipStatus,
-    approvalStatus,
-  } =
-    getMemberStatuses(
-      member
-    );
-
-  return (
-    BLOCKED_ACCOUNT_STATUSES.has(
-      status
-    ) ||
-    BLOCKED_ACCOUNT_STATUSES.has(
-      membershipStatus
-    ) ||
-    BLOCKED_ACCOUNT_STATUSES.has(
-      approvalStatus
-    )
-  );
-}
-
-function hasPortalAccessForMember(
-  member
-) {
-  if (!member) {
-    return false;
-  }
-
-  /*
-   * Blocked status overrides everything else.
-   *
-   * A suspended member must not regain portal access simply because an
-   * older payment_status still says "paid".
-   */
-
-  if (
-    isBlockedMember(
-      member
-    )
-  ) {
-    return false;
-  }
-
-  const {
-    status,
-    paymentStatus,
-    membershipStatus,
-    approvalStatus,
-  } =
-    getMemberStatuses(
-      member
-    );
-
-  return (
-    ACTIVE_ACCOUNT_STATUSES.has(
-      status
-    ) ||
-    PAID_PAYMENT_STATUSES.has(
-      paymentStatus
-    ) ||
-    ACTIVE_MEMBERSHIP_STATUSES.has(
-      membershipStatus
-    ) ||
-    ACTIVE_ACCOUNT_STATUSES.has(
-      approvalStatus
-    )
-  );
-}
-
-function doesMemberRequirePayment(
-  member
-) {
-  if (!member) {
-    return true;
-  }
-
-  /*
-   * Disabled/suspended/denied/cancelled accounts are account-access
-   * problems, not checkout problems.
-   */
-
-  if (
-    isBlockedMember(
-      member
-    )
-  ) {
-    return false;
-  }
-
-  if (
-    hasPortalAccessForMember(
-      member
-    )
-  ) {
-    return false;
-  }
-
-  const {
-    status,
-    paymentStatus,
-    membershipStatus,
-  } =
-    getMemberStatuses(
-      member
-    );
-
-  return (
-    PAYMENT_REQUIRED_STATUSES.has(
-      status
-    ) ||
-    PAYMENT_REQUIRED_STATUSES.has(
-      paymentStatus
-    ) ||
-    PAYMENT_REQUIRED_STATUSES.has(
-      membershipStatus
-    )
-  );
-}
-
-function normalizeMemberStatus(
-  member
-) {
-  if (!member) {
-    return "pending";
-  }
-
-  if (
-    isBlockedMember(
-      member
-    )
-  ) {
-    const {
-      status,
-      membershipStatus,
-      approvalStatus,
-    } =
-      getMemberStatuses(
-        member
-      );
-
-    if (
-      BLOCKED_ACCOUNT_STATUSES.has(
-        status
-      )
-    ) {
-      return status;
-    }
-
-    if (
-      BLOCKED_ACCOUNT_STATUSES.has(
-        membershipStatus
-      )
-    ) {
-      return membershipStatus;
-    }
-
-    if (
-      BLOCKED_ACCOUNT_STATUSES.has(
-        approvalStatus
-      )
-    ) {
-      return approvalStatus;
-    }
-
-    return "suspended";
-  }
-
-  if (
-    hasPortalAccessForMember(
-      member
-    )
-  ) {
-    return "active";
-  }
-
-  const status =
-    normalizeStatus(
-      member.status
-    );
-
-  if (
-    [
-      "pending",
-      "reviewing",
-    ].includes(
-      status
-    )
-  ) {
-    return "pending";
-  }
-
-  return (
-    status ||
-    "pending"
-  );
-}
-
-/* ==========================================================================
+/* ============================================================
    SAFE PORTAL REDIRECT
-============================================================================ */
+============================================================ */
 
-function getSafeRedirect(
-  value
-) {
-  const raw =
-    normalizeString(
-      value
-    );
-
-  if (!raw) {
-    return DEFAULT_REDIRECT;
-  }
+function safeRedirect(value) {
+  const raw = text(value);
 
   if (
-    raw === LOGIN_PATH
-  ) {
-    return DEFAULT_REDIRECT;
-  }
-
-  if (
-    raw.startsWith(
-      "//"
-    )
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    /[\\\r\n]/.test(raw)
   ) {
     return DEFAULT_REDIRECT;
   }
 
   try {
-    const url =
-      new URL(
-        raw,
-        "https://cardleorewards.local"
-      );
-
-    /*
-     * Login is only allowed to redirect into Card Leo portal pages.
-     *
-     * This also prevents open-redirect abuse.
-     */
+    const url = new URL(
+      raw,
+      "https://cardleorewards.local"
+    );
 
     if (
-      !url.pathname.startsWith(
-        "/portal/"
-      ) &&
-      url.pathname !==
-        "/portal"
+      url.origin !==
+        "https://cardleorewards.local" ||
+      (
+        url.pathname !== "/portal" &&
+        !url.pathname.startsWith("/portal/")
+      )
     ) {
       return DEFAULT_REDIRECT;
     }
 
     return (
-      `${url.pathname}` +
-      `${url.search || ""}` +
-      `${url.hash || ""}`
+      url.pathname +
+      url.search +
+      url.hash
     );
+
   } catch {
     return DEFAULT_REDIRECT;
   }
 }
 
-function resolvePortalLoginUrl(
-  member,
-  requestedNext = ""
-) {
-  /*
-   * Explicit ?next=/portal/card.html from the login page takes priority.
-   *
-   * This is what allows:
-   *
-   * /portal/card.html
-   *       ↓
-   * login
-   *       ↓
-   * successful session
-   *       ↓
-   * /portal/card.html
-   */
+/* ============================================================
+   CONFIGURED APPLICATION ORIGIN
+============================================================ */
 
-  const requested =
-    getSafeRedirect(
-      requestedNext
-    );
+function configuredOrigin(env) {
+  const url = new URL(
+    env.CARDLEO_SITE_URL ||
+    env.APP_BASE_URL ||
+    "https://www.cardleorewards.com"
+  );
 
   if (
-    requestedNext &&
-    requested !==
-      DEFAULT_REDIRECT
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password
   ) {
-    return requested;
-  }
-
-  const portalLoginUrl =
-    normalizeString(
-      member
-        ?.portal_login_url
-    );
-
-  if (
-    portalLoginUrl &&
-    portalLoginUrl.startsWith(
-      "/"
-    ) &&
-    !portalLoginUrl.startsWith(
-      "//"
-    )
-  ) {
-    return getSafeRedirect(
-      portalLoginUrl
+    throw Error(
+      "LOGIN_ORIGIN_CONFIGURATION"
     );
   }
 
-  return DEFAULT_REDIRECT;
+  return url.origin;
 }
 
-/* ==========================================================================
-   MEMBER RESPONSE
-============================================================================ */
+/* ============================================================
+   REQUEST ORIGIN VALIDATION
+============================================================ */
 
-function sanitizeMember(
-  member,
-  requestedNext = ""
+function originAllowed(
+  req,
+  origin,
+  staging
 ) {
-  if (!member) {
-    return null;
+  const supplied =
+    req.headers?.origin;
+
+  const site =
+    req.headers?.["sec-fetch-site"];
+
+  if (
+    site != null &&
+    ![
+      "same-origin",
+      "none"
+    ].includes(site)
+  ) {
+    return false;
   }
 
+  if (supplied == null) {
+    return true;
+  }
+
+  return (
+    typeof supplied === "string" &&
+    (
+      supplied === origin ||
+      (
+        !staging &&
+        [
+          "https://cardleorewards.com",
+          "https://www.cardleorewards.com"
+        ].includes(supplied)
+      )
+    )
+  );
+}
+
+/* ============================================================
+   SAFE STRIPE CHECKOUT URL
+============================================================ */
+
+function safeCheckoutUrl(value) {
+  try {
+    const url = new URL(value);
+
+    return (
+      url.protocol === "https:" &&
+      url.hostname === "checkout.stripe.com" &&
+      !url.username &&
+      !url.password &&
+      !url.port
+    )
+      ? url.href
+      : "";
+
+  } catch {
+    return "";
+  }
+}
+
+/* ============================================================
+   MEMBER DISPLAY NAME
+============================================================ */
+
+function displayName(row) {
+  return (
+    text(row.full_name) ||
+
+    [
+      text(row.first_name),
+      text(row.last_name)
+    ]
+      .filter(Boolean)
+      .join(" ") ||
+
+    "Card Leo Member"
+  );
+}
+
+/* ============================================================
+   MEMBER RESPONSE SERIALIZATION
+============================================================ */
+
+function memberResponse(
+  row,
+  entitlement,
+  redirect,
+  simulation = null
+) {
+  const simulated =
+    Boolean(simulation);
+
+  const type =
+    simulation?.membershipType ||
+    entitlement?.membershipType ||
+    "regular";
+
+  const founder =
+    entitlement?.isLifetimeFounder === true;
+
+  const active =
+    !simulated &&
+    entitlement?.membershipActive === true;
+
   const portalAccess =
-    hasPortalAccessForMember(
-      member
-    );
+    simulated || active;
 
   const requiresPayment =
-    doesMemberRequirePayment(
-      member
-    );
+    !portalAccess &&
+    !blocked(row);
 
-  const {
-    status,
-    paymentStatus,
-    membershipStatus,
-    approvalStatus:
-      rawApprovalStatus,
-  } =
-    getMemberStatuses(
-      member
-    );
+  const paymentStatus =
+    status(row.payment_status);
+
+  const membershipStatus =
+    status(row.membership_status);
 
   const approvalStatus =
-    portalAccess
-      ? (
-          rawApprovalStatus ||
-          "approved"
-        )
-      : rawApprovalStatus ||
-        status;
+    status(row.approval_status);
 
-  const tier =
-    normalizeTier(
-      member.tier ||
-      "core"
-    );
+  const memberStatus =
+    active
+      ? "active"
+      : status(row.status) || "pending";
 
-  const portalLoginUrl =
-    resolvePortalLoginUrl(
-      member,
-      requestedNext
-    );
+  const tier = [
+    "core",
+    "silver",
+    "gold",
+    "platinum",
+    "vip"
+  ].includes(status(row.tier))
+    ? status(row.tier)
+    : "core";
 
   return {
-    /* ----------------------------------------------------------------------
-       IDENTITY
-    ---------------------------------------------------------------------- */
+    /* ======================================================
+       MEMBER IDENTITY
+    ====================================================== */
 
     id:
-      member.id ||
-      null,
+      row.id,
 
     memberId:
-      member.id ||
-      null,
+      row.id,
 
     member_id:
-      member.id ||
-      null,
+      row.id,
 
     signupId:
-      member.id ||
-      null,
+      row.id,
 
     signup_id:
-      member.id ||
-      null,
+      row.id,
 
     email:
-      normalizeEmail(
-        member.email
-      ) ||
-      null,
+      emailFor(row.email),
 
     firstName:
-      normalizeString(
-        member.first_name
-      ),
+      text(row.first_name),
 
     first_name:
-      normalizeString(
-        member.first_name
-      ),
+      text(row.first_name),
 
     lastName:
-      normalizeString(
-        member.last_name
-      ),
+      text(row.last_name),
 
     last_name:
-      normalizeString(
-        member.last_name
-      ),
+      text(row.last_name),
 
     fullName:
-      getDisplayName(
-        member
-      ),
+      displayName(row),
 
     full_name:
-      getDisplayName(
-        member
-      ),
+      displayName(row),
 
     name:
-      getDisplayName(
-        member
-      ),
+      displayName(row),
 
     phone:
-      normalizeString(
-        member.phone
-      ),
+      text(row.phone),
 
     city:
-      normalizeString(
-        member.city
-      ),
+      text(row.city),
 
     state:
-      normalizeString(
-        member.state
-      ),
+      text(row.state),
 
     interest:
-      normalizeString(
-        member.interest
-      ),
+      text(row.interest),
 
     goals:
-      normalizeString(
-        member.goals
-      ),
+      text(row.goals),
 
-    /* ----------------------------------------------------------------------
-       REFERRAL
-    ---------------------------------------------------------------------- */
+    /* ======================================================
+       REFERRAL INFORMATION
+    ====================================================== */
 
     referralName:
-      normalizeString(
-        member.referral_name
-      ),
+      text(row.referral_name),
 
     referral_name:
-      normalizeString(
-        member.referral_name
-      ),
+      text(row.referral_name),
 
     referralEmail:
-      normalizeString(
-        member.referral_email
-      ),
+      text(row.referral_email),
 
     referral_email:
-      normalizeString(
-        member.referral_email
-      ),
+      text(row.referral_email),
 
     referralCode:
-      normalizeString(
-        member.referral_code
-      ),
+      text(row.referral_code),
 
     referral_code:
-      normalizeString(
-        member.referral_code
-      ),
+      text(row.referral_code),
 
-    /* ----------------------------------------------------------------------
-       MEMBER STATUS
-    ---------------------------------------------------------------------- */
+    /* ======================================================
+       MEMBERSHIP STATUS
+    ====================================================== */
 
-    status,
+    status:
+      status(row.status),
+
+    memberStatus,
+
+    member_status:
+      memberStatus,
+
+    paymentStatus,
 
     payment_status:
       paymentStatus,
 
-    paymentStatus,
+    membershipStatus,
 
     membership_status:
       membershipStatus,
 
-    membershipStatus,
+    approvalStatus,
 
     approval_status:
       approvalStatus,
 
-    approvalStatus,
-
-    memberStatus:
-      normalizeMemberStatus(
-        member
-      ),
-
-    member_status:
-      normalizeMemberStatus(
-        member
-      ),
-
-    active:
-      portalAccess,
+    active,
 
     portalAccess,
 
     portal_access:
       portalAccess,
 
-    requires_payment:
-      requiresPayment,
-
     requiresPayment,
 
-    payment_required:
+    requires_payment:
       requiresPayment,
 
     paymentRequired:
       requiresPayment,
 
-    /* ----------------------------------------------------------------------
-       BILLING
-    ---------------------------------------------------------------------- */
+    payment_required:
+      requiresPayment,
 
-    activation_fee_amount:
-      normalizeNumber(
-        member
-          .activation_fee_amount,
-        25
-      ),
+    membershipType:
+      type,
+
+    isLifetimeFounder:
+      founder,
+
+    benefitsActive:
+      active,
+
+    /* ======================================================
+       MEMBERSHIP BILLING TERMS
+    ====================================================== */
 
     activationFeeAmount:
-      normalizeNumber(
-        member
-          .activation_fee_amount,
-        25
-      ),
+      type === "founder" ? 0 : 25,
 
-    monthly_fee_amount:
-      normalizeNumber(
-        member
-          .monthly_fee_amount,
-        20
-      ),
+    activation_fee_amount:
+      type === "founder" ? 0 : 25,
 
     monthlyFeeAmount:
-      normalizeNumber(
-        member
-          .monthly_fee_amount,
-        20
-      ),
+      type === "founder" ? 0 : 20,
 
-    billing_day:
-      normalizeNumber(
-        member.billing_day,
-        10
-      ),
+    monthly_fee_amount:
+      type === "founder" ? 0 : 20,
 
     billingDay:
-      normalizeNumber(
-        member.billing_day,
-        10
-      ),
+      type === "founder" ? null : 10,
 
-    /* ----------------------------------------------------------------------
-       TIER
-    ---------------------------------------------------------------------- */
+    billing_day:
+      type === "founder" ? null : 10,
+
+    /* ======================================================
+       MEMBER TIER
+    ====================================================== */
 
     tier,
 
     tierLabel:
-      titleCase(
-        tier
-      ),
+      tier.charAt(0).toUpperCase() +
+      tier.slice(1),
 
-    /* ----------------------------------------------------------------------
-       PORTAL
-    ---------------------------------------------------------------------- */
+    /* ======================================================
+       PORTAL INFORMATION
+    ====================================================== */
 
     portalUserId:
-      normalizeString(
-        member
-          .portal_user_id
-      ) ||
-      null,
+      row.portal_user_id || null,
 
     portal_user_id:
-      normalizeString(
-        member
-          .portal_user_id
-      ) ||
-      null,
+      row.portal_user_id || null,
 
-    portalLoginUrl,
+    portalLoginUrl:
+      redirect,
 
     portal_login_url:
-      portalLoginUrl,
+      redirect,
 
-    /* ----------------------------------------------------------------------
-       STRIPE
-    ---------------------------------------------------------------------- */
+    /* ======================================================
+       VERIFIED BILLING RECORD REFERENCES
+    ====================================================== */
 
     stripeCustomerId:
-      normalizeString(
-        member
-          .stripe_customer_id
-      ),
+      simulated
+        ? ""
+        : text(row.stripe_customer_id),
 
     stripe_customer_id:
-      normalizeString(
-        member
-          .stripe_customer_id
-      ),
+      simulated
+        ? ""
+        : text(row.stripe_customer_id),
 
     stripeSubscriptionId:
-      normalizeString(
-        member
-          .stripe_subscription_id
-      ),
+      simulated
+        ? ""
+        : text(row.stripe_subscription_id),
 
     stripe_subscription_id:
-      normalizeString(
-        member
-          .stripe_subscription_id
-      ),
+      simulated
+        ? ""
+        : text(row.stripe_subscription_id),
 
     stripeCheckoutSessionId:
-      normalizeString(
-        member
-          .stripe_checkout_session_id
-      ),
+      simulated
+        ? ""
+        : text(row.stripe_checkout_session_id),
 
     stripe_checkout_session_id:
-      normalizeString(
-        member
-          .stripe_checkout_session_id
-      ),
+      simulated
+        ? ""
+        : text(row.stripe_checkout_session_id),
 
-    /* ----------------------------------------------------------------------
-       DATES
-    ---------------------------------------------------------------------- */
+    /* ======================================================
+       TIMESTAMPS
+    ====================================================== */
 
     createdAt:
-      member.created_at ||
-      null,
+      row.created_at || null,
 
     created_at:
-      member.created_at ||
-      null,
+      row.created_at || null,
 
     updatedAt:
-      member.updated_at ||
-      null,
+      row.updated_at || null,
 
     updated_at:
-      member.updated_at ||
-      null,
+      row.updated_at || null,
 
-    /* ----------------------------------------------------------------------
-       AUTH ROLE
-    ---------------------------------------------------------------------- */
+    /* ======================================================
+       AUTHORIZATION
+    ====================================================== */
 
     role:
       "member",
@@ -1239,76 +742,87 @@ function sanitizeMember(
 
     access_level:
       "member",
+
+    /* ======================================================
+       STAGING TESTING INFORMATION
+    ====================================================== */
+
+    simulated,
+
+    ...(
+      simulation
+        ? {
+            scenarioId:
+              simulation.scenarioId,
+
+            simulationOnly:
+              true
+          }
+        : {}
+    ),
+
+    entitlements:
+      entitlement || null
   };
 }
 
-/* ==========================================================================
-   USER RESPONSE
-============================================================================ */
+/* ============================================================
+   USER COMPATIBILITY RESPONSE
+============================================================ */
 
-function buildUser(
-  member,
-  requestedNext = ""
-) {
-  const safeMember =
-    sanitizeMember(
-      member,
-      requestedNext
-    );
-
-  if (!safeMember) {
-    return null;
-  }
-
+function userResponse(member) {
   return {
     id:
-      safeMember.id,
+      member.id,
 
     email:
-      safeMember.email,
+      member.email,
 
     role:
       "member",
 
     user_metadata: {
       full_name:
-        safeMember.fullName,
+        member.fullName,
 
       first_name:
-        safeMember.firstName,
+        member.firstName,
 
       last_name:
-        safeMember.lastName,
-
-      status:
-        safeMember.status,
-
-      payment_status:
-        safeMember.paymentStatus,
-
-      membership_status:
-        safeMember.membershipStatus,
-
-      approval_status:
-        safeMember.approvalStatus,
-
-      requires_payment:
-        safeMember.requiresPayment,
+        member.lastName,
 
       signup_id:
-        safeMember.id,
+        member.id,
 
       member_id:
-        safeMember.id,
+        member.id,
+
+      status:
+        member.status,
+
+      payment_status:
+        member.paymentStatus,
+
+      membership_status:
+        member.membershipStatus,
+
+      approval_status:
+        member.approvalStatus,
 
       portal_user_id:
-        safeMember.portalUserId,
+        member.portalUserId,
 
       portal_access:
-        safeMember.portalAccess,
+        member.portalAccess,
+
+      requires_payment:
+        member.requiresPayment,
 
       portal_login_url:
-        safeMember.portalLoginUrl,
+        member.portalLoginUrl,
+
+      simulated:
+        member.simulated
     },
 
     app_metadata: {
@@ -1316,387 +830,67 @@ function buildUser(
         "cardleo-signups",
 
       role:
-        "member",
-    },
+        "member"
+    }
   };
 }
 
-/* ==========================================================================
-   PROFILE RESPONSE
-============================================================================ */
+/* ============================================================
+   CLEAR MEMBER AUTHENTICATION COOKIES
+============================================================ */
 
-function buildProfile(
-  member,
-  requestedNext = ""
-) {
-  const safeMember =
-    sanitizeMember(
-      member,
-      requestedNext
-    );
-
-  if (!safeMember) {
-    return null;
+function clearCookies(res) {
+  try {
+    clearAuthCookies(res);
+  } catch {
+    // Clear canonical cookies below.
   }
 
-  return {
-    id:
-      safeMember.id,
+  const current =
+    res.getHeader("Set-Cookie");
 
-    email:
-      safeMember.email,
+  const values =
+    current
+      ? Array.isArray(current)
+        ? current
+        : [current]
+      : [];
 
-    full_name:
-      safeMember.fullName,
-
-    first_name:
-      safeMember.firstName,
-
-    last_name:
-      safeMember.lastName,
-
-    phone:
-      safeMember.phone,
-
-    city:
-      safeMember.city,
-
-    state:
-      safeMember.state,
-
-    interest:
-      safeMember.interest,
-
-    goals:
-      safeMember.goals,
-
-    referral_name:
-      safeMember.referralName,
-
-    referral_email:
-      safeMember.referralEmail,
-
-    referral_code:
-      safeMember.referralCode,
-
-    tier:
-      safeMember.tier,
-
-    role:
-      "member",
-
-    status:
-      safeMember.status,
-
-    payment_status:
-      safeMember.paymentStatus,
-
-    membership_status:
-      safeMember.membershipStatus,
-
-    approval_status:
-      safeMember.approvalStatus,
-
-    requires_payment:
-      safeMember.requiresPayment,
-
-    portal_access:
-      safeMember.portalAccess,
-
-    activation_fee_amount:
-      safeMember
-        .activationFeeAmount,
-
-    monthly_fee_amount:
-      safeMember
-        .monthlyFeeAmount,
-
-    billing_day:
-      safeMember.billingDay,
-
-    portal_login_url:
-      safeMember
-        .portalLoginUrl,
-
-    created_at:
-      safeMember.createdAt,
-
-    updated_at:
-      safeMember.updatedAt,
-  };
-}
-
-/* ==========================================================================
-   OPTIONAL DATABASE COLUMN DETECTION
-============================================================================ */
-
-function isMissingOptionalColumn(
-  error
-) {
-  const code =
-    String(
-      error?.code ||
-      ""
-    );
-
-  const message =
-    String(
-      error?.message ||
-      ""
-    ).toLowerCase();
-
-  const details =
-    String(
-      error?.details ||
-      ""
-    ).toLowerCase();
-
-  return (
-    code === "42703" ||
-    code === "PGRST204" ||
-    code === "PGRST205" ||
-
-    message.includes(
-      "does not exist"
-    ) ||
-
-    message.includes(
-      "could not find"
-    ) ||
-
-    message.includes(
-      "schema cache"
-    ) ||
-
-    details.includes(
-      "does not exist"
-    ) ||
-
-    details.includes(
-      "could not find"
-    ) ||
-
-    details.includes(
-      "schema cache"
-    )
-  );
-}
-
-/* ==========================================================================
-   DATABASE SELECT
-============================================================================ */
-
-function getSelectFields({
-  extended = true,
-} = {}) {
-  const base = [
-    "id",
-    "first_name",
-    "last_name",
-    "email",
-    "phone",
-    "city",
-    "state",
-    "interest",
-    "agreed",
-    "status",
-    "password_hash",
-    "portal_user_id",
-    "portal_login_url",
-    "created_at",
-    "updated_at",
+  const names = [
+    "cardleo_session",
+    "cardleo_session_token",
+    "cardleo_auth"
   ];
 
-  if (!extended) {
-    return base.join(
-      ", "
-    );
-  }
+  const expired = names.map(
+    name =>
+      `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`
+  );
 
-  return [
-    ...base,
-
-    "full_name",
-    "goals",
-
-    "referral_name",
-    "referral_email",
-    "referral_code",
-
-    "tier",
-
-    "payment_status",
-    "membership_status",
-    "approval_status",
-
-    "activation_fee_amount",
-    "monthly_fee_amount",
-    "billing_day",
-
-    "stripe_customer_id",
-    "stripe_subscription_id",
-    "stripe_checkout_session_id",
-
-    "session_token",
-    "auth_token",
-    "login_token",
-    "portal_token",
-
-    "session_expires_at",
-    "last_login_at",
-  ].join(
-    ", "
+  res.setHeader(
+    "Set-Cookie",
+    [...values, ...expired]
   );
 }
 
-/* ==========================================================================
-   MEMBER LOOKUP
-============================================================================ */
+/* ============================================================
+   ISSUE VERIFIED MEMBER SESSION COOKIES
+============================================================ */
 
-async function findMemberByEmail(
-  email
-) {
-  let result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .select(
-        getSelectFields({
-          extended:
-            true,
-        })
-      )
-      .ilike(
-        "email",
-        email
-      )
-      .limit(1)
-      .maybeSingle();
-
-  /*
-   * Compatibility fallback for installations that have not added all of
-   * the newer session/billing fields yet.
-   */
-
-  if (
-    result.error &&
-    isMissingOptionalColumn(
-      result.error
-    )
-  ) {
-    result =
-      await supabaseAdmin
-        .from(
-          "signups"
-        )
-        .select(
-          getSelectFields({
-            extended:
-              false,
-          })
-        )
-        .ilike(
-          "email",
-          email
-        )
-        .limit(1)
-        .maybeSingle();
-  }
-
-  return result;
-}
-
-/* ==========================================================================
-   SESSION TOKEN
-============================================================================ */
-
-function makeSessionToken() {
-  return crypto
-    .randomBytes(
-      32
-    )
-    .toString(
-      "hex"
-    );
-}
-
-/* ==========================================================================
-   SESSION COOKIE ENCODING
-============================================================================ */
-
-function encodeSessionCookiePayload(
-  payload
-) {
-  return Buffer
-    .from(
-      JSON.stringify(
-        payload
-      ),
-      "utf8"
-    )
-    .toString(
-      "base64url"
-    );
-}
-
-function decodeSessionCookiePayload(
-  value
-) {
-  try {
-    const raw =
-      Buffer
-        .from(
-          String(
-            value ||
-            ""
-          ),
-          "base64url"
-        )
-        .toString(
-          "utf8"
-        );
-
-    return JSON.parse(
-      raw
-    );
-  } catch {
-    return null;
-  }
-}
-
-/* ==========================================================================
-   SESSION PAYLOAD
-
-   IMPORTANT
-   ---------
-   /api/auth/me recognizes all of these identity fields.
-============================================================================ */
-
-function buildSmallSessionPayload(
+function issueCookies(
+  res,
   member,
-  remember,
   sessionToken,
-  maxAge,
-  requestedNext = ""
+  age,
+  expiresAt,
+  env
 ) {
-  const now =
+  const expires =
     Math.floor(
-      Date.now() /
-      1000
+      Date.parse(expiresAt) / 1000
     );
 
-  const expiresAt =
-    now +
-    maxAge;
-
-  const safeMember =
-    sanitizeMember(
-      member,
-      requestedNext
-    );
-
-  return {
+  const payload = {
     authenticated:
       true,
 
@@ -1709,580 +903,430 @@ function buildSmallSessionPayload(
     role:
       "member",
 
-    /*
-     * Identity
-     */
-
     id:
-      safeMember?.id ||
       member.id,
 
     memberId:
-      safeMember?.id ||
       member.id,
 
     member_id:
-      safeMember?.id ||
       member.id,
 
     signupId:
-      safeMember?.id ||
       member.id,
 
     signup_id:
-      safeMember?.id ||
       member.id,
 
     portalUserId:
-      safeMember
-        ?.portalUserId ||
-      null,
+      member.portalUserId,
 
     portal_user_id:
-      safeMember
-        ?.portalUserId ||
-      null,
+      member.portalUserId,
 
     email:
-      safeMember?.email ||
-      normalizeEmail(
-        member.email
-      ),
-
-    /*
-     * Session token
-     */
+      member.email,
 
     token:
       sessionToken,
 
-    sessionToken:
-      sessionToken,
+    sessionToken,
 
     session_token:
       sessionToken,
 
-    /*
-     * Member state
-     */
-
     status:
-      safeMember?.status ||
-      "",
+      member.status,
 
     payment_status:
-      safeMember
-        ?.paymentStatus ||
-      "",
+      member.paymentStatus,
 
     membership_status:
-      safeMember
-        ?.membershipStatus ||
-      "",
+      member.membershipStatus,
 
     approval_status:
-      safeMember
-        ?.approvalStatus ||
-      "",
+      member.approvalStatus,
 
     portalAccess:
-      safeMember
-        ?.portalAccess ===
-      true,
+      member.portalAccess,
 
     portal_access:
-      safeMember
-        ?.portalAccess ===
-      true,
+      member.portalAccess,
 
-    /*
-     * Lifetime
-     */
+    simulated:
+      member.simulated,
+
+    ...(
+      member.simulated
+        ? {
+            scenarioId:
+              member.scenarioId
+          }
+        : {}
+    ),
 
     remember:
-      Boolean(
-        remember
-      ),
+      age > 86400,
 
     created_at:
-      now,
+      expires - age,
 
     checked_at:
-      now,
+      expires - age,
 
     expires_at:
-      expiresAt,
+      expires,
 
-    expiresAt,
-
-    /*
-     * Redirect
-     */
+    expiresAt:
+      expires,
 
     redirectTo:
-      safeMember
-        ?.portalLoginUrl ||
-      DEFAULT_REDIRECT,
+      member.portalLoginUrl,
 
     redirect_to:
-      safeMember
-        ?.portalLoginUrl ||
-      DEFAULT_REDIRECT,
+      member.portalLoginUrl
   };
-}
 
-/* ==========================================================================
-   COOKIE OPTIONS
-============================================================================ */
-
-function getCookieOptions({
-  maxAge =
-    DEFAULT_SESSION_SECONDS,
-
-  httpOnly =
-    true,
-} = {}) {
-  const parts = [
-    "Path=/",
-
-    `Max-Age=${Math.max(
-      0,
-      normalizeNumber(
-        maxAge,
-        0
-      )
-    )}`,
-
-    "SameSite=Lax",
-  ];
-
-  if (httpOnly) {
-    parts.push(
-      "HttpOnly"
-    );
-  }
-
-  if (
-    process.env.NODE_ENV ===
-    "production"
-  ) {
-    parts.push(
-      "Secure"
-    );
-  }
-
-  return parts.join(
-    "; "
-  );
-}
-
-/* ==========================================================================
-   SET COOKIE
-============================================================================ */
-
-function appendSetCookie(
-  res,
-  cookie
-) {
-  const current =
-    res.getHeader(
-      "Set-Cookie"
-    );
-
-  if (!current) {
-    res.setHeader(
-      "Set-Cookie",
-      cookie
-    );
-
-    return;
-  }
-
-  if (
-    Array.isArray(
-      current
+  const encoded = Buffer
+    .from(
+      JSON.stringify(payload),
+      "utf8"
     )
-  ) {
-    res.setHeader(
-      "Set-Cookie",
-      [
-        ...current,
-        cookie,
-      ]
-    );
+    .toString("base64url");
 
-    return;
+  function cookie(name, value) {
+    const secure =
+      env.NODE_ENV === "development" &&
+      !member.simulated
+        ? ""
+        : "; Secure";
+
+    return (
+      `${name}=${encodeURIComponent(value)}; ` +
+      `Path=/; Max-Age=${age}; ` +
+      `HttpOnly; SameSite=Lax${secure}`
+    );
   }
 
   res.setHeader(
     "Set-Cookie",
     [
-      current,
-      cookie,
+      cookie(
+        "cardleo_session",
+        encoded
+      ),
+
+      cookie(
+        "cardleo_session_token",
+        sessionToken
+      ),
+
+      cookie(
+        "cardleo_auth",
+        encoded
+      )
     ]
   );
+
+  return expires;
 }
 
-function setCookie(
-  res,
-  name,
-  value,
-  options = {}
-) {
-  const encodedValue =
-    encodeURIComponent(
-      String(
-        value ||
-        ""
-      )
-    );
+/* ============================================================
+   CREATE LOGIN HANDLER
+============================================================ */
 
-  appendSetCookie(
-    res,
+export function createLoginHandler({
 
-    `${name}=${encodedValue}; ${getCookieOptions(
-      options
-    )}`
-  );
-}
+  env = process.env,
 
-function expireCookie(
-  res,
-  name
-) {
-  appendSetCookie(
-    res,
-
-    `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; HttpOnly${
-      process.env.NODE_ENV ===
-      "production"
-        ? "; Secure"
-        : ""
-    }`
-  );
-}
-
-/* ==========================================================================
-   CLEAR AUTH COOKIES
-============================================================================ */
-
-function clearAllAuthCookies(
-  res
-) {
-  try {
-    clearAuthCookies(
-      res
-    );
-  } catch {
-    // Continue clearing compatibility cookies.
-  }
-
-  [
-    SESSION_COOKIE_NAME,
-    SESSION_TOKEN_COOKIE_NAME,
-    COMPATIBILITY_SESSION_COOKIE_NAME,
-
-    "cardleo_member",
-    "cardleo_member_id",
-    "cardleo_portal_session",
-    "card_leo_session",
-
-    "member_session",
-    "portal_session",
-    "session",
-
-    "token",
-  ].forEach(
-    (name) => {
-      expireCookie(
-        res,
-        name
-      );
-    }
-  );
-}
-
-/* ==========================================================================
-   SAVE SESSION TOKEN
-============================================================================ */
-
-async function saveSessionToken(
-  memberId,
-  sessionToken,
-  expiresAtIso
-) {
-  const now =
-    new Date()
-      .toISOString();
-
-  const fullPayload = {
-    session_token:
-      sessionToken,
-
-    auth_token:
-      sessionToken,
-
-    login_token:
-      sessionToken,
-
-    portal_token:
-      sessionToken,
-
-    session_expires_at:
-      expiresAtIso,
-
-    last_login_at:
-      now,
-
-    updated_at:
-      now,
-  };
-
-  let result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        fullPayload
-      )
-      .eq(
-        "id",
-        memberId
-      );
-
-  if (!result.error) {
-    return {
-      saved:
-        true,
-    };
-  }
-
-  /*
-   * Session persistence columns are optional for compatibility.
-   *
-   * Cookie authentication can still work by member ID/email.
-   */
-
-  if (
-    !isMissingOptionalColumn(
-      result.error
+  getClient = async () => (
+    await import(
+      "../../lib/supabase-admin.js"
     )
-  ) {
-    console.error(
-      "Session token save failed:",
-      result.error
-    );
+  ).supabaseAdmin,
 
-    return {
-      saved:
-        false,
+  verifyTesting = () =>
+    requireTestingEnvironment({ env }),
 
-      error:
-        result.error,
-    };
-  }
+  rateLimit =
+    loginRateLimit,
 
-  const fallbackPayload = {
-    updated_at:
-      now,
-  };
+  now =
+    () => Date.now(),
 
-  result =
-    await supabaseAdmin
-      .from(
-        "signups"
-      )
-      .update(
-        fallbackPayload
-      )
-      .eq(
-        "id",
-        memberId
-      );
+  fetcher =
+    fetch,
 
-  if (result.error) {
-    console.error(
-      "Fallback login update failed:",
-      result.error
-    );
-  }
+  getEntitlements =
+    null,
 
-  return {
-    saved:
-      false,
+  logger = {
+    start:
+      logRequestStart,
 
-    fallback:
-      true,
+    success:
+      logRequestSuccess,
 
     error:
-      result.error ||
-      null,
-  };
-}
+      logRequestError
+  }
 
-/* ==========================================================================
-   SET AUTH COOKIES
-============================================================================ */
+} = {}) {
 
-function setAuthCookies(
-  res,
-  member,
-  remember,
-  requestedNext = ""
-) {
-  const maxAge =
-    remember
-      ? REMEMBER_SESSION_SECONDS
-      : DEFAULT_SESSION_SECONDS;
+  /* ==========================================================
+     DATABASE HELPER
+  ========================================================== */
 
-  const sessionToken =
-    makeSessionToken();
-
-  const sessionPayload =
-    buildSmallSessionPayload(
-      member,
-      remember,
-      sessionToken,
-      maxAge,
-      requestedNext
-    );
-
-  const encodedSession =
-    encodeSessionCookiePayload(
-      sessionPayload
-    );
-
-  /*
-   * Primary member session.
-   */
-
-  setCookie(
-    res,
-    SESSION_COOKIE_NAME,
-    encodedSession,
-    {
-      httpOnly:
-        true,
-
-      maxAge,
-    }
-  );
-
-  /*
-   * Server-verifiable session token.
-   */
-
-  setCookie(
-    res,
-    SESSION_TOKEN_COOKIE_NAME,
-    sessionToken,
-    {
-      httpOnly:
-        true,
-
-      maxAge,
-    }
-  );
-
-  /*
-   * Compatibility cookie for older Card Leo portal code.
-   */
-
-  setCookie(
-    res,
-    COMPATIBILITY_SESSION_COOKIE_NAME,
-    encodedSession,
-    {
-      httpOnly:
-        true,
-
-      maxAge,
-    }
-  );
-
-  return {
-    sessionToken,
-
-    encodedSession,
-
-    sessionPayload,
-
-    maxAge,
-
-    expiresAtIso:
-      new Date(
-        sessionPayload
-          .expires_at *
-        1000
-      ).toISOString(),
-  };
-}
-
-/* ==========================================================================
-   REQUEST ORIGIN
-============================================================================ */
-
-function getOrigin(
-  req
-) {
-  const forwardedProto =
-    normalizeString(
-      req.headers?.[
-        "x-forwarded-proto"
-      ]
-    );
-
-  const proto =
-    forwardedProto
-      .split(",")[0]
-      .trim() ||
-    (
-      process.env.NODE_ENV ===
-      "production"
-        ? "https"
-        : "http"
-    );
-
-  const forwardedHost =
-    normalizeString(
-      req.headers?.[
-        "x-forwarded-host"
-      ]
-    );
-
-  const host =
-    forwardedHost
-      .split(",")[0]
-      .trim() ||
-    normalizeString(
-      req.headers?.host
-    ) ||
-    "www.cardleorewards.com";
-
-  return `${proto}://${host}`;
-}
-
-/* ==========================================================================
-   CHECKOUT FOR UNPAID MEMBER
-============================================================================ */
-
-async function createCheckoutForUnpaidMember(
-  req,
-  member
-) {
-  try {
-    const origin =
-      getOrigin(
-        req
+  async function read(query) {
+    const result =
+      await query.abortSignal(
+        AbortSignal.timeout(8000)
       );
 
-    const response =
-      await fetch(
-        `${origin}/api/billing/create-checkout-session`,
+    if (result.error) {
+      throw Error(
+        "LOGIN_DATABASE_UNAVAILABLE"
+      );
+    }
+
+    return result.data;
+  }
+
+  /* ==========================================================
+     VERIFY REGISTERED TEST MEMBER
+  ========================================================== */
+
+  async function registeredTestMember(
+    client,
+    row
+  ) {
+    if (
+      row.source !== TEST_SOURCE ||
+      !UUID.test(row.id || "") ||
+      emailFor(row.email) !==
+        `member-${row.id}${TEST_DOMAIN}` ||
+      ![
+        "signup.html",
+        "founders.html"
+      ].includes(row.signup_page)
+    ) {
+      return null;
+    }
+
+    const registry = await read(
+      client
+        .from("clr_testing_members")
+        .select(
+          "scenario_id,signup_id"
+        )
+        .eq(
+          "signup_id",
+          row.id
+        )
+        .maybeSingle()
+    );
+
+    if (
+      !registry ||
+      registry.signup_id !== row.id ||
+      !UUID.test(
+        registry.scenario_id || ""
+      )
+    ) {
+      return null;
+    }
+
+    const scenario = await read(
+      client
+        .from("clr_testing_scenarios")
+        .select("id,status")
+        .eq(
+          "id",
+          registry.scenario_id
+        )
+        .maybeSingle()
+    );
+
+    if (
+      scenario?.id !==
+        registry.scenario_id ||
+      scenario.status !== "active"
+    ) {
+      return null;
+    }
+
+    return {
+      scenarioId:
+        scenario.id,
+
+      membershipType:
+        row.signup_page === "founders.html"
+          ? "founder"
+          : "regular"
+    };
+  }
+
+  /* ==========================================================
+     PERSIST SESSION BEFORE ISSUING COOKIES
+  ========================================================== */
+
+  async function saveSession(
+    client,
+    row,
+    sessionToken,
+    expiresAt
+  ) {
+    const columns =
+      TOKEN_COLUMNS.filter(
+        key =>
+          Object.hasOwn(row, key)
+      );
+
+    if (
+      !columns.length ||
+      !Object.hasOwn(
+        row,
+        "session_expires_at"
+      )
+    ) {
+      throw Error(
+        "LOGIN_SESSION_SCHEMA_REQUIRED"
+      );
+    }
+
+    const change = {
+      session_expires_at:
+        expiresAt
+    };
+
+    for (const key of columns) {
+      change[key] =
+        sessionToken;
+    }
+
+    if (
+      Object.hasOwn(
+        row,
+        "last_login_at"
+      )
+    ) {
+      change.last_login_at =
+        new Date(now())
+          .toISOString();
+    }
+
+    if (
+      Object.hasOwn(
+        row,
+        "updated_at"
+      )
+    ) {
+      change.updated_at =
+        new Date(now())
+          .toISOString();
+    }
+
+    const selectedColumns = [
+      "id",
+      "session_expires_at",
+      ...columns
+    ].join(",");
+
+    const saved = await read(
+      client
+        .from("signups")
+        .update(change)
+        .eq(
+          "id",
+          row.id
+        )
+        .eq(
+          "password_hash",
+          row.password_hash
+        )
+        .select(selectedColumns)
+        .maybeSingle()
+    );
+
+    if (
+      saved?.id !== row.id ||
+      Date.parse(saved.session_expires_at) !==
+        Date.parse(expiresAt) ||
+      columns.some(
+        key =>
+          saved[key] !== sessionToken
+      )
+    ) {
+      throw Error(
+        "LOGIN_SESSION_NOT_SAVED"
+      );
+    }
+  }
+
+  /* ==========================================================
+     CHECKOUT FOR VERIFIED UNPAID ACCOUNTS
+  ========================================================== */
+
+  async function unpaidCheckout(
+    row,
+    password,
+    origin
+  ) {
+    const intent =
+      getSignupIntent(row);
+
+    const founder =
+      intent?.requestedMembershipType ===
+      "founder";
+
+    if (
+      intent &&
+      intent.status !== "complete"
+    ) {
+      return {
+        url: "",
+        redirect: "/signup.html",
+        founder
+      };
+    }
+
+    const endpoint =
+      founder
+        ? "/api/founders/create-checkout-session"
+        : "/api/billing/create-checkout-session";
+
+    const redirect =
+      founder
+        ? "/founders.html"
+        : "/signup.html?status=payment_required";
+
+    const body = {
+      signupId:
+        row.id,
+
+      email:
+        row.email,
+
+      password,
+
+      ...(
+        founder
+          ? {
+              stateCode:
+                intent.enrollmentState,
+
+              idempotencyKey:
+                "founder-login:" + row.id
+            }
+          : {}
+      )
+    };
+
+    try {
+      const response = await fetcher(
+        origin + endpoint,
         {
-          method:
-            "POST",
+          method: "POST",
 
           headers: {
             "Content-Type":
@@ -2290,986 +1334,782 @@ async function createCheckoutForUnpaidMember(
 
             Accept:
               "application/json",
+
+            Origin:
+              origin
           },
 
           body:
-            JSON.stringify({
-              signup_id:
-                member.id,
+            JSON.stringify(body),
 
-              signupId:
-                member.id,
+          redirect:
+            "error",
 
-              email:
-                member.email,
-
-              firstName:
-                member.first_name ||
-                "",
-
-              first_name:
-                member.first_name ||
-                "",
-
-              lastName:
-                member.last_name ||
-                "",
-
-              last_name:
-                member.last_name ||
-                "",
-
-              fullName:
-                getDisplayName(
-                  member
-                ),
-
-              full_name:
-                getDisplayName(
-                  member
-                ),
-
-              phone:
-                member.phone ||
-                "",
-
-              referralName:
-                member.referral_name ||
-                "",
-
-              referral_name:
-                member.referral_name ||
-                "",
-
-              activation_fee_amount:
-                normalizeNumber(
-                  member
-                    .activation_fee_amount,
-                  25
-                ),
-
-              monthly_fee_amount:
-                normalizeNumber(
-                  member
-                    .monthly_fee_amount,
-                  20
-                ),
-
-              billing_day:
-                normalizeNumber(
-                  member.billing_day,
-                  10
-                ),
-
-              success_url:
-                "/thank-you.html?payment=success&membership=activated",
-
-              cancel_url:
-                "/login.html?payment=cancelled",
-            }),
+          signal:
+            AbortSignal.timeout(10000)
         }
       );
 
-    const data =
-      await response
-        .json()
-        .catch(
-          () => ({})
-        );
+      const result =
+        await response.json();
 
-    if (
-      !response.ok ||
-      data?.success ===
-        false ||
-      data?.ok ===
-        false
-    ) {
+      if (
+        !response.ok ||
+        result.success === false ||
+        result.ok === false
+      ) {
+        return {
+          url: "",
+          redirect,
+          founder
+        };
+      }
+
+      const data =
+        result.data || result;
+
+      const url = safeCheckoutUrl(
+        data.url ||
+        data.checkoutUrl ||
+        data.checkout_url ||
+        result.checkout_url ||
+        result.checkoutUrl
+      );
+
       return {
-        checkoutUrl:
-          "",
+        url,
+        redirect,
+        founder
+      };
 
-        error:
-          data?.message ||
-          data?.error ||
-          "Checkout could not be created.",
+    } catch {
+      return {
+        url: "",
+        redirect,
+        founder
       };
     }
-
-    return {
-      checkoutUrl:
-        normalizeString(
-          data.checkout_url ||
-          data.checkoutUrl ||
-          data.url ||
-          data.payment_url ||
-          data.paymentUrl
-        ),
-
-      error:
-        "",
-    };
-  } catch (
-    error
-  ) {
-    console.error(
-      "Unable to create checkout during login:",
-      error
-    );
-
-    return {
-      checkoutUrl:
-        "",
-
-      error:
-        error?.message ||
-        "Checkout could not be created.",
-    };
   }
-}
 
-/* ==========================================================================
-   PAYMENT REQUIRED RESPONSE
-============================================================================ */
+  /* ==========================================================
+     MAIN LOGIN REQUEST HANDLER
+  ========================================================== */
 
-function paymentRequiredPayload(
-  member,
-  checkoutUrl = "",
-  requestedNext = ""
-) {
-  const safeMember =
-    sanitizeMember(
-      member,
-      requestedNext
-    );
-
-  return {
-    authenticated:
-      false,
-
-    member:
-      safeMember,
-
-    user:
-      null,
-
-    profile:
-      buildProfile(
-        member,
-        requestedNext
-      ),
-
-    role:
-      "",
-
-    status:
-      safeMember?.status ||
-      "",
-
-    payment_status:
-      safeMember
-        ?.paymentStatus ||
-      "",
-
-    paymentStatus:
-      safeMember
-        ?.paymentStatus ||
-      "",
-
-    membership_status:
-      safeMember
-        ?.membershipStatus ||
-      "",
-
-    membershipStatus:
-      safeMember
-        ?.membershipStatus ||
-      "",
-
-    approval_status:
-      safeMember
-        ?.approvalStatus ||
-      "",
-
-    approvalStatus:
-      safeMember
-        ?.approvalStatus ||
-      "",
-
-    portalAccess:
-      false,
-
-    portal_access:
-      false,
-
-    requires_payment:
-      true,
-
-    requiresPayment:
-      true,
-
-    payment_required:
-      true,
-
-    paymentRequired:
-      true,
-
-    checkout_url:
-      checkoutUrl,
-
-    checkoutUrl,
-
-    payment_url:
-      checkoutUrl,
-
-    paymentUrl:
-      checkoutUrl,
-
-    redirectTo:
-      checkoutUrl ||
-      PAYMENT_REQUIRED_REDIRECT,
-  };
-}
-
-/* ==========================================================================
-   HANDLER
-============================================================================ */
-
-export default async function handler(
-  req,
-  res
-) {
-  logRequestStart(
+  return async function handler(
     req,
-    {
-      scope:
-        "auth_login",
-    }
-  );
-
-  /* ------------------------------------------------------------------------
-     METHOD
-  ------------------------------------------------------------------------ */
-
-  if (
-    req.method !==
-    "POST"
+    res
   ) {
-    return methodNotAllowed(
-      res,
-      ["POST"],
-      "Method not allowed. Use POST."
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store"
     );
-  }
 
-  try {
-    /* ======================================================================
-       RATE LIMIT
-    ====================================================================== */
+    res.setHeader(
+      "Content-Type",
+      "application/json; charset=utf-8"
+    );
 
-    const rateLimit =
-      loginRateLimit(
-        req,
-        res
+    /* ========================================================
+       REQUIRE POST
+    ======================================================== */
+
+    if (req.method !== "POST") {
+      res.setHeader(
+        "Allow",
+        "POST"
       );
 
-    if (
-      rateLimit &&
-      !rateLimit.allowed
-    ) {
-      return badRequest(
+      return methodNotAllowed(
         res,
-
-        "Too many login attempts. Please try again later.",
-
-        {
-          retryAfter:
-            rateLimit.retryAfter ??
-            null,
-        },
-
-        {
-          statusCode:
-            429,
-
-          error:
-            "rate_limited",
-        }
+        ["POST"],
+        "Method not allowed. Use POST."
       );
     }
 
-    /* ======================================================================
-       BODY + VALIDATION
-    ====================================================================== */
-
-    const body =
-      getRequestBody(
-        req
-      );
-
-    const validation =
-      validateLoginInput(
-        body
-      );
-
-    if (
-      !validation?.valid
-    ) {
-      return badRequest(
-        res,
-
-        "Email and password are required.",
-
-        validation?.errors ||
-          {}
-      );
-    }
-
-    const safeEmail =
-      normalizeEmail(
-        validation
-          .values
-          .email
-      );
-
-    const password =
-      String(
-        validation
-          .values
-          .password ||
-        ""
-      );
-
-    const remember =
-      normalizeBoolean(
-        body.remember
-      );
-
-    const requestedNext =
-      getSafeRedirect(
-        body.next
-      );
-
-    /* ======================================================================
-       FIND MEMBER
-    ====================================================================== */
-
-    const {
-      data:
-        member,
-
-      error:
-        lookupError,
-    } =
-      await findMemberByEmail(
-        safeEmail
-      );
-
-    if (lookupError) {
-      /*
-       * IMPORTANT:
-       *
-       * Database failure is not evidence that an existing browser session
-       * is invalid. Do not clear cookies here.
-       */
-
-      logRequestError(
-        req,
-        lookupError,
-        {
-          scope:
-            "auth_login_lookup",
-
-          email:
-            safeEmail,
-        }
-      );
-
-      return serverError(
-        res,
-        "Unable to check your account right now."
-      );
-    }
-
-    /* ======================================================================
-       ACCOUNT NOT FOUND
-    ====================================================================== */
-
-    if (!member?.id) {
-      clearAllAuthCookies(
-        res
-      );
-
-      logAuthEvent(
-        "Login failed.",
-        {
-          email:
-            safeEmail,
-
-          reason:
-            "account_not_found",
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      return unauthorized(
-        res,
-        "Invalid email or password."
-      );
-    }
-
-    /* ======================================================================
-       PASSWORD EXISTS
-    ====================================================================== */
-
-    if (
-      !member.password_hash
-    ) {
-      clearAllAuthCookies(
-        res
-      );
-
-      logAuthEvent(
-        "Login blocked because password is missing.",
-        {
-          email:
-            safeEmail,
-
-          memberId:
-            member.id,
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      return forbidden(
-        res,
-
-        "This account does not have a password yet. Please reset your account password."
-      );
-    }
-
-    /* ======================================================================
-       PASSWORD CHECK
-    ====================================================================== */
-
-    const inputHash =
-      hashPassword(
-        password
-      );
-
-    const passwordMatches =
-      safeCompareHash(
-        inputHash,
-        member.password_hash
-      );
-
-    if (
-      !passwordMatches
-    ) {
-      clearAllAuthCookies(
-        res
-      );
-
-      logAuthEvent(
-        "Login failed.",
-        {
-          email:
-            safeEmail,
-
-          memberId:
-            member.id,
-
-          reason:
-            "invalid_password",
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      return unauthorized(
-        res,
-        "Invalid email or password."
-      );
-    }
-
-    /* ======================================================================
-       BLOCKED ACCOUNT
-
-       This MUST happen before checking payment status.
-    ====================================================================== */
-
-    if (
-      isBlockedMember(
-        member
-      )
-    ) {
-      clearAllAuthCookies(
-        res
-      );
-
-      const {
-        status,
-        membershipStatus,
-        approvalStatus,
-      } =
-        getMemberStatuses(
-          member
+    try {
+      try {
+        logger.start(
+          req,
+          { scope: "auth_login" }
         );
-
-      logAuthEvent(
-        "Login blocked for restricted account.",
-        {
-          email:
-            safeEmail,
-
-          memberId:
-            member.id,
-
-          status,
-
-          membershipStatus,
-
-          approvalStatus,
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      if (
-        status ===
-          "disabled" ||
-        status ===
-          "suspended" ||
-        status ===
-          "paused" ||
-        membershipStatus ===
-          "suspended"
-      ) {
-        return forbidden(
-          res,
-          "This account is currently suspended or disabled. Please contact Card Leo Rewards support."
-        );
+      } catch {
+        // Continue without logging.
       }
 
-      if (
-        status ===
-          "denied" ||
-        approvalStatus ===
-          "denied"
-      ) {
-        return forbidden(
-          res,
-          "This account was not approved. Please contact Card Leo Rewards support."
-        );
+      /* ======================================================
+         RATE LIMIT
+      ====================================================== */
+
+      const limit =
+        await rateLimit(req, res);
+
+      if (res.writableEnded) {
+        return;
       }
 
-      return forbidden(
-        res,
-        "This account does not currently have portal access. Please contact Card Leo Rewards support."
-      );
-    }
-
-    /* ======================================================================
-       PORTAL / PAYMENT STATUS
-    ====================================================================== */
-
-    if (
-      !hasPortalAccessForMember(
-        member
-      )
-    ) {
-      const requiresPayment =
-        doesMemberRequirePayment(
-          member
-        );
-
-      const {
-        status,
-        paymentStatus,
-        membershipStatus,
-      } =
-        getMemberStatuses(
-          member
-        );
-
-      logAuthEvent(
-        "Login blocked for inactive or unpaid account.",
-        {
-          email:
-            safeEmail,
-
-          memberId:
-            member.id,
-
-          status,
-
-          paymentStatus,
-
-          membershipStatus,
-
-          requiresPayment,
-
-          ip:
-            getClientIp(
-              req
-            ),
-        }
-      );
-
-      /* --------------------------------------------------------------------
-         PAYMENT REQUIRED
-      -------------------------------------------------------------------- */
-
-      if (
-        requiresPayment
-      ) {
-        /*
-         * Do not create a portal auth session until membership becomes
-         * eligible for portal access.
-         */
-
-        clearAllAuthCookies(
-          res
-        );
-
-        const {
-          checkoutUrl,
-        } =
-          await createCheckoutForUnpaidMember(
-            req,
-            member
-          );
-
-        return forbidden(
+      if (limit?.allowed !== true) {
+        return badRequest(
           res,
 
-          "Membership payment is required before portal access.",
+          "Too many login attempts. Please try again later.",
 
-          paymentRequiredPayload(
-            member,
-            checkoutUrl,
-            requestedNext
-          ),
+          {
+            retryAfter:
+              limit?.retryAfter ?? null
+          },
 
           {
             statusCode:
-              402,
+              429,
 
             error:
-              "payment_required",
-
-            redirectTo:
-              checkoutUrl ||
-              PAYMENT_REQUIRED_REDIRECT,
+              "rate_limited"
           }
         );
       }
 
-      /* --------------------------------------------------------------------
-         OTHER INACTIVE STATE
-      -------------------------------------------------------------------- */
+      /* ======================================================
+         VALIDATE INPUT
+      ====================================================== */
 
-      clearAllAuthCookies(
-        res
-      );
+      const body =
+        requestBody(req);
 
-      return forbidden(
-        res,
-        "Your Card Leo Rewards membership is not active yet. Please contact support."
-      );
-    }
+      const validation =
+        validateLoginInput(body);
 
-    /* ======================================================================
-       MEMBER IS ELIGIBLE
-    ====================================================================== */
+      if (!validation.valid) {
+        return badRequest(
+          res,
 
-    const safeMember =
-      sanitizeMember(
-        member,
-        requestedNext
-      );
+          "Email and password are required.",
 
-    const redirectTo =
-      safeMember
-        ?.portalLoginUrl ||
-      requestedNext ||
-      DEFAULT_REDIRECT;
-
-    /* ======================================================================
-       CREATE COOKIE SESSION
-    ====================================================================== */
-
-    const sessionInfo =
-      setAuthCookies(
-        res,
-        member,
-        remember,
-        redirectTo
-      );
-
-    /* ======================================================================
-       SAVE TOKEN SERVER SIDE
-
-       This is compatibility/revocation support.
-
-       Authentication can still resolve from the secure session cookie even
-       when an older database schema does not contain the token columns.
-    ====================================================================== */
-
-    await saveSessionToken(
-      member.id,
-      sessionInfo
-        .sessionToken,
-      sessionInfo
-        .expiresAtIso
-    );
-
-    const decodedSession =
-      decodeSessionCookiePayload(
-        sessionInfo
-          .encodedSession
-      );
-
-    /* ======================================================================
-       LOG SUCCESS
-    ====================================================================== */
-
-    logAuthEvent(
-      "Login successful.",
-      {
-        email:
-          safeEmail,
-
-        memberId:
-          member.id,
-
-        status:
-          safeMember.status,
-
-        paymentStatus:
-          safeMember
-            .paymentStatus,
-
-        membershipStatus:
-          safeMember
-            .membershipStatus,
-
-        redirectTo,
-
-        remember,
-
-        ip:
-          getClientIp(
-            req
-          ),
+          validation.errors
+        );
       }
-    );
 
-    logRequestSuccess(
-      req,
-      {
-        scope:
-          "auth_login",
+      const {
+        email,
+        password
+      } = validation.values;
 
-        memberId:
-          member.id,
+      /* ======================================================
+         DETERMINE AUTHENTICATION ENVIRONMENT
+      ====================================================== */
 
-        email:
-          safeEmail,
+      const staging =
+        isTestingDeployment(env) ||
+        emailFor(email).endsWith(TEST_DOMAIN);
 
-        redirectTo,
+      let client;
+      let origin;
+
+      if (staging) {
+        const verified =
+          await verifyTesting();
+
+        client =
+          verified.client;
+
+        origin =
+          verified.configuration.siteOrigin;
+
+      } else {
+        origin =
+          configuredOrigin(env);
+
+        client =
+          await getClient();
       }
-    );
 
-    /* ======================================================================
-       SUCCESS RESPONSE
-    ====================================================================== */
+      if (
+        !originAllowed(
+          req,
+          origin,
+          staging
+        )
+      ) {
+        return forbidden(
+          res,
 
-    return ok(
-      res,
+          "This login request origin is not allowed."
+        );
+      }
 
-      {
-        success:
-          true,
+      /* ======================================================
+         FIND MEMBER BY EXACT EMAIL
+      ====================================================== */
 
-        authenticated:
-          true,
+      const escapedEmail =
+        emailFor(email).replace(
+          /[\\%_]/g,
+          "\\$&"
+        );
 
-        portalAccess:
-          true,
+      const rows = await read(
+        client
+          .from("signups")
+          .select("*")
+          .ilike(
+            "email",
+            escapedEmail
+          )
+          .limit(2)
+      );
 
-        portal_access:
-          true,
+      const row =
+        Array.isArray(rows) &&
+        rows.length === 1
+          ? rows[0]
+          : null;
 
-        member:
-          safeMember,
+      /* ======================================================
+         VERIFY MEMBER CREDENTIALS
+      ====================================================== */
 
-        user:
-          buildUser(
-            member,
-            redirectTo
-          ),
+      if (
+        !row ||
+        !UUID.test(row.id || "") ||
+        emailFor(row.email) !==
+          emailFor(email) ||
+        !passwordMatches(
+          password,
+          row.password_hash
+        )
+      ) {
+        clearCookies(res);
 
-        profile:
-          buildProfile(
-            member,
-            redirectTo
-          ),
+        return unauthorized(
+          res,
 
-        role:
-          "member",
+          "Invalid email or password."
+        );
+      }
 
-        status:
-          safeMember.status,
+      /* ======================================================
+         CHECK ACCOUNT RESTRICTIONS
+      ====================================================== */
 
-        memberStatus:
-          safeMember
-            .memberStatus,
+      if (blocked(row)) {
+        clearCookies(res);
 
-        member_status:
-          safeMember
-            .memberStatus,
+        return forbidden(
+          res,
 
-        payment_status:
-          safeMember
-            .paymentStatus,
+          "This account is currently restricted. Please contact Card Leo Rewards support."
+        );
+      }
 
-        paymentStatus:
-          safeMember
-            .paymentStatus,
+      let simulation = null;
+      let entitlement = null;
 
-        membership_status:
-          safeMember
-            .membershipStatus,
+      /* ======================================================
+         STAGING TEST ACCOUNT LOGIN
+      ====================================================== */
 
-        membershipStatus:
-          safeMember
-            .membershipStatus,
+      if (staging) {
+        simulation =
+          await registeredTestMember(
+            client,
+            row
+          );
 
-        approval_status:
-          safeMember
-            .approvalStatus,
+        if (!simulation) {
+          clearCookies(res);
 
-        approvalStatus:
-          safeMember
-            .approvalStatus,
+          return forbidden(
+            res,
 
-        requires_payment:
-          false,
+            "This account is unavailable in the Testing Center."
+          );
+        }
 
-        requiresPayment:
-          false,
+      } else {
 
-        payment_required:
-          false,
+        /* ====================================================
+           ORDINARY MEMBER LOGIN
+        ==================================================== */
 
-        paymentRequired:
-          false,
+        if (isSynthetic(row)) {
+          clearCookies(res);
 
-        redirectTo,
+          return forbidden(
+            res,
 
-        redirect_to:
-          redirectTo,
+            "This account is unavailable."
+          );
+        }
 
-        next:
-          redirectTo,
+        const entitlementLoader =
+          getEntitlements ||
 
-        session: {
+          createMemberEntitlements({
+            env,
+
+            getClient:
+              async () => client,
+
+            now
+          }).getMemberEntitlements;
+
+        const context =
+          await entitlementLoader(
+            row.id
+          );
+
+        if (
+          context?.member?.id !== row.id ||
+          !context.entitlements
+        ) {
+          throw Error(
+            "LOGIN_ENTITLEMENT_UNAVAILABLE"
+          );
+        }
+
+        entitlement =
+          context.entitlements;
+
+        if (
+          entitlement.canAccessPortal !== true
+        ) {
+          clearCookies(res);
+
+          return forbidden(
+            res,
+
+            "This account does not currently have portal access."
+          );
+        }
+
+        /* ====================================================
+           VERIFIED PAYMENT REQUIRED
+        ==================================================== */
+
+        if (
+          entitlement.membershipActive !== true
+        ) {
+          clearCookies(res);
+
+          /*
+           * Existing founder membership records are
+           * reviewed instead of starting another payment.
+           */
+
+          const checkout =
+            entitlement.membershipType === "founder"
+
+              ? {
+                  url: "",
+                  redirect: "/login.html"
+                }
+
+              : await unpaidCheckout(
+                  row,
+                  password,
+                  origin
+                );
+
+          const destination =
+            checkout.url ||
+            checkout.redirect;
+
+          const safe =
+            memberResponse(
+              row,
+              entitlement,
+              DEFAULT_REDIRECT
+            );
+
+          return forbidden(
+            res,
+
+            "Membership payment or review is required before portal access.",
+
+            {
+              authenticated:
+                false,
+
+              member:
+                safe,
+
+              profile:
+                safe,
+
+              user:
+                null,
+
+              portalAccess:
+                false,
+
+              portal_access:
+                false,
+
+              requiresPayment:
+                true,
+
+              requires_payment:
+                true,
+
+              paymentRequired:
+                true,
+
+              payment_required:
+                true,
+
+              checkoutUrl:
+                checkout.url,
+
+              checkout_url:
+                checkout.url,
+
+              paymentUrl:
+                checkout.url,
+
+              payment_url:
+                checkout.url,
+
+              redirectTo:
+                destination
+            },
+
+            {
+              statusCode:
+                402,
+
+              error:
+                "payment_required",
+
+              redirectTo:
+                destination
+            }
+          );
+        }
+      }
+
+      /* ======================================================
+         CREATE VERIFIED MEMBER SESSION
+      ====================================================== */
+
+      const remember =
+        !simulation &&
+
+        [
+          "true",
+          "1",
+          "yes",
+          "y",
+          "on"
+        ].includes(
+          String(body.remember)
+            .toLowerCase()
+        );
+
+      const age =
+        remember
+          ? 30 * 86400
+          : 86400;
+
+      const redirect =
+        simulation
+
+          ? DEFAULT_REDIRECT
+
+          : safeRedirect(
+              body.next ||
+              row.portal_login_url
+            );
+
+      const member =
+        memberResponse(
+          row,
+          entitlement,
+          redirect,
+          simulation
+        );
+
+      /* ======================================================
+         GENERATE SESSION TOKEN
+      ====================================================== */
+
+      const sessionToken =
+        crypto
+          .randomBytes(32)
+          .toString("hex");
+
+      const expiresAt =
+        new Date(
+          now() + age * 1000
+        ).toISOString();
+
+      /* ======================================================
+         SAVE SESSION SERVER SIDE
+      ====================================================== */
+
+      await saveSession(
+        client,
+        row,
+        sessionToken,
+        expiresAt
+      );
+
+      /* ======================================================
+         ISSUE AUTHENTICATION COOKIES
+      ====================================================== */
+
+      const expires =
+        issueCookies(
+          res,
+          member,
+          sessionToken,
+          age,
+          expiresAt,
+          env
+        );
+
+      /* ======================================================
+         REDACTED LOGIN SUCCESS LOG
+      ====================================================== */
+
+      try {
+        logger.success(
+          req,
+          {
+            scope:
+              "auth_login",
+
+            memberId:
+              row.id,
+
+            simulated:
+              member.simulated
+          }
+        );
+      } catch {
+        // Continue.
+      }
+
+      /* ======================================================
+         SUCCESSFUL LOGIN RESPONSE
+      ====================================================== */
+
+      return ok(
+        res,
+
+        {
+          success:
+            true,
+
           authenticated:
             true,
 
-          provider:
-            "cardleo-signups",
-
-          token_type:
-            "custom",
-
-          remember,
-
-          member_id:
-            member.id,
-
-          signup_id:
-            member.id,
-
-          email:
-            safeEmail,
+          portalAccess:
+            true,
 
           portal_access:
             true,
 
-          expires_in:
-            sessionInfo
-              .maxAge,
+          member,
 
-          expires_at:
-            decodedSession
-              ?.expires_at ||
-            null,
+          user:
+            userResponse(member),
 
-          expiresAt:
-            decodedSession
-              ?.expires_at ||
-            null,
+          profile:
+            member,
+
+          role:
+            "member",
+
+          status:
+            member.status,
+
+          memberStatus:
+            member.memberStatus,
+
+          member_status:
+            member.memberStatus,
+
+          paymentStatus:
+            member.paymentStatus,
+
+          payment_status:
+            member.paymentStatus,
+
+          membershipStatus:
+            member.membershipStatus,
+
+          membership_status:
+            member.membershipStatus,
+
+          approvalStatus:
+            member.approvalStatus,
+
+          approval_status:
+            member.approvalStatus,
+
+          requiresPayment:
+            false,
+
+          requires_payment:
+            false,
+
+          paymentRequired:
+            false,
+
+          payment_required:
+            false,
+
+          simulated:
+            member.simulated,
+
+          membershipType:
+            member.membershipType,
+
+          isLifetimeFounder:
+            member.isLifetimeFounder,
+
+          ...(
+            simulation
+              ? {
+                  scenarioId:
+                    simulation.scenarioId,
+
+                  simulationOnly:
+                    true
+                }
+              : {}
+          ),
+
+          redirectTo:
+            redirect,
+
+          redirect_to:
+            redirect,
+
+          next:
+            redirect,
+
+          session: {
+            authenticated:
+              true,
+
+            provider:
+              "cardleo-signups",
+
+            token_type:
+              "custom",
+
+            remember,
+
+            member_id:
+              row.id,
+
+            signup_id:
+              row.id,
+
+            email:
+              member.email,
+
+            portal_access:
+              true,
+
+            simulated:
+              member.simulated,
+
+            expires_in:
+              age,
+
+            expires_at:
+              expires,
+
+            expiresAt:
+              expires
+          }
         },
-      },
 
-      "Login successful.",
+        "Login successful.",
 
-      {
-        redirectTo,
+        {
+          redirectTo:
+            redirect
+        }
+      );
+
+    } catch (error) {
+
+      /* ======================================================
+         SAFE LOGIN ERROR HANDLING
+      ====================================================== */
+
+      try {
+        logger.error(
+
+          req,
+
+          new Error(
+            "LOGIN_UNAVAILABLE"
+          ),
+
+          {
+            scope:
+              "auth_login"
+          }
+        );
+      } catch {
+        // Continue.
       }
-    );
-  } catch (
-    error
-  ) {
-    /*
-     * IMPORTANT:
-     *
-     * Do NOT clear authentication cookies because of an unexpected server
-     * exception.
-     *
-     * A temporary API/database/server error is not proof that an existing
-     * Card Leo member session is invalid.
-     */
 
-    logRequestError(
-      req,
-      error,
-      {
-        scope:
-          "auth_login_unexpected",
+      if (
+        error instanceof TestingConfigurationError
+      ) {
+        return forbidden(
+          res,
+
+          "Test member login requires a verified staging environment.",
+
+          null,
+
+          {
+            statusCode:
+              503,
+
+            error:
+              error.code.toLowerCase()
+          }
+        );
       }
-    );
 
-    console.error(
-      "Card Leo login error:",
-      error
-    );
+      if (
+        error instanceof MemberAccessError
+      ) {
+        return forbidden(
+          res,
 
-    return serverError(
-      res,
+          error.message,
 
-      process.env.NODE_ENV ===
-        "development"
-        ? (
-            error?.message ||
-            "Something went wrong while trying to sign you in."
-          )
-        : "Something went wrong while trying to sign you in."
-    );
-  }
+          null,
+
+          {
+            statusCode:
+              error.status,
+
+            error:
+              error.code.toLowerCase()
+          }
+        );
+      }
+
+      return serverError(
+        res,
+
+        "Unable to verify your account or save a secure login session. Please try again."
+      );
+
+    }
+  };
 }
+
+/* ============================================================
+   EXPORT MEMBER LOGIN API
+============================================================ */
+
+export default createLoginHandler();

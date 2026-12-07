@@ -1,6 +1,16 @@
 // api/admin/login.js
+// Card Leo Rewards — File 146
+// Administrator authentication and authorization
 
-import { supabaseAdmin } from "../../lib/supabase-admin.js";
+import { createClient } from "@supabase/supabase-js";
+
+import {
+  getSupabaseServerConfig,
+} from "../../lib/env.js";
+
+import {
+  supabaseAdmin,
+} from "../../lib/supabase-admin.js";
 
 import {
   ok,
@@ -26,27 +36,21 @@ import {
    -----
    POST /api/admin/login
 
-   REQUEST
-   -------
-   {
-     "email": "admin@example.com",
-     "password": "..."
-   }
+   AUTHENTICATION
+   --------------
+   Uses a dedicated Supabase authentication client.
 
-   PURPOSE
-   -------
-   1. Authenticate the supplied email/password with Supabase Auth.
-   2. Resolve the corresponding Card Leo account.
-   3. Verify the account is explicitly authorized as an administrator.
-   4. Return the authenticated Supabase session to the browser.
+   DATABASE ACCESS
+   ---------------
+   Uses the server-side service role client for privileged
+   account and administrator lookups.
 
-   SECURITY
-   --------
-   Normal members are rejected even when their email/password are valid.
+   AUTHORIZATION
+   -------------
+   Administrator permissions are determined through:
 
-   Admin authorization can come from:
    - public.admin_roles
-   - admin role fields on profiles/signups
+   - Existing account role fields
    - ADMIN_EMAILS
    - SUPER_ADMIN_EMAILS
    - CARDLEO_ADMIN_EMAILS
@@ -55,7 +59,7 @@ import {
 ============================================================================ */
 
 /* ==========================================================================
-   CONFIG
+   CONFIGURATION
 ============================================================================ */
 
 const ADMIN_DASHBOARD_URL =
@@ -68,7 +72,7 @@ const MEMBER_PORTAL_URL =
   "/portal/index.html";
 
 /* ==========================================================================
-   HELPERS
+   NORMALIZATION HELPERS
 ============================================================================ */
 
 function isObject(value) {
@@ -133,6 +137,10 @@ function normalizeBoolean(
   return fallback;
 }
 
+/* ==========================================================================
+   SAFE DATE
+============================================================================ */
+
 function safeDate(value) {
   if (!value) {
     return null;
@@ -151,6 +159,10 @@ function safeDate(value) {
 
   return date.toISOString();
 }
+
+/* ==========================================================================
+   CLIENT IP
+============================================================================ */
 
 function getClientIp(req) {
   const forwardedFor =
@@ -201,7 +213,7 @@ function getRequestBody(req) {
 }
 
 /* ==========================================================================
-   OPTIONAL SCHEMA ERROR
+   OPTIONAL DATABASE SCHEMA ERRORS
 ============================================================================ */
 
 function isMissingOptionalTableOrColumn(
@@ -227,21 +239,27 @@ function isMissingOptionalTableOrColumn(
     code === "42703" ||
     code === "PGRST204" ||
     code === "PGRST205" ||
+
     message.includes(
       "does not exist"
     ) ||
+
     message.includes(
       "could not find"
     ) ||
+
     message.includes(
       "schema cache"
     ) ||
+
     details.includes(
       "does not exist"
     ) ||
+
     details.includes(
       "could not find"
     ) ||
+
     details.includes(
       "schema cache"
     )
@@ -249,15 +267,13 @@ function isMissingOptionalTableOrColumn(
 }
 
 /* ==========================================================================
-   ADMIN EMAIL ENVIRONMENT
+   CONFIGURED ADMINISTRATOR EMAIL ADDRESSES
 ============================================================================ */
 
 function parseAdminEmails(value) {
   return normalizeString(value)
     .split(/[,\n;]/)
-    .map(
-      normalizeEmail
-    )
+    .map(normalizeEmail)
     .filter(Boolean);
 }
 
@@ -283,6 +299,8 @@ function getConfiguredAdminEmails() {
 
 /* ==========================================================================
    SIGNUP LOOKUP
+
+   Uses the privileged server-side database client.
 ============================================================================ */
 
 async function getSignupByEmail(email) {
@@ -315,7 +333,7 @@ async function getSignupByEmail(email) {
 }
 
 /* ==========================================================================
-   PROFILE LOOKUP
+   PROFILE LOOKUP BY AUTH USER ID
 ============================================================================ */
 
 async function getProfileByUserId(
@@ -353,6 +371,10 @@ async function getProfileByUserId(
 
   return data || null;
 }
+
+/* ==========================================================================
+   PROFILE LOOKUP BY EMAIL
+============================================================================ */
 
 async function getProfileByEmail(
   email
@@ -394,7 +416,7 @@ async function getProfileByEmail(
 }
 
 /* ==========================================================================
-   ADMIN ROLE LOOKUP
+   ADMINISTRATOR ROLE LOOKUP
 ============================================================================ */
 
 async function getAdminRole(
@@ -434,7 +456,7 @@ async function getAdminRole(
 }
 
 /* ==========================================================================
-   ROLE DETECTION
+   ACCOUNT ROLE DETECTION
 ============================================================================ */
 
 function getRoleValues(
@@ -442,10 +464,7 @@ function getRoleValues(
 ) {
   const roles = [];
 
-  for (
-    const record
-    of records
-  ) {
+  for (const record of records) {
     if (!record) {
       continue;
     }
@@ -456,22 +475,22 @@ function getRoleValues(
       record.account_role,
       record.portal_role,
       record.admin_role,
-    ].forEach(
-      (value) => {
-        const role =
-          normalizeLower(
-            value
-          );
+    ].forEach(value => {
+      const role =
+        normalizeLower(value);
 
-        if (role) {
-          roles.push(role);
-        }
+      if (role) {
+        roles.push(role);
       }
-    );
+    });
   }
 
   return roles;
 }
+
+/* ==========================================================================
+   ADMINISTRATOR ROLE VALIDATION
+============================================================================ */
 
 function hasAdminRole(
   signup,
@@ -484,15 +503,14 @@ function hasAdminRole(
     );
 
   if (
-    roles.some(
-      (role) =>
-        [
-          "admin",
-          "administrator",
-          "super_admin",
-          "superadmin",
-          "owner",
-        ].includes(role)
+    roles.some(role =>
+      [
+        "admin",
+        "administrator",
+        "super_admin",
+        "superadmin",
+        "owner",
+      ].includes(role)
     )
   ) {
     return true;
@@ -510,14 +528,17 @@ function hasAdminRole(
     profile?.super_admin,
   ];
 
-  return flags.some(
-    (value) =>
-      normalizeBoolean(
-        value,
-        false
-      )
+  return flags.some(value =>
+    normalizeBoolean(
+      value,
+      false
+    )
   );
 }
+
+/* ==========================================================================
+   SUPER ADMINISTRATOR VALIDATION
+============================================================================ */
 
 function isSuperAdmin(
   signup,
@@ -532,13 +553,12 @@ function isSuperAdmin(
     );
 
   if (
-    roles.some(
-      (role) =>
-        [
-          "super_admin",
-          "superadmin",
-          "owner",
-        ].includes(role)
+    roles.some(role =>
+      [
+        "super_admin",
+        "superadmin",
+        "owner",
+      ].includes(role)
     )
   ) {
     return true;
@@ -549,10 +569,12 @@ function isSuperAdmin(
       signup?.is_super_admin,
       false
     ) ||
+
     normalizeBoolean(
       profile?.is_super_admin,
       false
     ) ||
+
     normalizeBoolean(
       adminRole?.is_super_admin,
       false
@@ -574,7 +596,7 @@ function isSuperAdmin(
 }
 
 /* ==========================================================================
-   ADMIN AUTHORIZATION
+   ADMINISTRATOR AUTHORIZATION AND PERMISSIONS
 ============================================================================ */
 
 function buildAdminAuthorization({
@@ -602,14 +624,17 @@ function buildAdminAuthorization({
           adminRole.is_super_admin,
           false
         ) ||
+
         normalizeBoolean(
           adminRole.can_manage_members,
           false
         ) ||
+
         normalizeBoolean(
           adminRole.can_manage_support,
           false
         ) ||
+
         normalizeBoolean(
           adminRole.can_manage_rewards,
           false
@@ -697,7 +722,7 @@ function buildAdminAuthorization({
 }
 
 /* ==========================================================================
-   DISPLAY NAME
+   ADMINISTRATOR DISPLAY NAME
 ============================================================================ */
 
 function getDisplayName(
@@ -752,7 +777,7 @@ function getDisplayName(
 }
 
 /* ==========================================================================
-   HANDLER
+   ADMINISTRATOR LOGIN HANDLER
 ============================================================================ */
 
 export default async function handler(
@@ -763,29 +788,31 @@ export default async function handler(
 
   logRequestStart(
     req,
+
     {
-      scope:
-        "admin_login",
+      scope: "admin_login",
     }
   );
 
-  /* ------------------------------------------------------------------------
-     METHOD
-  ------------------------------------------------------------------------ */
+  /* ========================================================================
+     REQUEST METHOD VALIDATION
+  ======================================================================== */
 
   if (
     req.method !== "POST"
   ) {
     return methodNotAllowed(
       res,
+
       ["POST"],
+
       "Method not allowed. Use POST."
     );
   }
 
   try {
     /* ======================================================================
-       INPUT
+       REQUEST INPUT
     ====================================================================== */
 
     const body =
@@ -801,15 +828,24 @@ export default async function handler(
         body.password
       );
 
+    /* ======================================================================
+       REQUIRED CREDENTIALS
+    ====================================================================== */
+
     if (
       !email ||
       !password
     ) {
       return unauthorized(
         res,
+
         "Email and password are required."
       );
     }
+
+    /* ======================================================================
+       EMAIL FORMAT VALIDATION
+    ====================================================================== */
 
     if (
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
@@ -818,27 +854,81 @@ export default async function handler(
     ) {
       return unauthorized(
         res,
+
         "Enter a valid email address."
       );
     }
 
     /* ======================================================================
-       AUTHENTICATE WITH SUPABASE
+       SUPABASE AUTHENTICATION CONFIGURATION
+
+       A dedicated authentication client prevents the user's
+       authenticated session from replacing the privileged
+       database client's authorization context.
     ====================================================================== */
 
     const {
-      data:
-        signInData,
-
-      error:
-        signInError,
+      url,
+      anonKey,
     } =
-      await supabaseAdmin
+      getSupabaseServerConfig();
+
+    if (
+      !url ||
+      !anonKey
+    ) {
+      return serverError(
+        res,
+
+        "Administrator authentication is not configured."
+      );
+    }
+
+    /* ======================================================================
+       CREATE REQUEST-SCOPED AUTHENTICATION CLIENT
+
+       This client handles administrator email/password sign-in.
+       The existing supabaseAdmin client handles server-side
+       database lookups.
+    ====================================================================== */
+
+    const authClient =
+      createClient(
+        url,
+
+        anonKey,
+
+        {
+          auth: {
+            autoRefreshToken: false,
+
+            persistSession: false,
+
+            detectSessionInUrl: false,
+          },
+        }
+      );
+
+    /* ======================================================================
+       AUTHENTICATE ADMINISTRATOR WITH SUPABASE
+    ====================================================================== */
+
+    const {
+      data: signInData,
+
+      error: signInError,
+    } =
+      await authClient
         .auth
         .signInWithPassword({
           email,
+
           password,
         });
+
+    /* ======================================================================
+       AUTHENTICATION FAILURE
+    ====================================================================== */
 
     if (
       signInError ||
@@ -847,6 +937,7 @@ export default async function handler(
     ) {
       logAuthEvent(
         "Admin login failed.",
+
         {
           email,
 
@@ -861,9 +952,14 @@ export default async function handler(
 
       return unauthorized(
         res,
+
         "Invalid email or password."
       );
     }
+
+    /* ======================================================================
+       VERIFIED SUPABASE USER AND SESSION
+    ====================================================================== */
 
     const user =
       signInData.user;
@@ -873,6 +969,9 @@ export default async function handler(
 
     /* ======================================================================
        LOAD CARD LEO ACCOUNT
+
+       The database lookups use supabaseAdmin through the
+       helper functions defined above.
     ====================================================================== */
 
     const [
@@ -889,6 +988,10 @@ export default async function handler(
         ),
       ]);
 
+    /* ======================================================================
+       RESOLVE EXISTING PROFILE
+    ====================================================================== */
+
     const profile =
       profileById ||
       (
@@ -898,7 +1001,7 @@ export default async function handler(
       );
 
     /* ======================================================================
-       ADMIN ROLE
+       LOAD ADMINISTRATOR ROLE
     ====================================================================== */
 
     const adminRole =
@@ -909,7 +1012,7 @@ export default async function handler(
         : null;
 
     /* ======================================================================
-       AUTHORIZE
+       VALIDATE ADMINISTRATOR AUTHORIZATION
     ====================================================================== */
 
     const authorization =
@@ -923,27 +1026,28 @@ export default async function handler(
         adminRole,
       });
 
+    /* ======================================================================
+       REJECT UNAUTHORIZED MEMBER ACCOUNTS
+    ====================================================================== */
+
     if (
       !authorization.authorized
     ) {
       /*
-       * Valid Card Leo credentials do not automatically make someone
-       * an administrator.
+       * Revoke the session created by this login attempt.
        */
 
       try {
-        await supabaseAdmin
-          .auth
-          .admin
-          .signOut(
-            user.id
-          );
+        await authClient.auth.signOut({
+          scope: "local",
+        });
       } catch {
-        // Best-effort revocation only.
+        // Best-effort session revocation.
       }
 
       logAuthEvent(
         "Admin login denied.",
+
         {
           email,
 
@@ -960,22 +1064,33 @@ export default async function handler(
 
       return forbidden(
         res,
+
         "This Card Leo account is not authorized for administrator access."
       );
     }
 
     /* ======================================================================
-       ADMIN PAYLOAD
+       RESOLVE ADMINISTRATOR DISPLAY NAME
     ====================================================================== */
 
     const displayName =
       getDisplayName(
         signup,
+
         profile,
+
         user
       );
 
+    /* ======================================================================
+       BUILD ADMINISTRATOR ACCOUNT RESPONSE
+    ====================================================================== */
+
     const admin = {
+      /* --------------------------------------------------------------------
+         ACCOUNT IDENTIFIERS
+      -------------------------------------------------------------------- */
+
       id:
         profile?.id ||
         signup?.id ||
@@ -992,10 +1107,18 @@ export default async function handler(
         profile?.id ||
         null,
 
+      /* --------------------------------------------------------------------
+         ACCOUNT IDENTITY
+      -------------------------------------------------------------------- */
+
       email,
 
       fullName:
         displayName,
+
+      /* --------------------------------------------------------------------
+         ADMINISTRATOR ROLE
+      -------------------------------------------------------------------- */
 
       role:
         authorization.superAdmin
@@ -1008,29 +1131,45 @@ export default async function handler(
       authorizationSource:
         authorization.source,
 
+      /* --------------------------------------------------------------------
+         PERMISSIONS
+      -------------------------------------------------------------------- */
+
       permissions:
         authorization.permissions,
     };
 
     /* ======================================================================
-       RESPONSE SESSION
+       BUILD AUTHENTICATED SESSION RESPONSE
 
-       The browser can use this Supabase access token for the existing
-       admin API architecture that already accepts Authorization: Bearer.
+       The browser uses the Supabase access token for calls
+       to the protected administrator API routes.
     ====================================================================== */
 
     const sessionPayload = {
+      /* --------------------------------------------------------------------
+         ACCESS TOKENS
+      -------------------------------------------------------------------- */
+
       accessToken:
         session.access_token,
 
       access_token:
         session.access_token,
 
+      /* --------------------------------------------------------------------
+         REFRESH TOKENS
+      -------------------------------------------------------------------- */
+
       refreshToken:
         session.refresh_token,
 
       refresh_token:
         session.refresh_token,
+
+      /* --------------------------------------------------------------------
+         TOKEN TYPE
+      -------------------------------------------------------------------- */
 
       tokenType:
         session.token_type ||
@@ -1039,6 +1178,10 @@ export default async function handler(
       token_type:
         session.token_type ||
         "bearer",
+
+      /* --------------------------------------------------------------------
+         SESSION DURATION
+      -------------------------------------------------------------------- */
 
       expiresIn:
         session.expires_in ||
@@ -1058,11 +1201,12 @@ export default async function handler(
     };
 
     /* ======================================================================
-       LOG SUCCESS
+       ADMINISTRATOR AUTHENTICATION SUCCESS LOG
     ====================================================================== */
 
     logAuthEvent(
       "Admin login successful.",
+
       {
         email,
 
@@ -1088,8 +1232,13 @@ export default async function handler(
       }
     );
 
+    /* ======================================================================
+       REQUEST SUCCESS LOG
+    ====================================================================== */
+
     logRequestSuccess(
       req,
+
       {
         scope:
           "admin_login",
@@ -1109,16 +1258,25 @@ export default async function handler(
     );
 
     /* ======================================================================
-       FINAL RESPONSE
+       FINAL SUCCESS RESPONSE
     ====================================================================== */
 
     return ok(
       res,
+
       {
         authenticated:
           true,
 
+        /* ------------------------------------------------------------------
+           ADMINISTRATOR
+        ------------------------------------------------------------------ */
+
         admin,
+
+        /* ------------------------------------------------------------------
+           AUTHENTICATED USER
+        ------------------------------------------------------------------ */
 
         user: {
           id:
@@ -1140,11 +1298,23 @@ export default async function handler(
             ),
         },
 
+        /* ------------------------------------------------------------------
+           SUPABASE SESSION
+        ------------------------------------------------------------------ */
+
         session:
           sessionPayload,
 
+        /* ------------------------------------------------------------------
+           ADMINISTRATOR PERMISSIONS
+        ------------------------------------------------------------------ */
+
         permissions:
           authorization.permissions,
+
+        /* ------------------------------------------------------------------
+           NAVIGATION
+        ------------------------------------------------------------------ */
 
         links: {
           dashboard:
@@ -1161,16 +1331,22 @@ export default async function handler(
           ADMIN_DASHBOARD_URL,
 
         loggedInAt:
-          new Date()
-            .toISOString(),
+          new Date().toISOString(),
       },
 
       "Administrator login successful."
     );
+
   } catch (error) {
+    /* ======================================================================
+       UNEXPECTED SERVER ERROR
+    ====================================================================== */
+
     logRequestError(
       req,
+
       error,
+
       {
         scope:
           "admin_login_unexpected",
@@ -1179,8 +1355,13 @@ export default async function handler(
 
     console.error(
       "Card Leo admin login error:",
+
       error
     );
+
+    /* ======================================================================
+       SAFE ERROR RESPONSE
+    ====================================================================== */
 
     return serverError(
       res,
@@ -1189,6 +1370,7 @@ export default async function handler(
 
       process.env.NODE_ENV ===
         "development"
+
         ? {
             error:
               error?.message ||
@@ -1202,6 +1384,7 @@ export default async function handler(
               error?.details ||
               null,
           }
+
         : null
     );
   }

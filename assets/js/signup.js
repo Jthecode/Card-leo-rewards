@@ -1,29 +1,17 @@
 /**
- * File 91 — Card Leo Rewards regular signup and live checkout.
+ * File 148 — assets/js/signup.js
  *
- * Requires:
- * - signup.html — File 23
- * - Server Files 15, 18, 19 and 20
+ * CARD LEO REWARDS
+ * Production and Staging Member Registration
  *
- * Regular membership:
- * - $25 enrollment now
- * - $20 monthly from the next eligible 10th
- *
- * Founders use /founders.html.
- *
- * No browser-side activation, commissions, pool credits
- * or payment flags are created here.
- *
- * Passwords are not trimmed, logged, placed in URLs,
- * or saved in browser storage.
+ * Requires signup.html — File 147.
  */
 
 (() => {
   "use strict";
 
   function initialize() {
-    const $ = id =>
-      document.getElementById(id);
+    const $ = id => document.getElementById(id);
 
     const form = $("signupForm");
     const submit = $("signupSubmitButton");
@@ -51,7 +39,7 @@
 
       if (status) {
         status.textContent =
-          "Update signup.html to File 23 before using this signup controller.";
+          "Update signup.html to File 147 before using this signup controller.";
       }
 
       return;
@@ -59,10 +47,19 @@
 
     form.dataset.signupController = "v2";
 
+    /* ================================================================
+       API ROUTES
+    ================================================================ */
+
     const API = Object.freeze({
       signup: "/api/signup",
       checkout: "/api/billing/create-checkout-session",
+      scenarios: "/api/admin/testing-members",
     });
+
+    /* ================================================================
+       SUPPORTED STATES
+    ================================================================ */
 
     const STATES = new Set(
       (
@@ -74,6 +71,10 @@
 
     const UUID =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    /* ================================================================
+       SIGNUP FIELDS
+    ================================================================ */
 
     const editableIds = [
       "firstName",
@@ -105,6 +106,25 @@
       "goals",
     ];
 
+    const testingFields = [
+      "testingScenarioId",
+      "testingSlotNumber",
+      "testingMembershipType",
+    ];
+
+    const inactiveInTesting = [
+      "email",
+      "phone",
+      "city",
+      "interest",
+      "goals",
+      "billingConsent",
+    ];
+
+    /* ================================================================
+       APPLICATION STATE
+    ================================================================ */
+
     let busy = false;
     let frozen = null;
     let member = null;
@@ -112,6 +132,24 @@
     let completed = false;
     let leaving = false;
     let referralConflict = false;
+
+    let testingReady = false;
+    let testingToken = "";
+
+    const reportedFields = new Set();
+
+    const query = new URLSearchParams(
+      window.location.search
+    );
+
+    const testing =
+      window.location.hostname ===
+        "card-leo-rewards-testing.vercel.app" ||
+      query.get("testing") === "1";
+
+    /* ================================================================
+       GENERAL HELPERS
+    ================================================================ */
 
     const clean = value =>
       typeof value === "string"
@@ -122,33 +160,42 @@
       $(id)?.value ?? "";
 
     class SignupFlowError extends Error {
-      constructor(code, message, status = 0) {
+      constructor(
+        code,
+        message,
+        status = 0,
+        fields = {}
+      ) {
         super(message);
 
         this.code = code;
         this.status = status;
+        this.fields = fields;
       }
     }
 
     const fail = (
       code,
       message,
-      status = 0
+      status = 0,
+      fields = {}
     ) =>
       new SignupFlowError(
         code,
         message,
-        status
+        status,
+        fields
       );
+
+    /* ================================================================
+       RESUME CHECKOUT BUTTON
+    ================================================================ */
 
     const resumeButton =
       document.createElement("button");
 
-    resumeButton.id =
-      "signupResumeButton";
-
-    resumeButton.type =
-      "button";
+    resumeButton.id = "signupResumeButton";
+    resumeButton.type = "button";
 
     resumeButton.className =
       "btn btn-secondary btn-full";
@@ -157,6 +204,10 @@
       resumeButton,
       form
     );
+
+    /* ================================================================
+       MONTHLY BILLING DATE
+    ================================================================ */
 
     const billingDate =
       document.createElement("p");
@@ -173,51 +224,188 @@
       billingDate
     );
 
-    function message(
-      text,
-      tone = "info"
-    ) {
+    /* ================================================================
+       STATUS MESSAGES
+    ================================================================ */
+
+    function message(text, tone = "info") {
       status.textContent = text;
-      status.className = `signup-status ${tone}`;
+
+      status.className =
+        `signup-status ${tone}`;
+
       status.dataset.status = tone;
+    }
+
+    /* ================================================================
+       INLINE FIELD VALIDATION
+    ================================================================ */
+
+    function fieldId(id) {
+      const aliases = {
+        agreed: "agree",
+        slotNumber: "testingSlotNumber",
+        scenarioId: "testingScenarioId",
+        membershipType: "testingMembershipType",
+      };
+
+      return Object.hasOwn(aliases, id)
+        ? aliases[id]
+        : id;
+    }
+
+    function showFieldError(id, text) {
+      id = fieldId(id);
+
+      const allowedFields = [
+        ...editableIds,
+        ...testingFields,
+      ];
+
+      if (
+        !allowedFields.includes(id) ||
+        !$(id) ||
+        typeof text !== "string" ||
+        !text.trim() ||
+        text.length > 300
+      ) {
+        return;
+      }
+
+      const field = $(id);
+
+      field.setAttribute(
+        "aria-invalid",
+        "true"
+      );
+
+      field.removeAttribute(
+        "data-field-valid"
+      );
+
+      const error = $(`${id}Error`);
+
+      if (error) {
+        error.textContent = text;
+        error.hidden = false;
+      }
+
+      reportedFields.add(id);
+    }
+
+    function clearFieldError(id) {
+      if (!reportedFields.delete(id)) {
+        return;
+      }
+
+      const field = $(id);
+
+      if (field?.validity?.customError) {
+        return;
+      }
+
+      field?.removeAttribute(
+        "aria-invalid"
+      );
+
+      const error = $(`${id}Error`);
+
+      if (error) {
+        error.textContent = "";
+        error.hidden = true;
+      }
     }
 
     function clearError() {
       summary.textContent = "";
       summary.hidden = true;
 
-      for (const id of editableIds) {
-        $(id)?.removeAttribute(
-          "aria-invalid"
-        );
+      for (const id of [...reportedFields]) {
+        clearFieldError(id);
       }
     }
 
-    function report(error, stage = "validation") {
+    function invalid(id, text) {
+      showFieldError(id, text);
+
+      throw fail(
+        "VALIDATION_FAILED",
+        text,
+        400,
+        { [id]: text }
+      );
+    }
+
+    function report(
+      error,
+      stage = "validation"
+    ) {
       const text =
         error instanceof SignupFlowError
           ? error.message
           : "Unable to complete this request. Keep the same account and try again.";
 
-      const code = error instanceof SignupFlowError &&
+      const code =
+        error instanceof SignupFlowError &&
         /^[A-Z][A-Z0-9_]{1,79}$/.test(error.code)
-        ? error.code
-        : "SIGNUP_REQUEST_FAILED";
+          ? error.code
+          : "SIGNUP_REQUEST_FAILED";
 
-      const http = Number.isInteger(error?.status) && error.status >= 100 &&
-        error.status <= 599 ? ` · HTTP ${error.status}` : "";
+      const http =
+        Number.isInteger(error?.status) &&
+        error.status >= 100 &&
+        error.status <= 599
+          ? ` · HTTP ${error.status}`
+          : "";
 
-      const step = stage === "signup" ? "Account creation" :
-        stage === "checkout" ? "Regular Stripe checkout" : "Signup validation";
+      const step =
+        stage === "signup"
+          ? "Account creation"
+          : stage === "checkout"
+            ? "Regular Stripe checkout"
+            : "Signup validation";
 
-      const detail = `${text} (Reference: ${code}${http} · ${step})`;
+      const detail =
+        `${text} (Reference: ${code}${http} · ${step})`;
 
       summary.textContent = detail;
       summary.hidden = false;
-      summary.focus();
+
+      for (const [id, text] of Object.entries(
+        error?.fields || {}
+      )) {
+        showFieldError(id, text);
+      }
+
+      if (
+        [
+          "INVALID_REFERRAL_CODE",
+          "REFERRAL_CONFLICT",
+        ].includes(code)
+      ) {
+        showFieldError(
+          "referralCode",
+          text
+        );
+      }
+
+      const first = [...reportedFields]
+        .map(id => $(id))
+        .find(field => field && !field.disabled);
+
+      (first || summary).focus();
+
+      first?.scrollIntoView?.({
+        block: "center",
+        behavior: "auto",
+      });
 
       message(detail, "error");
     }
+
+    /* ================================================================
+       FORM STATE
+    ================================================================ */
 
     function paint() {
       const locked =
@@ -235,6 +423,10 @@
             (
               resume &&
               resumeDisabledIds.includes(id)
+            ) ||
+            (
+              testing &&
+              inactiveInTesting.includes(id)
             );
         }
       }
@@ -243,7 +435,8 @@
         busy ||
         completed ||
         leaving ||
-        referralConflict;
+        referralConflict ||
+        (testing && !testingReady);
 
       submit.textContent = busy
         ? "Please wait…"
@@ -257,7 +450,28 @@
               ? "Resume regular membership checkout"
               : "Continue To Secure Payment";
 
-      resumeButton.disabled = locked;
+      if (testing) {
+        submit.textContent = busy
+          ? "Creating test account…"
+          : completed
+            ? "Test account created"
+            : frozen
+              ? "Retry the same test account"
+              : "Create Test Account";
+
+        for (const id of testingFields) {
+          if ($(id)) {
+            $(id).disabled =
+              locked ||
+              !testingReady;
+          }
+        }
+      }
+
+      resumeButton.disabled =
+        locked || testing;
+
+      resumeButton.hidden = testing;
 
       resumeButton.textContent = resume
         ? "Create a new regular membership account"
@@ -274,18 +488,9 @@
       );
     }
 
-    function invalid(id, text) {
-      $(id)?.setAttribute(
-        "aria-invalid",
-        "true"
-      );
-
-      throw fail(
-        "VALIDATION_FAILED",
-        text,
-        400
-      );
-    }
+    /* ================================================================
+       REFERRAL CODE NORMALIZATION
+    ================================================================ */
 
     function normalizeReferral(
       raw,
@@ -321,10 +526,7 @@
           );
         }
 
-        if (
-          url.username ||
-          url.password
-        ) {
+        if (url.username || url.password) {
           throw fail(
             "INVALID_REFERRAL_CODE",
             "Use a referral link without embedded login credentials.",
@@ -352,16 +554,15 @@
           );
         }
 
-        const normalized = codes.map(item =>
-          normalizeReferral(
-            item,
-            depth + 1
-          )
+        const normalized = codes.map(
+          item =>
+            normalizeReferral(
+              item,
+              depth + 1
+            )
         );
 
-        if (
-          new Set(normalized).size !== 1
-        ) {
+        if (new Set(normalized).size !== 1) {
           throw fail(
             "REFERRAL_CONFLICT",
             "The invitation contains conflicting referral codes. Ask your sponsor for the correct link.",
@@ -377,9 +578,7 @@
         ""
       );
 
-      if (
-        !/^[A-Za-z0-9._@-]{1,100}$/.test(code)
-      ) {
+      if (!/^[A-Za-z0-9._@-]{1,100}$/.test(code)) {
         throw fail(
           "INVALID_REFERRAL_CODE",
           "Enter the exact referral code or a valid invitation link.",
@@ -390,9 +589,12 @@
       return code.toLowerCase();
     }
 
+    /* ================================================================
+       REFERRAL DISPLAY
+    ================================================================ */
+
     function updateFounderLink(code) {
-      const link =
-        $("founderSignupLink");
+      const link = $("founderSignupLink");
 
       if (link) {
         link.href = code
@@ -402,8 +604,7 @@
     }
 
     function showReferral(code) {
-      const notice =
-        $("referralNotice");
+      const notice = $("referralNotice");
 
       if (notice) {
         notice.textContent = code
@@ -420,11 +621,6 @@
     }
 
     function setupReferral() {
-      const query =
-        new URLSearchParams(
-          window.location.search
-        );
-
       const supplied = [
         "ref",
         "referral",
@@ -432,9 +628,7 @@
         "sponsor",
         "code",
       ]
-        .flatMap(key =>
-          query.getAll(key)
-        )
+        .flatMap(key => query.getAll(key))
         .filter(item => clean(item));
 
       if (!supplied.length) {
@@ -442,13 +636,11 @@
         return;
       }
 
-      const codes = supplied.map(item =>
-        normalizeReferral(item)
+      const codes = supplied.map(
+        item => normalizeReferral(item)
       );
 
-      if (
-        new Set(codes).size !== 1
-      ) {
+      if (new Set(codes).size !== 1) {
         throw fail(
           "REFERRAL_CONFLICT",
           "This URL contains different referral codes. Enter the correct code in the referral field before continuing.",
@@ -456,20 +648,20 @@
         );
       }
 
-      $("referralCode").value =
-        codes[0];
+      $("referralCode").value = codes[0];
 
       showReferral(codes[0]);
     }
 
+    /* ================================================================
+       REGULAR MEMBERSHIP VALIDATION
+    ================================================================ */
+
     function payload() {
-      // Preserve password spaces exactly.
-      const password =
-        value("password");
+      const password = value("password");
 
       const email =
-        clean(value("email"))
-          .toLowerCase();
+        clean(value("email")).toLowerCase();
 
       if (
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
@@ -491,13 +683,17 @@
         );
       }
 
-      if (
-        !$("agree").checked ||
-        !$("billingConsent").checked
-      ) {
+      if (!$("agree").checked) {
+        invalid(
+          "agree",
+          "You must accept the membership terms."
+        );
+      }
+
+      if (!$("billingConsent").checked) {
         invalid(
           "billingConsent",
-          "Accept the terms and recurring membership billing acknowledgment."
+          "Accept the recurring membership billing acknowledgment."
         );
       }
 
@@ -508,10 +704,7 @@
         };
       }
 
-      if (
-        password !==
-        value("confirmPassword")
-      ) {
+      if (password !== value("confirmPassword")) {
         invalid(
           "confirmPassword",
           "Passwords must match."
@@ -523,6 +716,20 @@
 
       const lastName =
         clean(value("lastName"));
+
+      if (/\p{N}/u.test(firstName)) {
+        invalid(
+          "firstName",
+          "First name cannot contain numbers."
+        );
+      }
+
+      if (/\p{N}/u.test(lastName)) {
+        invalid(
+          "lastName",
+          "Last name cannot contain numbers."
+        );
+      }
 
       if (
         firstName.length < 2 ||
@@ -544,8 +751,7 @@
         );
       }
 
-      const selected =
-        value("state");
+      const selected = value("state");
 
       if (!STATES.has(selected)) {
         invalid(
@@ -554,8 +760,7 @@
         );
       }
 
-      const phone =
-        clean(value("phone"));
+      const phone = clean(value("phone"));
 
       const phoneDigits =
         phone.replace(/\D/g, "");
@@ -587,11 +792,8 @@
         email,
         phone,
 
-        city:
-          clean(value("city")),
-
-        state:
-          selected,
+        city: clean(value("city")),
+        state: selected,
 
         password,
 
@@ -612,17 +814,21 @@
         agreed: true,
         billingConsent: true,
 
-        source:
-          "cardleo_rewards_signup",
-
-        signup_page:
-          "/signup.html",
+        source: "cardleo_rewards_signup",
+        signup_page: "/signup.html",
       };
     }
 
-    async function post(path, body) {
-      const controller =
-        new AbortController();
+    /* ================================================================
+       SERVER REQUESTS
+    ================================================================ */
+
+    async function post(
+      path,
+      body,
+      token = ""
+    ) {
+      const controller = new AbortController();
 
       const timer = setTimeout(
         () => controller.abort(),
@@ -630,26 +836,27 @@
       );
 
       try {
-        const response = await fetch(
-          path,
-          {
-            method: "POST",
-            credentials: "same-origin",
-            cache: "no-store",
-            redirect: "error",
+        const response = await fetch(path, {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
 
-            headers: {
-              Accept: "application/json",
-              "Content-Type": "application/json",
-            },
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
 
-            body:
-              JSON.stringify(body),
+            ...(token
+              ? {
+                  Authorization:
+                    `Bearer ${token}`,
+                }
+              : {}),
+          },
 
-            signal:
-              controller.signal,
-          }
-        );
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
 
         let data;
 
@@ -670,7 +877,7 @@
         ) {
           const code =
             typeof data?.code === "string" &&
-              /^[A-Z][A-Z0-9_]{1,79}$/.test(data.code)
+            /^[A-Z][A-Z0-9_]{1,79}$/.test(data.code)
               ? data.code
               : `HTTP_${response.status}`;
 
@@ -700,7 +907,7 @@
               "Founders do not pay regular enrollment or monthly fees. Use Member Login to access your account.",
 
             MEMBERSHIP_BILLING_ACTION_REQUIRED:
-              "Enrollment or subscription history already exists. Sign in and use Billing to recover your membership; do not pay enrollment again.",
+              "Enrollment or subscription history already exists. Sign in and use Billing to recover your membership.",
 
             EXISTING_SUBSCRIPTION_REQUIRES_ACTION:
               "A subscription already exists. Sign in and use Billing instead of opening another subscription.",
@@ -736,30 +943,96 @@
               "Account creation could not be confirmed. Retry with the same account details.",
 
             ORIGIN_NOT_ALLOWED:
-              "Open the regular signup page on the configured Card Leo Rewards website.",
+              "Open the signup page on the configured Card Leo Rewards website.",
 
             SIGNUP_SETUP_INCOMPLETE:
               "Signup setup is incomplete. Retry the same signup details before starting checkout.",
 
             RATE_LIMITED:
               "Too many requests. Wait before retrying the same request.",
+
+            INVALID_TEST_SIGNUP:
+              "Check the test account registration details.",
+
+            TESTING_MEMBER_INPUT_INVALID:
+              "Correct the highlighted test account fields.",
+
+            TESTING_MEMBER_CONFLICT:
+              "This slot conflicts with an existing test account. Review the scenario.",
+
+            TESTING_REFERRAL_NOT_FOUND:
+              "Use a valid referral code from this scenario.",
+
+            ADMIN_LOGIN_REQUIRED:
+              "Sign in to the testing administrator account and reload this page.",
           };
+
+          const fields = {};
+
+          if (
+            [
+              "SIGNUP_VALIDATION_FAILED",
+              "TESTING_MEMBER_INPUT_INVALID",
+              "INVALID_TEST_SIGNUP",
+            ].includes(code) &&
+            data?.details &&
+            typeof data.details === "object" &&
+            !Array.isArray(data.details)
+          ) {
+            for (const [id, text] of Object.entries(
+              data.details
+            )) {
+              if (
+                [
+                  ...editableIds,
+                  ...testingFields,
+                ].includes(fieldId(id)) &&
+                typeof text === "string" &&
+                text.length <= 300
+              ) {
+                fields[id] = text;
+              }
+            }
+          }
+
+          const messageForField = {
+            INVALID_REFERRAL_CODE:
+              "referralCode",
+
+            REFERRAL_SPONSOR_NOT_ELIGIBLE:
+              "referralCode",
+
+            SIGNUP_ALREADY_EXISTS:
+              "email",
+
+            TESTING_REFERRAL_NOT_FOUND:
+              "referralCode",
+
+            TESTING_MEMBER_CONFLICT:
+              "testingSlotNumber",
+          };
+
+          if (Object.hasOwn(messageForField, code)) {
+            fields[messageForField[code]] =
+              messages[code];
+          }
 
           throw fail(
             code,
 
-            messages[code] ||
-              "This request needs retry or support review. Keep the same account and do not start another payment.",
+            Object.hasOwn(messages, code)
+              ? messages[code]
+              : "This request needs retry or support review. Keep the same account and do not start another payment.",
 
-            response.status
+            response.status,
+
+            fields
           );
         }
 
         return data;
       } catch (error) {
-        if (
-          error instanceof SignupFlowError
-        ) {
+        if (error instanceof SignupFlowError) {
           throw error;
         }
 
@@ -772,9 +1045,12 @@
       }
     }
 
+    /* ================================================================
+       VERIFY REGULAR SIGNUP RESPONSE
+    ================================================================ */
+
     function validateSignup(response) {
-      const data =
-        response?.data;
+      const data = response?.data;
 
       if (
         !data ||
@@ -782,10 +1058,8 @@
         data.email?.toLowerCase() !==
           frozen.email ||
         data.signupComplete !== true ||
-        data.requestedMembershipType !==
-          "regular" ||
-        data.enrollmentState !==
-          frozen.state ||
+        data.requestedMembershipType !== "regular" ||
+        data.enrollmentState !== frozen.state ||
         data.paymentVerified !== false
       ) {
         throw fail(
@@ -800,22 +1074,21 @@
       };
     }
 
+    /* ================================================================
+       VERIFY STRIPE CHECKOUT
+    ================================================================ */
+
     function verifiedCheckout(response) {
       const sessionId =
         response?.session_id ||
         response?.sessionId;
 
       if (
-        !UUID.test(
-          response?.signup_id || ""
-        ) ||
-        !/^cs_[A-Za-z0-9_]+$/.test(
-          sessionId || ""
-        ) ||
+        !UUID.test(response?.signup_id || "") ||
+        !/^cs_[A-Za-z0-9_]+$/.test(sessionId || "") ||
         (
           member &&
-          member.id !==
-            response.signup_id
+          member.id !== response.signup_id
         )
       ) {
         throw fail(
@@ -829,8 +1102,7 @@
         response.pricing.monthlyFee !== 20 ||
         response.pricing.billingDay !== 10 ||
         response.pricing.currency !== "USD" ||
-        response.provisioning
-          ?.activatedAtCheckout !== false
+        response.provisioning?.activatedAtCheckout !== false
       ) {
         throw fail(
           "CHECKOUT_NOT_VERIFIED",
@@ -880,6 +1152,10 @@
       return url.href;
     }
 
+    /* ================================================================
+       DISPLAY FIRST BILLING DATE
+    ================================================================ */
+
     function displayBillingDate(response) {
       const date =
         response.first_monthly_charge_date;
@@ -888,9 +1164,7 @@
         typeof date !== "string" ||
         !/^\d{4}-\d{2}-10$/.test(date) ||
         !Number.isFinite(
-          Date.parse(
-            `${date}T12:00:00Z`
-          )
+          Date.parse(`${date}T12:00:00Z`)
         )
       ) {
         return;
@@ -915,6 +1189,406 @@
       billingDate.hidden = false;
     }
 
+    /* ================================================================
+       TESTING ADMINISTRATOR SESSION
+    ================================================================ */
+
+    function adminToken() {
+      for (const name of [
+        "sessionStorage",
+        "localStorage",
+      ]) {
+        try {
+          const token = window[name].getItem(
+            "cardleo_admin_access_token"
+          );
+
+          if (
+            typeof token === "string" &&
+            token.length > 0 &&
+            token.length <= 10000 &&
+            !/[\s,]/.test(token)
+          ) {
+            return token;
+          }
+        } catch {
+          // Browser storage may be unavailable.
+        }
+      }
+
+      return "";
+    }
+
+    /* ================================================================
+       INITIALIZE STAGING SIGNUP
+    ================================================================ */
+
+    async function initializeTesting() {
+      const panel = $("testingSignupPanel");
+
+      if (
+        !panel ||
+        !$("testingScenarioId") ||
+        !$("testingSlotNumber") ||
+        !$("testingMembershipType")
+      ) {
+        throw fail(
+          "TESTING_SIGNUP_UI_REQUIRED",
+          "Update signup.html to File 147."
+        );
+      }
+
+      testingToken = adminToken();
+
+      if (!testingToken) {
+        throw fail(
+          "ADMIN_LOGIN_REQUIRED",
+          "Sign in as a testing administrator, then return to this signup page."
+        );
+      }
+
+      const controller = new AbortController();
+
+      const timer = setTimeout(
+        () => controller.abort(),
+        10000
+      );
+
+      try {
+        const response = await fetch(
+          API.scenarios,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            redirect: "error",
+
+            headers: {
+              Accept: "application/json",
+              Authorization:
+                `Bearer ${testingToken}`,
+            },
+
+            signal: controller.signal,
+          }
+        );
+
+        const data = await response.json();
+
+        if (
+          !response.ok ||
+          data?.success !== true ||
+          data.simulated !== true ||
+          !Array.isArray(data.scenarios) ||
+          adminToken() !== testingToken
+        ) {
+          throw fail(
+            "TESTING_VERIFICATION_REQUIRED",
+            "Use an authorized administrator session on the verified staging site."
+          );
+        }
+
+        const select = $("testingScenarioId");
+
+        for (const scenario of data.scenarios) {
+          if (
+            scenario?.status !== "active" ||
+            !UUID.test(scenario.id || "") ||
+            typeof scenario.name !== "string"
+          ) {
+            continue;
+          }
+
+          const option =
+            document.createElement("option");
+
+          option.value = scenario.id;
+          option.textContent = scenario.name;
+
+          select.appendChild(option);
+        }
+
+        const requested = query.get("scenarioId");
+
+        if (
+          requested &&
+          data.scenarios.some(
+            row =>
+              row.id === requested &&
+              row.status === "active"
+          )
+        ) {
+          select.value = requested;
+        }
+
+        panel.hidden = false;
+        panel.disabled = false;
+
+        for (const id of inactiveInTesting) {
+          const input = $(id);
+
+          input.disabled = true;
+
+          const row = input.closest(
+            ".form-row, .checkbox-row"
+          );
+
+          if (row) {
+            row.hidden = true;
+          }
+        }
+
+        $("paymentBox").hidden = true;
+        $("signup-billing-help").hidden = true;
+
+        $("password").minLength = 16;
+        $("confirmPassword").minLength = 16;
+
+        const hint =
+          $("password")
+            .parentElement
+            .querySelector(".password-hint");
+
+        if (hint) {
+          hint.textContent =
+            "Use 16–128 characters, upper and lowercase letters and a number, with no spaces.";
+        }
+
+        const consent =
+          $("agree")
+            .closest("label")
+            ?.querySelector("span");
+
+        if (consent) {
+          consent.textContent =
+            "I confirm that this registration creates an isolated synthetic test account.";
+        }
+
+        const intro = document.querySelector(
+          ".signup-card-head p:last-child"
+        );
+
+        if (intro) {
+          intro.textContent =
+            "Create a simulated member in the selected scenario. Use the Testing Center to simulate payments.";
+        }
+
+        testingReady = true;
+
+        message(
+          "Verified staging. Select a scenario, member slot and test credentials."
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    /* ================================================================
+       TEST ACCOUNT VALIDATION
+    ================================================================ */
+
+    function testingPayload() {
+      const scenarioId =
+        value("testingScenarioId");
+
+      const slotNumber =
+        Number(value("testingSlotNumber"));
+
+      const firstName =
+        clean(value("firstName"));
+
+      const lastName =
+        clean(value("lastName"));
+
+      const password =
+        value("password");
+
+      const state =
+        value("state");
+
+      const membershipType =
+        value("testingMembershipType");
+
+      if (!UUID.test(scenarioId)) {
+        invalid(
+          "testingScenarioId",
+          "Select an active scenario."
+        );
+      }
+
+      if (
+        !Number.isInteger(slotNumber) ||
+        slotNumber < 1 ||
+        slotNumber > 500
+      ) {
+        invalid(
+          "testingSlotNumber",
+          "Choose a slot between 1 and 500."
+        );
+      }
+
+      for (const [id, name] of [
+        ["firstName", firstName],
+        ["lastName", lastName],
+      ]) {
+        if (/\p{N}/u.test(name)) {
+          invalid(
+            id,
+            "Names cannot contain numbers."
+          );
+        }
+
+        if (
+          name.length < 2 ||
+          name.length > 80
+        ) {
+          invalid(
+            id,
+            "Enter a name between 2 and 80 characters."
+          );
+        }
+      }
+
+      if (!STATES.has(state)) {
+        invalid(
+          "state",
+          "Select a valid enrollment state."
+        );
+      }
+
+      if (
+        !["regular", "founder"].includes(
+          membershipType
+        )
+      ) {
+        invalid(
+          "testingMembershipType",
+          "Choose a test membership."
+        );
+      }
+
+      if (
+        password.length < 16 ||
+        password.length > 128 ||
+        !/[A-Z]/.test(password) ||
+        !/[a-z]/.test(password) ||
+        !/[0-9]/.test(password) ||
+        /\s/.test(password)
+      ) {
+        invalid(
+          "password",
+          "Use 16–128 characters, uppercase and lowercase letters and a number, with no spaces."
+        );
+      }
+
+      if (value("confirmPassword") !== password) {
+        invalid(
+          "confirmPassword",
+          "Passwords do not match."
+        );
+      }
+
+      if (!$("agree").checked) {
+        invalid(
+          "agree",
+          "Confirm the test registration."
+        );
+      }
+
+      const referralCode =
+        normalizeReferral(
+          value("referralCode")
+        );
+
+      return {
+        action: "create_test_member",
+
+        scenarioId,
+
+        member: {
+          slotNumber,
+          firstName,
+          lastName,
+          state,
+          membershipType,
+          password,
+        },
+
+        ...(referralCode
+          ? { referralCode }
+          : {}),
+      };
+    }
+
+    /* ================================================================
+       CREATE TEST MEMBER
+    ================================================================ */
+
+    async function submitTesting() {
+      if (
+        !testingReady ||
+        adminToken() !== testingToken
+      ) {
+        throw fail(
+          "ADMIN_LOGIN_REQUIRED",
+          "Your administrator session changed. Reload and sign in again."
+        );
+      }
+
+      if (!frozen) {
+        frozen = testingPayload();
+      }
+
+      const response = await post(
+        API.signup,
+        frozen,
+        testingToken
+      );
+
+      const data = response?.data;
+
+      if (
+        !data ||
+        data.simulated !== true ||
+        data.signupComplete !== true ||
+        data.paymentVerified !== false ||
+        !UUID.test(data.id || "") ||
+        data.scenarioId !== frozen.scenarioId ||
+        data.slotNumber !== frozen.member.slotNumber ||
+        data.membershipType !== frozen.member.membershipType ||
+        data.email !== `member-${data.id}@cardleo-test.invalid` ||
+        (
+          frozen.referralCode &&
+          data.referralLinked !== true
+        )
+      ) {
+        throw fail(
+          "TESTING_SIGNUP_NOT_CONFIRMED",
+          "Test signup could not be confirmed. Retry the same details."
+        );
+      }
+
+      completed = true;
+      frozen = null;
+
+      $("password").value = "";
+      $("confirmPassword").value = "";
+
+      $("testingCredentialNotice").textContent =
+        `Test account created. Sign-in email: ${data.email}. ` +
+        `Referral code: ${data.referralCode || "Unavailable"}. ` +
+        "Save the email and use your chosen password.";
+
+      message(
+        "Test account created. Return to the Testing Center to simulate payments.",
+        "success"
+      );
+    }
+
+    /* ================================================================
+       HANDLE SIGNUP SUBMISSION
+    ================================================================ */
+
     async function handleSubmit(event) {
       event.preventDefault();
 
@@ -922,16 +1596,15 @@
         busy ||
         completed ||
         leaving ||
-        referralConflict
+        referralConflict ||
+        (testing && !testingReady)
       ) {
         return;
       }
 
       clearError();
 
-      if (
-        clean(value("website"))
-      ) {
+      if (clean(value("website"))) {
         message(
           "Unable to submit this form.",
           "error"
@@ -941,14 +1614,14 @@
       }
 
       if (!frozen) {
-        if (
-          !form.reportValidity()
-        ) {
+        if (!form.reportValidity()) {
           return;
         }
 
         try {
-          frozen = payload();
+          frozen = testing
+            ? testingPayload()
+            : payload();
         } catch (error) {
           report(error);
           return;
@@ -956,15 +1629,22 @@
       }
 
       busy = true;
+
       paint();
 
-      let stage = "checkout";
+      let stage = testing
+        ? "signup"
+        : "checkout";
 
       try {
-        if (
-          !resume &&
-          !member
-        ) {
+        if (testing) {
+          await submitTesting();
+          return;
+        }
+
+        /* Create regular pending member. */
+
+        if (!resume && !member) {
           stage = "signup";
 
           message(
@@ -979,6 +1659,8 @@
           );
         }
 
+        /* Create regular secure checkout. */
+
         stage = "checkout";
 
         message(
@@ -989,17 +1671,11 @@
           API.checkout,
           {
             ...(member
-              ? {
-                  signup_id:
-                    member.id,
-                }
+              ? { signup_id: member.id }
               : {}),
 
-            email:
-              frozen.email,
-
-            password:
-              frozen.password,
+            email: frozen.email,
+            password: frozen.password,
           }
         );
 
@@ -1037,11 +1713,10 @@
         window.location.assign(url);
       } catch (error) {
         /*
-         * Only explicit pre-creation failures permit editing.
-         *
-         * Timeouts and 503 responses may follow a committed
-         * signup, so retain the same signup snapshot.
+         * Allow edits after confirmed input rejection.
+         * Retain the submitted snapshot after uncertain requests.
          */
+
         if (
           stage === "signup" &&
           [
@@ -1049,15 +1724,15 @@
             "INVALID_REFERRAL_CODE",
             "REFERRAL_SPONSOR_NOT_ELIGIBLE",
             "SIGNUP_ALREADY_EXISTS",
+            "INVALID_TEST_SIGNUP",
+            "TESTING_MEMBER_INPUT_INVALID",
+            "TESTING_MEMBER_CONFLICT",
+            "TESTING_REFERRAL_NOT_FOUND",
           ].includes(error.code)
         ) {
           frozen = null;
         }
 
-        /*
-         * A rejected password during resume must remain
-         * editable without creating another signup.
-         */
         if (
           resume &&
           error.status === 401 &&
@@ -1069,14 +1744,37 @@
         report(error, stage);
       } finally {
         busy = false;
+
         paint();
+
+        const first = [...reportedFields]
+          .map(id => $(id))
+          .find(
+            field =>
+              field &&
+              !field.disabled
+          );
+
+        if (first) {
+          first.focus();
+
+          first.scrollIntoView?.({
+            block: "center",
+            behavior: "auto",
+          });
+        }
       }
     }
+
+    /* ================================================================
+       RESUME CHECKOUT EVENT
+    ================================================================ */
 
     resumeButton.addEventListener(
       "click",
       () => {
         if (
+          testing ||
           busy ||
           frozen ||
           completed ||
@@ -1099,19 +1797,23 @@
       }
     );
 
+    /* ================================================================
+       REFERRAL INPUT EVENT
+    ================================================================ */
+
     $("referralCode").addEventListener(
       "input",
       () => {
-        if (
-          frozen ||
-          busy
-        ) {
+        if (frozen || busy) {
           return;
         }
 
         referralConflict = false;
 
-        clearError();
+        clearFieldError("referralCode");
+
+        summary.textContent = "";
+        summary.hidden = true;
 
         try {
           showReferral(
@@ -1127,10 +1829,38 @@
       }
     );
 
+    /* ================================================================
+       CLEAR FIELD ERRORS AS USERS EDIT
+    ================================================================ */
+
+    for (const id of [
+      ...editableIds,
+      ...testingFields,
+    ]) {
+      if (id !== "referralCode") {
+        $(id)?.addEventListener(
+          "input",
+          () => {
+            if (!busy && !frozen) {
+              clearFieldError(id);
+            }
+          }
+        );
+      }
+    }
+
+    /* ================================================================
+       FORM SUBMISSION EVENT
+    ================================================================ */
+
     form.addEventListener(
       "submit",
       handleSubmit
     );
+
+    /* ================================================================
+       REMOVE PASSWORDS WHEN LEAVING
+    ================================================================ */
 
     window.addEventListener(
       "pagehide",
@@ -1151,21 +1881,28 @@
       }
     );
 
+    /* ================================================================
+       INITIAL REFERRAL SETUP
+    ================================================================ */
+
     try {
       setupReferral();
     } catch (error) {
       referralConflict = true;
+
       report(error);
     }
 
-    const query =
-      new URLSearchParams(
-        window.location.search
-      );
+    /* ================================================================
+       CANCELED CHECKOUT RECOVERY
+    ================================================================ */
 
     if (
-      query.get("payment") === "cancelled" ||
-      query.get("payment") === "canceled"
+      !testing &&
+      (
+        query.get("payment") === "cancelled" ||
+        query.get("payment") === "canceled"
+      )
     ) {
       message(
         "Checkout was closed. No payment is assumed. Resume with your existing account to check its checkout before making another payment.",
@@ -1173,20 +1910,37 @@
       );
     }
 
-    startup.hidden = true;
+    /* ================================================================
+       START APPLICATION
+    ================================================================ */
 
-    paint();
+    if (testing) {
+      paint();
+
+      initializeTesting()
+        .catch(error => {
+          report(error, "signup");
+        })
+        .finally(() => {
+          startup.hidden = true;
+          paint();
+        });
+    } else {
+      startup.hidden = true;
+
+      paint();
+    }
   }
 
-  if (
-    document.readyState === "loading"
-  ) {
+  /* ================================================================
+     DOCUMENT INITIALIZATION
+  ================================================================ */
+
+  if (document.readyState === "loading") {
     document.addEventListener(
       "DOMContentLoaded",
       initialize,
-      {
-        once: true,
-      }
+      { once: true }
     );
   } else {
     initialize();

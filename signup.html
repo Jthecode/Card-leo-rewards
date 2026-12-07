@@ -3,94 +3,57 @@
 <head>
   <meta charset="UTF-8" />
 
-  <meta
-    name="viewport"
-    content="width=device-width, initial-scale=1.0"
-  />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
   <title>Join the Membership Club | Card Leo Rewards</title>
 
-  <meta
-    name="description"
-    content="Join Card Leo Rewards with $25 enrollment and $20 monthly membership. Explore benefits, qualifying referral rewards, or the separate lifetime founder package."
-  />
+  <meta name="description"
+    content="Join Card Leo Rewards with $25 enrollment and $20 monthly membership. Explore benefits, qualifying referral rewards, or the separate lifetime founder package." />
 
-  <meta
-    name="keywords"
-    content="Card Leo Rewards signup, join Card Leo Rewards, discount mobile app, monthly rewards membership, referral rewards, lifestyle savings, member portal"
-  />
+  <meta name="keywords"
+    content="Card Leo Rewards signup, join Card Leo Rewards, discount mobile app, monthly rewards membership, referral rewards, lifestyle savings, member portal" />
 
   <meta name="theme-color" content="#030303" />
 
-  <meta
-    name="referrer"
-    content="strict-origin-when-cross-origin"
-  />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
 
   <meta name="robots" content="index, follow" />
 
-  <link
-    rel="canonical"
-    href="https://www.cardleorewards.com/signup.html"
-  />
+  <link rel="canonical"
+    href="https://www.cardleorewards.com/signup.html" />
 
   <link rel="manifest" href="/site.webmanifest" />
+
   <link rel="stylesheet" href="/style.css" />
 
-  <meta
-    property="og:title"
-    content="Join Card Leo Rewards"
-  />
+  <meta property="og:title" content="Join Card Leo Rewards" />
 
-  <meta
-    property="og:description"
-    content="Create your Card Leo Rewards account, complete secure payment, and unlock your member portal."
-  />
+  <meta property="og:description"
+    content="Create your Card Leo Rewards account, complete secure payment, and unlock your member portal." />
 
   <meta property="og:type" content="website" />
 
-  <meta
-    property="og:site_name"
-    content="Card Leo Rewards"
-  />
+  <meta property="og:site_name" content="Card Leo Rewards" />
 
-  <meta
-    property="og:url"
-    content="https://www.cardleorewards.com/signup.html"
-  />
+  <meta property="og:url"
+    content="https://www.cardleorewards.com/signup.html" />
 
-  <meta
-    property="og:image"
-    content="https://www.cardleorewards.com/assets/cardleo-cover.jpg"
-  />
+  <meta property="og:image"
+    content="https://www.cardleorewards.com/assets/cardleo-cover.jpg" />
 
   <meta name="twitter:card" content="summary_large_image" />
 
-  <meta
-    name="twitter:title"
-    content="Join Card Leo Rewards"
-  />
+  <meta name="twitter:title" content="Join Card Leo Rewards" />
 
-  <meta
-    name="twitter:description"
-    content="Create your Card Leo Rewards account, complete secure payment, and unlock your member portal."
-  />
+  <meta name="twitter:description"
+    content="Create your Card Leo Rewards account, complete secure payment, and unlock your member portal." />
 
-  <meta
-    name="twitter:image"
-    content="https://www.cardleorewards.com/assets/cardleo-cover.jpg"
-  />
+  <meta name="twitter:image"
+    content="https://www.cardleorewards.com/assets/cardleo-cover.jpg" />
 
-  <link
-    rel="preconnect"
-    href="https://fonts.googleapis.com"
-  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
 
-  <link
-    rel="preconnect"
-    href="https://fonts.gstatic.com"
-    crossorigin
-  />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
@@ -98,6 +61,11 @@
   />
 
   <style>
+    /* ============================================================
+       CARD LEO REWARDS
+       FILE 147 — SIGNUP PAGE
+    ============================================================ */
+
     :root {
       --leo-black: #030303;
       --leo-panel: rgba(12, 12, 12, 0.9);
@@ -123,34 +91,16 @@
 
     body {
       margin: 0;
-
-      font-family:
-        Inter,
-        system-ui,
-        -apple-system,
-        BlinkMacSystemFont,
-        "Segoe UI",
-        sans-serif;
-
+      font-family: Inter, system-ui, -apple-system,
+        BlinkMacSystemFont, "Segoe UI", sans-serif;
       color: var(--leo-white);
-
       background:
-        radial-gradient(
-          circle at 82% 8%,
-          rgba(231, 182, 79, 0.14),
-          transparent 28%
-        ),
-        radial-gradient(
-          circle at 50% 95%,
-          rgba(231, 182, 79, 0.1),
-          transparent 30%
-        ),
-        linear-gradient(
-          180deg,
-          #030303 0%,
-          #080808 48%,
-          #010101 100%
-        );
+        radial-gradient(circle at 82% 8%,
+          rgba(231, 182, 79, 0.14), transparent 28%),
+        radial-gradient(circle at 50% 95%,
+          rgba(231, 182, 79, 0.1), transparent 30%),
+        linear-gradient(180deg,
+          #030303 0%, #080808 48%, #010101 100%);
     }
 
     a {
@@ -174,31 +124,36 @@
       cursor: pointer;
     }
 
+    [hidden] {
+      display: none !important;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--leo-gold-2);
+      outline-offset: 4px;
+    }
+
     .site-shell {
       min-height: 100vh;
       overflow: hidden;
-
       background:
-        linear-gradient(
-          90deg,
+        linear-gradient(90deg,
           rgba(255, 255, 255, 0.035) 1px,
-          transparent 1px
-        ),
-        radial-gradient(
-          circle at 72% 24%,
+          transparent 1px),
+        radial-gradient(circle at 72% 24%,
           rgba(231, 182, 79, 0.08),
-          transparent 28%
-        );
-
-      background-size:
-        96px 96px,
-        auto;
+          transparent 28%);
+      background-size: 96px 96px, auto;
     }
 
     .container {
       width: min(100% - 2rem, 1320px);
       margin: 0 auto;
     }
+
+    /* ============================================================
+       HEADER AND NAVIGATION
+    ============================================================ */
 
     .site-header {
       position: sticky;
@@ -230,15 +185,10 @@
       object-fit: contain;
       padding: 0.35rem;
       border: 1px solid rgba(231, 182, 79, 0.35);
-
       background:
-        radial-gradient(
-          circle at top,
-          rgba(247, 217, 139, 0.28),
-          transparent 48%
-        ),
+        radial-gradient(circle at top,
+          rgba(247, 217, 139, 0.28), transparent 48%),
         linear-gradient(145deg, #0b0b0b, #000);
-
       box-shadow: 0 0 26px rgba(231, 182, 79, 0.18);
     }
 
@@ -249,15 +199,10 @@
       place-items: center;
       border-radius: 16px;
       border: 1px solid rgba(231, 182, 79, 0.35);
-
       background:
-        radial-gradient(
-          circle at top,
-          rgba(247, 217, 139, 0.28),
-          transparent 48%
-        ),
+        radial-gradient(circle at top,
+          rgba(247, 217, 139, 0.28), transparent 48%),
         linear-gradient(145deg, #0b0b0b, #000);
-
       color: var(--leo-gold-2);
       font-weight: 900;
       letter-spacing: 0.08em;
@@ -306,17 +251,10 @@
       min-height: 46px;
       padding: 0.78rem 1.1rem;
       border-radius: 999px;
-
       background:
-        linear-gradient(
-          135deg,
-          #f7d98b 0%,
-          #d89a22 50%,
-          #8b5b0b 100%
-        );
-
+        linear-gradient(135deg,
+          #f7d98b 0%, #d89a22 50%, #8b5b0b 100%);
       color: #080808 !important;
-
       box-shadow:
         0 18px 42px rgba(216, 154, 34, 0.28),
         inset 0 1px 0 rgba(255, 255, 255, 0.45);
@@ -342,6 +280,10 @@
       background: var(--leo-white);
     }
 
+    /* ============================================================
+       BUTTONS
+    ============================================================ */
+
     .btn {
       display: inline-flex;
       align-items: center;
@@ -351,7 +293,6 @@
       border-radius: 999px;
       border: 0;
       font-weight: 900;
-
       transition:
         background 0.22s ease,
         color 0.22s ease,
@@ -361,15 +302,9 @@
 
     .btn-primary {
       background:
-        linear-gradient(
-          135deg,
-          #f7d98b 0%,
-          #d89a22 50%,
-          #8b5b0b 100%
-        );
-
+        linear-gradient(135deg,
+          #f7d98b 0%, #d89a22 50%, #8b5b0b 100%);
       color: #080808;
-
       box-shadow:
         0 18px 42px rgba(216, 154, 34, 0.28),
         inset 0 1px 0 rgba(255, 255, 255, 0.45);
@@ -384,6 +319,15 @@
     .btn-full {
       width: 100%;
     }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    /* ============================================================
+       SIGNUP HERO
+    ============================================================ */
 
     .signup-hero {
       padding: 54px 0 90px;
@@ -417,7 +361,6 @@
       content: "";
       width: 34px;
       height: 1px;
-
       background:
         linear-gradient(
           90deg,
@@ -436,13 +379,8 @@
 
     .text-gradient {
       background:
-        linear-gradient(
-          135deg,
-          #ffffff 0%,
-          #f7d98b 40%,
-          #e7b64f 70%
-        );
-
+        linear-gradient(135deg,
+          #ffffff 0%, #f7d98b 40%, #e7b64f 70%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
@@ -461,15 +399,10 @@
       padding: 0.7rem 1rem;
       border-radius: 999px;
       border: 1px solid rgba(231, 182, 79, 0.28);
-
       background:
-        radial-gradient(
-          circle at top right,
-          rgba(231, 182, 79, 0.14),
-          transparent 38%
-        ),
+        radial-gradient(circle at top right,
+          rgba(231, 182, 79, 0.14), transparent 38%),
         rgba(255, 255, 255, 0.04);
-
       color: var(--leo-gold-2);
       font-size: 0.82rem;
       font-weight: 900;
@@ -489,13 +422,9 @@
       padding: 1rem;
       border-radius: 18px;
       border: 1px solid rgba(231, 182, 79, 0.18);
-
       background:
-        radial-gradient(
-          circle at top right,
-          rgba(231, 182, 79, 0.1),
-          transparent 38%
-        ),
+        radial-gradient(circle at top right,
+          rgba(231, 182, 79, 0.1), transparent 38%),
         rgba(255, 255, 255, 0.035);
     }
 
@@ -529,6 +458,10 @@
       line-height: 1.55;
     }
 
+    /* ============================================================
+       REFERRAL NOTICE
+    ============================================================ */
+
     .referral-notice {
       display: none;
       margin-top: 1rem;
@@ -544,22 +477,19 @@
       display: block;
     }
 
+    /* ============================================================
+       SIGNUP CARD
+    ============================================================ */
+
     .signup-card {
       border-radius: 32px;
       border: 1px solid rgba(231, 182, 79, 0.24);
-
       background:
-        radial-gradient(
-          circle at top right,
-          rgba(231, 182, 79, 0.14),
-          transparent 34%
-        ),
-        linear-gradient(
-          180deg,
+        radial-gradient(circle at top right,
+          rgba(231, 182, 79, 0.14), transparent 34%),
+        linear-gradient(180deg,
           rgba(16, 16, 16, 0.94),
-          rgba(4, 4, 4, 0.96)
-        );
-
+          rgba(4, 4, 4, 0.96));
       box-shadow: var(--leo-shadow);
       overflow: hidden;
     }
@@ -586,6 +516,10 @@
     .signup-form-body {
       padding: 1.5rem;
     }
+
+    /* ============================================================
+       FORM FIELDS
+    ============================================================ */
 
     .form-grid {
       display: grid;
@@ -619,7 +553,6 @@
       background: rgba(0, 0, 0, 0.56);
       color: var(--leo-white);
       outline: none;
-
       transition:
         border-color 0.22s ease,
         box-shadow 0.22s ease,
@@ -644,6 +577,66 @@
       background: rgba(0, 0, 0, 0.72);
     }
 
+    select option {
+      background: #0b0b0b;
+      color: #f8f3e7;
+    }
+
+    /* ============================================================
+       FIELD VALIDATION AND ERROR STYLES
+    ============================================================ */
+
+    .form-row [aria-invalid="true"],
+    .form-row [aria-invalid="true"]:focus {
+      border-color: var(--leo-red);
+      box-shadow: 0 0 0 3px rgba(255, 118, 118, 0.12);
+    }
+
+    .form-row [data-field-valid="true"] {
+      border-color: var(--leo-green);
+    }
+
+    .signup-consent:has([aria-invalid="true"]),
+    .checkbox-row:has([aria-invalid="true"]) {
+      border-color: var(--leo-red);
+    }
+
+    .field-error {
+      margin: 0;
+      color: #ffb8b8;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+
+    /* ============================================================
+       TESTING SIGNUP PANEL
+    ============================================================ */
+
+    .testing-signup {
+      min-width: 0;
+      margin: 0 0 1rem;
+      padding: 1rem;
+      border: 1px solid var(--leo-line);
+      border-radius: 18px;
+      background: rgba(231, 182, 79, 0.06);
+    }
+
+    .testing-signup legend {
+      padding: 0 0.5rem;
+      color: var(--leo-gold-2);
+      font-weight: 900;
+    }
+
+    .testing-signup p {
+      color: var(--leo-muted);
+      line-height: 1.55;
+    }
+
+    /* ============================================================
+       PASSWORD FIELDS
+    ============================================================ */
+
     .password-hint {
       margin: 0.05rem 0 0;
       color: var(--leo-muted-2);
@@ -661,8 +654,16 @@
     }
 
     .password-toggle-row input {
+      width: 18px;
+      min-height: 18px;
+      height: 18px;
+      padding: 0;
       accent-color: var(--leo-gold-2);
     }
+
+    /* ============================================================
+       MEMBERSHIP CONSENT
+    ============================================================ */
 
     .signup-consent {
       margin-top: 1.1rem;
@@ -693,18 +694,39 @@
       text-underline-offset: 3px;
     }
 
+    .checkbox-row {
+      display: flex;
+      gap: 0.75rem;
+      align-items: flex-start;
+      margin: 1rem 0;
+      padding: 1rem;
+      border: 1px solid var(--leo-line);
+      border-radius: 18px;
+      color: var(--leo-muted);
+      font-size: 0.9rem;
+      line-height: 1.55;
+    }
+
+    .checkbox-row input {
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      margin-top: 0.2rem;
+      accent-color: var(--leo-gold-2);
+    }
+
+    /* ============================================================
+       PAYMENT DETAILS
+    ============================================================ */
+
     .payment-box {
       margin: 1.15rem 0 1.25rem;
       overflow: hidden;
       border-radius: 24px;
       border: 1px solid rgba(247, 217, 139, 0.24);
-
       background:
-        radial-gradient(
-          circle at top right,
-          rgba(247, 217, 139, 0.14),
-          transparent 36%
-        ),
+        radial-gradient(circle at top right,
+          rgba(247, 217, 139, 0.14), transparent 36%),
         rgba(255, 255, 255, 0.04);
     }
 
@@ -810,6 +832,31 @@
       color: var(--leo-white);
     }
 
+    /* ============================================================
+       FOUNDER MEMBERSHIP
+    ============================================================ */
+
+    .founder-callout {
+      padding: 1.25rem;
+      margin-top: 1.25rem;
+      border: 1px solid var(--leo-line);
+      border-radius: 22px;
+      background: rgba(231, 182, 79, 0.06);
+    }
+
+    .founder-callout h2 {
+      margin: 0 0 0.6rem;
+      font-size: 1.25rem;
+    }
+
+    .founder-callout p {
+      font-size: 0.92rem;
+    }
+
+    /* ============================================================
+       FORM STATUS AND ERROR SUMMARY
+    ============================================================ */
+
     .signup-note {
       margin: 0.9rem 0 0;
       text-align: center;
@@ -832,6 +879,10 @@
       word-break: break-word;
     }
 
+    .signup-status:empty {
+      display: none;
+    }
+
     .signup-status.is-error {
       color: #ffb3b3;
     }
@@ -840,10 +891,42 @@
       color: #9ae6c1;
     }
 
+    .signup-status.error {
+      color: #ffb8b8;
+      border-color: #925252;
+    }
+
+    .signup-status.success {
+      color: #a5edb8;
+    }
+
+    .signup-status.warning {
+      color: #f7d98b;
+    }
+
+    .signup-startup,
+    .signup-error-summary {
+      padding: 1rem;
+      margin-bottom: 1rem;
+      border: 1px solid var(--leo-line);
+      border-radius: 14px;
+      color: var(--leo-muted);
+      line-height: 1.6;
+    }
+
+    .signup-error-summary {
+      color: #ffb8b8;
+      border-color: #925252;
+    }
+
     .is-submitting {
       opacity: 0.72;
       pointer-events: none;
     }
+
+    /* ============================================================
+       ACCESSIBILITY
+    ============================================================ */
 
     .sr-only {
       position: absolute;
@@ -856,6 +939,24 @@
       white-space: nowrap;
       border: 0;
     }
+
+    .skip-link {
+      position: absolute;
+      left: 1rem;
+      top: -100px;
+      z-index: 200;
+      padding: 1rem;
+      background: #f7d98b;
+      color: #030303;
+    }
+
+    .skip-link:focus {
+      top: 1rem;
+    }
+
+    /* ============================================================
+       FOOTER
+    ============================================================ */
 
     .site-footer {
       padding: 2rem 0;
@@ -874,6 +975,10 @@
       color: var(--leo-gold-2);
       font-weight: 900;
     }
+
+    /* ============================================================
+       RESPONSIVE DESIGN
+    ============================================================ */
 
     @media (max-width: 1060px) {
       .signup-grid {
@@ -967,116 +1072,6 @@
       }
     }
 
-    [hidden] {
-      display: none !important;
-    }
-
-    :focus-visible {
-      outline: 2px solid var(--leo-gold-2);
-      outline-offset: 4px;
-    }
-
-    .skip-link {
-      position: absolute;
-      left: 1rem;
-      top: -100px;
-      z-index: 200;
-      padding: 1rem;
-      background: #f7d98b;
-      color: #030303;
-    }
-
-    .skip-link:focus {
-      top: 1rem;
-    }
-
-    .founder-callout {
-      padding: 1.25rem;
-      margin-top: 1.25rem;
-      border: 1px solid var(--leo-line);
-      border-radius: 22px;
-      background: rgba(231, 182, 79, 0.06);
-    }
-
-    .founder-callout h2 {
-      margin: 0 0 0.6rem;
-      font-size: 1.25rem;
-    }
-
-    .founder-callout p {
-      font-size: 0.92rem;
-    }
-
-    .signup-startup,
-    .signup-error-summary {
-      padding: 1rem;
-      margin-bottom: 1rem;
-      border: 1px solid var(--leo-line);
-      border-radius: 14px;
-      color: var(--leo-muted);
-      line-height: 1.6;
-    }
-
-    .signup-error-summary {
-      color: #ffb8b8;
-      border-color: #925252;
-    }
-
-    .signup-status:empty {
-      display: none;
-    }
-
-    .signup-status.error {
-      color: #ffb8b8;
-      border-color: #925252;
-    }
-
-    .signup-status.success {
-      color: #a5edb8;
-    }
-
-    .signup-status.warning {
-      color: #f7d98b;
-    }
-
-    select option {
-      background: #0b0b0b;
-      color: #f8f3e7;
-    }
-
-    .checkbox-row {
-      display: flex;
-      gap: 0.75rem;
-      align-items: flex-start;
-      margin: 1rem 0;
-      padding: 1rem;
-      border: 1px solid var(--leo-line);
-      border-radius: 18px;
-      color: var(--leo-muted);
-      font-size: 0.9rem;
-      line-height: 1.55;
-    }
-
-    .checkbox-row input {
-      flex: 0 0 auto;
-      width: 18px;
-      height: 18px;
-      margin-top: 0.2rem;
-      accent-color: var(--leo-gold-2);
-    }
-
-    .password-toggle-row input {
-      width: 18px;
-      min-height: 18px;
-      height: 18px;
-      padding: 0;
-    }
-
-    button:disabled {
-      cursor: not-allowed;
-      opacity: 0.55;
-    }
-
     @media (prefers-reduced-motion: reduce) {
       html {
         scroll-behavior: auto;
@@ -1091,30 +1086,41 @@
     }
   </style>
 
-  <!-- File 91 is the regular membership signup and checkout controller. -->
+  <!--
+    Signup controller.
+    File 148 connects the verified staging registration controls.
+  -->
+
   <script
-    src="/assets/js/signup.js?v=91"
+    src="/assets/js/signup.js?v=148"
     defer
   ></script>
+
 </head>
 
 <body>
+
   <a class="skip-link" href="#main">
     Skip to signup content
   </a>
 
   <div class="site-shell" id="top">
+
+    <!-- =========================================================
+         HEADER
+    ========================================================== -->
+
     <header class="site-header">
+
       <div class="container nav-wrap">
+
         <a class="brand" href="/">
+
           <img
             class="brand-logo"
             src="/assets/cardleo-logo.png"
             alt="Card Leo Rewards"
-            onerror="
-              this.style.display='none';
-              document.getElementById('brandFallback').style.display='grid';
-            "
+            onerror="this.style.display='none'; document.getElementById('brandFallback').style.display='grid';"
           />
 
           <div
@@ -1126,6 +1132,7 @@
           </div>
 
           <div class="brand-copy">
+
             <span class="brand-title">
               Card Leo Rewards
             </span>
@@ -1133,7 +1140,9 @@
             <span class="brand-subtitle">
               Lead The Game
             </span>
+
           </div>
+
         </a>
 
         <button
@@ -1150,6 +1159,7 @@
         </button>
 
         <nav class="site-nav" id="site-nav">
+
           <a href="/">Home</a>
 
           <a
@@ -1174,14 +1184,29 @@
           <a href="/login.html">
             Member Login
           </a>
+
         </nav>
+
       </div>
+
     </header>
 
+    <!-- =========================================================
+         MAIN SIGNUP CONTENT
+    ========================================================== -->
+
     <main id="main">
+
       <section class="signup-hero">
+
         <div class="container signup-grid">
+
+          <!-- ===================================================
+               MEMBERSHIP INFORMATION
+          ==================================================== -->
+
           <div class="signup-copy">
+
             <p class="eyebrow">
               Join Now
             </p>
@@ -1199,9 +1224,10 @@
             <p>
               Create your account, complete secure payment,
               and unlock your member portal.
-              Card Leo Rewards is a membership club built
-              for savings, qualifying referral rewards,
-              and a private member portal.
+
+              Card Leo Rewards is a membership club built for
+              savings, qualifying referral rewards, and a
+              private member portal.
             </p>
 
             <div class="membership-bubble">
@@ -1216,48 +1242,65 @@
             ></div>
 
             <div class="signup-points">
+
               <article class="point-card">
+
                 <div class="point-dot"></div>
 
                 <div>
-                  <span>Membership</span>
+
+                  <span>
+                    Membership
+                  </span>
 
                   <strong>
                     $20 Monthly Recurring Membership
                   </strong>
 
                   <p>
-                    Your first $20 monthly charge begins
-                    on the next eligible 10th.
+                    Your first $20 monthly charge begins on
+                    the next eligible 10th.
+
                     Monthly payments keep benefits current.
                   </p>
+
                 </div>
+
               </article>
 
               <article class="point-card">
+
                 <div class="point-dot"></div>
 
                 <div>
-                  <span>Verified Membership</span>
+
+                  <span>
+                    Verified Membership
+                  </span>
 
                   <strong>
                     Benefits After Verified Payment
                   </strong>
 
                   <p>
-                    Server-side payment checks activate
-                    your membership.
-                    Access benefits also require completed
-                    provisioning.
+                    Server-side payment checks activate your
+                    membership. Access benefits also require
+                    completed provisioning.
                   </p>
+
                 </div>
+
               </article>
 
               <article class="point-card">
+
                 <div class="point-dot"></div>
 
                 <div>
-                  <span>Direct Referrals</span>
+
+                  <span>
+                    Direct Referrals
+                  </span>
 
                   <strong>
                     Member A Referred Member B = +$7.00
@@ -1268,14 +1311,20 @@
                     can earn the direct referrer $7.
                     Enrollment fees do not earn it.
                   </p>
+
                 </div>
+
               </article>
 
               <article class="point-card">
+
                 <div class="point-dot"></div>
 
                 <div>
-                  <span>Team Referrals</span>
+
+                  <span>
+                    Team Referrals
+                  </span>
 
                   <strong>
                     Member B Referred Member C = +$1.00
@@ -1286,22 +1335,31 @@
                     the applicable second-level referrer $1.
                     Payout requirements apply.
                   </p>
+
                 </div>
+
               </article>
+
             </div>
+
+            <!-- ===============================================
+                 FOUNDER MEMBERSHIP OPTION
+            ================================================ -->
 
             <article
               class="founder-callout"
               aria-labelledby="founder-option-title"
             >
+
               <h2 id="founder-option-title">
                 Looking for lifetime founder membership?
               </h2>
 
               <p>
-                The separate $1,000 founder package
-                replaces your own $25 enrollment and
-                $20 monthly membership fees.
+                The separate $1,000 founder package replaces
+                your own $25 enrollment and $20 monthly
+                membership fees.
+
                 Limited to 100 paid founders per state.
               </p>
 
@@ -1314,29 +1372,40 @@
               </a>
 
               <p class="password-hint">
-                Founder pool participation follows
-                program eligibility and a three-month
-                distribution schedule.
+                Founder pool participation follows program
+                eligibility and a three-month distribution
+                schedule.
+
                 Earnings are not guaranteed.
               </p>
+
             </article>
 
             <p class="password-hint">
-              Each additional 10 qualifying personal
-              recruits can earn another $100 bonus.
-              Rewards are subject to verification,
-              at least a 30-day hold, and four qualifying
-              personal recruits for payouts.
+              Each additional 10 qualifying personal recruits
+              can earn another $100 bonus.
+
+              Rewards are subject to verification, at least
+              a 30-day hold, and four qualifying personal
+              recruits for payouts.
+
               Renewals are not new recruits.
             </p>
+
           </div>
+
+          <!-- ===================================================
+               SIGNUP FORM
+          ==================================================== -->
 
           <section
             class="signup-card"
             id="signup-form"
             aria-label="Card Leo Rewards signup form"
           >
+
             <div class="signup-card-head">
+
               <p class="eyebrow">
                 Secure Signup
               </p>
@@ -1347,29 +1416,36 @@
 
               <p>
                 Fill this out once.
-                After your account is created,
-                you will be sent directly to secure
-                Stripe Checkout to activate your membership.
+
+                After your account is created, you will be
+                sent directly to secure Stripe Checkout to
+                activate your membership.
               </p>
+
             </div>
 
             <div class="signup-form-body">
+
               <div
                 id="signupStartup"
                 class="signup-startup"
                 role="status"
               >
                 Secure signup is loading.
+
                 If this message remains, reload the page.
-                Existing members can use Member Login or resume
-                their existing checkout once signup loads.
+
+                Existing members can use Member Login or
+                resume their existing checkout once signup loads.
+
                 Checkout has not started.
               </div>
 
               <noscript>
                 <p class="signup-error-summary">
-                  JavaScript is required to create your
-                  account and open Stripe checkout.
+                  JavaScript is required to create your account
+                  and open Stripe checkout.
+
                   Enable JavaScript and reload this page.
                 </p>
               </noscript>
@@ -1390,6 +1466,11 @@
                 action="/api/signup"
                 method="post"
               >
+
+                <!-- ===========================================
+                     REGISTRATION METADATA
+                ============================================ -->
+
                 <input
                   type="hidden"
                   name="source"
@@ -1412,6 +1493,7 @@
                   class="sr-only"
                   aria-hidden="true"
                 >
+
                   <label for="website">
                     Website
                   </label>
@@ -1423,10 +1505,135 @@
                     tabindex="-1"
                     autocomplete="off"
                   />
+
                 </div>
 
+                <!-- ===========================================
+                     MANUAL STAGING REGISTRATION
+
+                     Initially hidden and disabled.
+                     The testing controller verifies staging
+                     and administrator authorization before
+                     enabling these fields.
+                ============================================ -->
+
+                <fieldset
+                  id="testingSignupPanel"
+                  class="testing-signup"
+                  hidden
+                  disabled
+                >
+
+                  <legend>
+                    Staging test registration
+                  </legend>
+
+                  <p
+                    id="testingSignupNotice"
+                    role="status"
+                  >
+                    Select an active testing scenario and an
+                    unused slot.
+
+                    All financial activity is simulated in
+                    the Testing Center.
+                  </p>
+
+                  <div class="form-grid">
+
+                    <div class="form-row full">
+
+                      <label for="testingScenarioId">
+                        Test scenario
+                      </label>
+
+                      <select
+                        id="testingScenarioId"
+                        required
+                        aria-describedby="testingScenarioIdError"
+                      >
+                        <option value="">
+                          Select a scenario
+                        </option>
+                      </select>
+
+                      <p
+                        id="testingScenarioIdError"
+                        class="field-error"
+                        data-field-error-for="testingScenarioId"
+                        hidden
+                      ></p>
+
+                    </div>
+
+                    <div class="form-row">
+
+                      <label for="testingSlotNumber">
+                        Member slot
+                      </label>
+
+                      <input
+                        id="testingSlotNumber"
+                        type="number"
+                        min="1"
+                        max="500"
+                        step="1"
+                        required
+                        aria-describedby="testingSlotNumberError"
+                      />
+
+                      <p
+                        id="testingSlotNumberError"
+                        class="field-error"
+                        data-field-error-for="testingSlotNumber"
+                        hidden
+                      ></p>
+
+                    </div>
+
+                    <div class="form-row">
+
+                      <label for="testingMembershipType">
+                        Test membership
+                      </label>
+
+                      <select id="testingMembershipType">
+
+                        <option value="regular">
+                          Regular
+                        </option>
+
+                        <option value="founder">
+                          Founder
+                        </option>
+
+                      </select>
+
+                    </div>
+
+                  </div>
+
+                  <p id="testingCredentialNotice">
+                    A synthetic sign-in email will be
+                    assigned to the account.
+                  </p>
+
+                  <a href="/admin/financial-tester.html#testing-center">
+                    Return to Testing Center
+                  </a>
+
+                </fieldset>
+
+                <!-- ===========================================
+                     MEMBER REGISTRATION INFORMATION
+                ============================================ -->
+
                 <div class="form-grid">
+
+                  <!-- FIRST NAME -->
+
                   <div class="form-row">
+
                     <label for="firstName">
                       First Name
                     </label>
@@ -1437,12 +1644,26 @@
                       name="firstName"
                       placeholder="First name"
                       autocomplete="given-name"
+                      minlength="2"
                       maxlength="80"
+                      pattern="[^\p{N}]+"
+                      aria-describedby="firstNameError"
                       required
                     />
+
+                    <p
+                      id="firstNameError"
+                      class="field-error"
+                      data-field-error-for="firstName"
+                      hidden
+                    ></p>
+
                   </div>
 
+                  <!-- LAST NAME -->
+
                   <div class="form-row">
+
                     <label for="lastName">
                       Last Name
                     </label>
@@ -1453,12 +1674,26 @@
                       name="lastName"
                       placeholder="Last name"
                       autocomplete="family-name"
+                      minlength="2"
                       maxlength="80"
+                      pattern="[^\p{N}]+"
+                      aria-describedby="lastNameError"
                       required
                     />
+
+                    <p
+                      id="lastNameError"
+                      class="field-error"
+                      data-field-error-for="lastName"
+                      hidden
+                    ></p>
+
                   </div>
 
+                  <!-- EMAIL -->
+
                   <div class="form-row">
+
                     <label for="email">
                       Email Address
                     </label>
@@ -1470,11 +1705,23 @@
                       placeholder="you@example.com"
                       autocomplete="email"
                       maxlength="254"
+                      aria-describedby="emailError"
                       required
                     />
+
+                    <p
+                      id="emailError"
+                      class="field-error"
+                      data-field-error-for="email"
+                      hidden
+                    ></p>
+
                   </div>
 
+                  <!-- PHONE -->
+
                   <div class="form-row">
+
                     <label for="phone">
                       Phone Number
                     </label>
@@ -1486,11 +1733,23 @@
                       placeholder="(555) 555-5555"
                       autocomplete="tel"
                       maxlength="30"
+                      aria-describedby="phoneError"
                       required
                     />
+
+                    <p
+                      id="phoneError"
+                      class="field-error"
+                      data-field-error-for="phone"
+                      hidden
+                    ></p>
+
                   </div>
 
+                  <!-- PASSWORD -->
+
                   <div class="form-row">
+
                     <label for="password">
                       Create Password
                     </label>
@@ -1503,16 +1762,28 @@
                       minlength="8"
                       maxlength="128"
                       autocomplete="new-password"
+                      aria-describedby="passwordError"
                       required
                     />
+
+                    <p
+                      id="passwordError"
+                      class="field-error"
+                      data-field-error-for="password"
+                      hidden
+                    ></p>
 
                     <p class="password-hint">
                       Use 8–128 characters.
                       Passwords must match.
                     </p>
+
                   </div>
 
+                  <!-- CONFIRM PASSWORD -->
+
                   <div class="form-row">
+
                     <label for="confirmPassword">
                       Confirm Password
                     </label>
@@ -1525,13 +1796,22 @@
                       minlength="8"
                       maxlength="128"
                       autocomplete="new-password"
+                      aria-describedby="confirmPasswordError"
                       required
                     />
+
+                    <p
+                      id="confirmPasswordError"
+                      class="field-error"
+                      data-field-error-for="confirmPassword"
+                      hidden
+                    ></p>
 
                     <label
                       class="password-toggle-row"
                       for="showPasswordToggle"
                     >
+
                       <input
                         type="checkbox"
                         id="showPasswordToggle"
@@ -1540,10 +1820,15 @@
                       <span>
                         Show password
                       </span>
+
                     </label>
+
                   </div>
 
+                  <!-- CITY -->
+
                   <div class="form-row">
+
                     <label for="city">
                       City
                     </label>
@@ -1555,10 +1840,22 @@
                       placeholder="Your city"
                       autocomplete="address-level2"
                       maxlength="80"
+                      aria-describedby="cityError"
                     />
+
+                    <p
+                      id="cityError"
+                      class="field-error"
+                      data-field-error-for="city"
+                      hidden
+                    ></p>
+
                   </div>
 
+                  <!-- STATE -->
+
                   <div class="form-row">
+
                     <label for="state">
                       State
                     </label>
@@ -1567,9 +1864,10 @@
                       id="state"
                       name="state"
                       autocomplete="address-level1"
-                      aria-describedby="stateHelp"
+                      aria-describedby="stateHelp stateError"
                       required
                     >
+
                       <option value="" selected disabled>
                         Select your enrollment state
                       </option>
@@ -1624,20 +1922,34 @@
                       <option value="WV">West Virginia</option>
                       <option value="WI">Wisconsin</option>
                       <option value="WY">Wyoming</option>
+
                     </select>
+
+                    <p
+                      id="stateError"
+                      class="field-error"
+                      data-field-error-for="state"
+                      hidden
+                    ></p>
 
                     <p
                       id="stateHelp"
                       class="password-hint"
                     >
                       Choose the state for your membership
-                      record. Founder enrollment uses the
-                      state saved on your account, and the
-                      founder state remains permanent.
+                      record.
+
+                      Founder enrollment uses the state saved
+                      on your account, and the founder state
+                      remains permanent.
                     </p>
+
                   </div>
 
+                  <!-- SPONSOR NAME -->
+
                   <div class="form-row full">
+
                     <label for="referralName">
                       Sponsor Display Name (optional)
                     </label>
@@ -1649,10 +1961,22 @@
                       placeholder="For your reference only; use the code below to link a sponsor"
                       maxlength="100"
                       autocomplete="off"
+                      aria-describedby="referralNameError"
                     />
+
+                    <p
+                      id="referralNameError"
+                      class="field-error"
+                      data-field-error-for="referralName"
+                      hidden
+                    ></p>
+
                   </div>
 
+                  <!-- REFERRAL CODE -->
+
                   <div class="form-row full">
+
                     <label for="referralCode">
                       Referral Code or Link (optional)
                     </label>
@@ -1665,23 +1989,37 @@
                       autocomplete="off"
                       autocapitalize="none"
                       spellcheck="false"
-                      aria-describedby="referralHelp"
+                      aria-describedby="referralHelp referralCodeError"
                       placeholder="Enter your sponsor's referral code or invitation link"
                     />
+
+                    <p
+                      id="referralCodeError"
+                      class="field-error"
+                      data-field-error-for="referralCode"
+                      hidden
+                    ></p>
 
                     <p
                       id="referralHelp"
                       class="password-hint"
                     >
-                      Only a verified referral code links
-                      your sponsor. Names and email
-                      addresses alone do not select a sponsor.
-                      Your sponsor cannot be changed after
-                      the referral is recorded.
+                      Only a verified referral code links your
+                      sponsor.
+
+                      Names and email addresses alone do not
+                      select a sponsor.
+
+                      Your sponsor cannot be changed after the
+                      referral is recorded.
                     </p>
+
                   </div>
 
+                  <!-- MEMBERSHIP INTEREST -->
+
                   <div class="form-row full">
+
                     <label for="interest">
                       Membership Interest
                     </label>
@@ -1689,8 +2027,10 @@
                     <select
                       id="interest"
                       name="interest"
+                      aria-describedby="interestError"
                       required
                     >
+
                       <option value="">
                         Select an option
                       </option>
@@ -1710,10 +2050,22 @@
                       <option value="need-more-info">
                         Need More Information
                       </option>
+
                     </select>
+
+                    <p
+                      id="interestError"
+                      class="field-error"
+                      data-field-error-for="interest"
+                      hidden
+                    ></p>
+
                   </div>
 
+                  <!-- MEMBER GOALS -->
+
                   <div class="form-row full">
+
                     <label for="goals">
                       What Interests You Most?
                     </label>
@@ -1722,27 +2074,44 @@
                       id="goals"
                       name="goals"
                       rows="4"
+                      aria-describedby="goalsError"
                       placeholder="Tell us what you want most from Card Leo Rewards"
                     ></textarea>
+
+                    <p
+                      id="goalsError"
+                      class="field-error"
+                      data-field-error-for="goals"
+                      hidden
+                    ></p>
+
                   </div>
+
                 </div>
 
+                <!-- ===========================================
+                     TERMS AND PRIVACY CONSENT
+                ============================================ -->
+
                 <div class="signup-consent">
+
                   <label for="agree">
+
                     <input
                       id="agree"
                       type="checkbox"
                       name="agreed"
                       value="true"
+                      aria-describedby="agreeError"
                       required
                     />
 
                     <span>
-                      I agree to be contacted about my
-                      Card Leo Rewards registration and
-                      understand payment is required to
-                      activate my membership and access
-                      the member portal.
+
+                      I agree to be contacted about my Card Leo
+                      Rewards registration and understand
+                      payment is required to activate my
+                      membership and access the member portal.
 
                       I also agree to the
 
@@ -1763,9 +2132,23 @@
                       >
                         Privacy Policy
                       </a>.
+
                     </span>
+
                   </label>
+
+                  <p
+                    id="agreeError"
+                    class="field-error"
+                    data-field-error-for="agree"
+                    hidden
+                  ></p>
+
                 </div>
+
+                <!-- ===========================================
+                     MEMBERSHIP PAYMENT SUMMARY
+                ============================================ -->
 
                 <div
                   class="payment-box"
@@ -1773,7 +2156,9 @@
                   data-payment-box
                   aria-label="Membership payment details"
                 >
+
                   <div class="payment-box-header">
+
                     <span class="payment-box-kicker">
                       Secure Membership Payment
                     </span>
@@ -1783,34 +2168,43 @@
                     </h3>
 
                     <p>
-                      Your account is created as pending
-                      first. You are then sent directly to
-                      Stripe Checkout. Your membership
-                      becomes active after Stripe confirms
-                      payment.
+                      Your account is created as pending first.
+
+                      You are then sent directly to Stripe
+                      Checkout.
+
+                      Your membership becomes active after
+                      Stripe confirms payment.
                     </p>
+
                   </div>
 
                   <div class="payment-items">
+
                     <div class="payment-item">
+
                       <div>
+
                         <strong>
                           One-Time Activation Fee
                         </strong>
 
                         <span>
-                          Required to activate your
-                          member account.
+                          Required to activate your member account.
                         </span>
+
                       </div>
 
                       <div class="payment-price">
                         $25.00
                       </div>
+
                     </div>
 
                     <div class="payment-item">
+
                       <div>
+
                         <strong>
                           Monthly Rewards Membership
                         </strong>
@@ -1819,16 +2213,21 @@
                           First charged on the next eligible
                           10th, then $20 monthly until canceled.
                         </span>
+
                       </div>
 
                       <div class="payment-price">
                         $20.00/mo
                       </div>
+
                     </div>
+
                   </div>
 
                   <div class="payment-total">
+
                     <div class="payment-total-row">
+
                       <span>
                         Secure Checkout
                       </span>
@@ -1836,66 +2235,102 @@
                       <strong>
                         $25 Today + $20 Monthly
                       </strong>
+
                     </div>
+
                   </div>
 
                   <div class="payment-note">
+
                     <strong>
                       Important:
                     </strong>
 
-                    your account remains pending until
-                    payment is verified by the server.
-                    Enrollment does not create referral
-                    rewards or a pool contribution.
-                    Each qualifying paid $20 membership
-                    period is processed under the program
-                    rules. A checkout return link alone
-                    does not activate membership.
+                    Your account remains pending until payment
+                    is verified by the server.
+
+                    Enrollment does not create referral rewards
+                    or a pool contribution.
+
+                    Each qualifying paid $20 membership period
+                    is processed under the program rules.
+
+                    A checkout return link alone does not
+                    activate membership.
+
                   </div>
+
                 </div>
+
+                <!-- ===========================================
+                     BILLING DISCLOSURE
+                ============================================ -->
 
                 <p
                   id="signup-billing-help"
                   class="password-hint"
                 >
+
                   This form is for regular membership.
-                  Founders use the separate founder signup
-                  page. The $25 enrollment fee is charged
-                  now; $20 monthly billing starts on the
-                  next eligible 10th shown at checkout.
+
+                  Founders use the separate founder signup page.
+
+                  The $25 enrollment fee is charged now;
+                  $20 monthly billing starts on the next
+                  eligible 10th shown at checkout.
+
                 </p>
 
                 <label
                   class="checkbox-row"
                   for="billingConsent"
                 >
+
                   <input
                     id="billingConsent"
                     name="billingConsent"
                     type="checkbox"
                     value="true"
+                    aria-describedby="billingConsentError"
                     required
                   />
 
                   <span>
+
                     I understand the $25 one-time enrollment
                     charge and authorize the $20 recurring
-                    monthly membership charge on the
-                    schedule shown at checkout until
-                    canceled through billing.
+                    monthly membership charge on the schedule
+                    shown at checkout until canceled through
+                    billing.
+
                   </span>
+
                 </label>
+
+                <p
+                  id="billingConsentError"
+                  class="field-error"
+                  data-field-error-for="billingConsent"
+                  hidden
+                ></p>
+
+                <!-- ===========================================
+                     SUBMIT BUTTON
+                ============================================ -->
 
                 <button
                   id="signupSubmitButton"
                   data-signup-submit
-                  disabled
                   type="submit"
                   class="btn btn-primary btn-full"
+                  disabled
                 >
                   Continue To Secure Payment
                 </button>
+
+                <!-- ===========================================
+                     ACCOUNT REGISTRATION STATUS
+                ============================================ -->
 
                 <div
                   id="signupStatus"
@@ -1907,24 +2342,37 @@
                 ></div>
 
                 <p class="signup-note">
+
                   Already registered?
 
                   <a href="/login.html">
                     Member Login
                   </a>
+
                 </p>
+
               </form>
+
             </div>
+
           </section>
+
         </div>
+
       </section>
+
     </main>
 
+    <!-- =========================================================
+         FOOTER
+    ========================================================== -->
+
     <footer class="site-footer">
+
       <div class="container footer-bottom">
+
         <p>
-          ©
-          <span data-year></span>
+          © <span data-year></span>
           Card Leo Rewards. All rights reserved.
         </p>
 
@@ -1934,17 +2382,26 @@
         >
           Back To Top ↑
         </a>
+
       </div>
+
     </footer>
+
   </div>
 
-  <!--
-    Display utilities only.
-    Regular signup and payment requests are handled by File 91.
-  -->
+  <!-- ===========================================================
+       DISPLAY UTILITIES AND FIELD VALIDATION
+
+       Network requests are handled by the signup controller.
+  ============================================================ -->
+
   <script>
     (() => {
       "use strict";
+
+      /* ========================================================
+         COPYRIGHT YEAR
+      ======================================================== */
 
       document
         .querySelectorAll("[data-year]")
@@ -1952,6 +2409,10 @@
           node.textContent =
             String(new Date().getFullYear());
         });
+
+      /* ========================================================
+         MOBILE NAVIGATION
+      ======================================================== */
 
       const menu =
         document.getElementById("menuToggle");
@@ -1970,6 +2431,7 @@
 
       menu.addEventListener(
         "click",
+
         () => {
           const open =
             nav.classList.toggle("is-open");
@@ -1983,10 +2445,9 @@
 
       nav.addEventListener(
         "click",
+
         event => {
-          if (
-            event.target.closest("a")
-          ) {
+          if (event.target.closest("a")) {
             close();
           }
         }
@@ -1994,10 +2455,9 @@
 
       document.addEventListener(
         "keydown",
+
         event => {
-          if (
-            event.key === "Escape"
-          ) {
+          if (event.key === "Escape") {
             close();
           }
         }
@@ -2005,14 +2465,369 @@
 
       window.addEventListener(
         "resize",
+
         () => {
-          if (
-            window.innerWidth > 980
-          ) {
+          if (window.innerWidth > 980) {
             close();
           }
         }
       );
+
+      /* ========================================================
+         FORM VALIDATION SETUP
+      ======================================================== */
+
+      const form =
+        document.getElementById("signupForm");
+
+      const fields =
+        Array.from(
+          form.querySelectorAll("[aria-describedby]")
+        ).filter(
+          field =>
+            document.getElementById(field.id + "Error")
+        );
+
+      const password =
+        document.getElementById("password");
+
+      const confirmPassword =
+        document.getElementById("confirmPassword");
+
+      const touched =
+        new Set();
+
+      /* ========================================================
+         INDIVIDUAL FIELD VALIDATION
+
+         Returns a specific error message for invalid information.
+      ======================================================== */
+
+      function fieldMessage(field) {
+        if (field.matches(":disabled")) {
+          return "";
+        }
+
+        const value =
+          field.id === "password" ||
+          field.id === "confirmPassword"
+
+            ? field.value
+
+            : field.value.trim();
+
+        /* ------------------------------------------------------
+           REQUIRED FIELD VALIDATION
+        ------------------------------------------------------ */
+
+        if (
+          field.validity.valueMissing ||
+
+          (
+            field.required &&
+            field.type !== "checkbox" &&
+            !value
+          )
+        ) {
+          const requiredMessages = {
+            firstName:
+              "First name is required.",
+
+            lastName:
+              "Last name is required.",
+
+            email:
+              "Email address is required.",
+
+            phone:
+              "Phone number is required.",
+
+            password:
+              "Create a password.",
+
+            confirmPassword:
+              "Confirm your password.",
+
+            state:
+              "Please select your enrollment state.",
+
+            interest:
+              "Please select your membership interest.",
+
+            agree:
+              "You must accept the terms and privacy policy.",
+
+            billingConsent:
+              "Accept the recurring membership billing acknowledgment.",
+
+            testingScenarioId:
+              "Select an active testing scenario.",
+
+            testingSlotNumber:
+              "Enter an unused member slot."
+          };
+
+          return (
+            requiredMessages[field.id] ||
+            "Complete this field."
+          );
+        }
+
+        /* ------------------------------------------------------
+           FIRST AND LAST NAME VALIDATION
+        ------------------------------------------------------ */
+
+        if (
+          field.id === "firstName" ||
+          field.id === "lastName"
+        ) {
+          const name =
+            field.id === "firstName"
+              ? "First name"
+              : "Last name";
+
+          if (/\p{N}/u.test(value)) {
+            return name + " cannot contain numbers.";
+          }
+
+          if (
+            value.length < 2 ||
+            value.length > 80
+          ) {
+            return name + " must contain 2–80 characters.";
+          }
+        }
+
+        /* ------------------------------------------------------
+           EMAIL VALIDATION
+        ------------------------------------------------------ */
+
+        if (
+          field.id === "email" &&
+
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/
+            .test(value)
+        ) {
+          return "Enter a valid email address.";
+        }
+
+        /* ------------------------------------------------------
+           PHONE NUMBER VALIDATION
+        ------------------------------------------------------ */
+
+        if (
+          field.id === "phone" &&
+          value
+        ) {
+          const digits =
+            value.replace(/\D/g, "");
+
+          if (
+            !/^[+\d\s().-]+$/.test(value) ||
+
+            digits.length < 10 ||
+
+            digits.length > 15
+          ) {
+            return "Enter a valid phone number.";
+          }
+        }
+
+        /* ------------------------------------------------------
+           PASSWORD LENGTH VALIDATION
+        ------------------------------------------------------ */
+
+        if (
+          field.id === "password" &&
+
+          (
+            field.value.length < field.minLength ||
+
+            field.value.length > 128
+          )
+        ) {
+          return (
+            "Use a password between " +
+            field.minLength +
+            " and 128 characters."
+          );
+        }
+
+        /* ------------------------------------------------------
+           PASSWORD CONFIRMATION
+        ------------------------------------------------------ */
+
+        if (
+          field.id === "confirmPassword" &&
+
+          field.value !== password.value
+        ) {
+          return "Passwords do not match.";
+        }
+
+        /* ------------------------------------------------------
+           NATIVE BROWSER VALIDATION
+        ------------------------------------------------------ */
+
+        return field.validity.valid
+
+          ? ""
+
+          : field.validationMessage;
+      }
+
+      /* ========================================================
+         DISPLAY FIELD ERRORS AND VALID STATES
+      ======================================================== */
+
+      function validateField(field) {
+        /*
+         * Remove the previous client validation result before
+         * evaluating the current value.
+         */
+
+        field.setCustomValidity("");
+
+        const reason =
+          fieldMessage(field);
+
+        const error =
+          document.getElementById(
+            field.id + "Error"
+          );
+
+        field.setCustomValidity(reason);
+
+        /* ------------------------------------------------------
+           INVALID FIELD — RED BORDER
+        ------------------------------------------------------ */
+
+        if (reason) {
+          field.setAttribute(
+            "aria-invalid",
+            "true"
+          );
+
+          field.removeAttribute(
+            "data-field-valid"
+          );
+
+        } else {
+
+          /* ----------------------------------------------------
+             VALID FIELD — GREEN BORDER
+          ---------------------------------------------------- */
+
+          field.removeAttribute(
+            "aria-invalid"
+          );
+
+          if (
+            !field.matches(":disabled") &&
+
+            (
+              field.type === "checkbox"
+
+                ? field.checked
+
+                : field.value.trim()
+            )
+          ) {
+            field.setAttribute(
+              "data-field-valid",
+              "true"
+            );
+
+          } else {
+
+            field.removeAttribute(
+              "data-field-valid"
+            );
+          }
+        }
+
+        /* ------------------------------------------------------
+           DISPLAY SPECIFIC ERROR MESSAGE
+        ------------------------------------------------------ */
+
+        error.textContent = reason;
+
+        error.hidden = !reason;
+      }
+
+      /* ========================================================
+         REVALIDATE WHEN USER EDITS A FIELD
+      ======================================================== */
+
+      function editField(field) {
+        touched.add(field);
+
+        validateField(field);
+
+        /*
+         * Changes to the original password also affect
+         * the confirmation password.
+         */
+
+        if (
+          field === password &&
+
+          touched.has(confirmPassword)
+        ) {
+          validateField(confirmPassword);
+        }
+      }
+
+      /* ========================================================
+         REAL-TIME VALIDATION EVENT LISTENERS
+      ======================================================== */
+
+      for (const field of fields) {
+
+        field.addEventListener(
+          "blur",
+
+          () => editField(field)
+        );
+
+        field.addEventListener(
+          "input",
+
+          () => editField(field)
+        );
+
+        field.addEventListener(
+          "change",
+
+          () => editField(field)
+        );
+
+        field.addEventListener(
+          "invalid",
+
+          () => editField(field)
+        );
+      }
+
+      /* ========================================================
+         VALIDATE ALL FIELDS BEFORE SUBMISSION
+      ======================================================== */
+
+      form.addEventListener(
+        "submit",
+
+        () => {
+          for (const field of fields) {
+            validateField(field);
+          }
+        },
+
+        true
+      );
+
+      /* ========================================================
+         SHOW AND HIDE PASSWORDS
+      ======================================================== */
 
       const toggle =
         document.getElementById(
@@ -2021,21 +2836,25 @@
 
       toggle.addEventListener(
         "change",
+
         () => {
-          for (
-            const id of [
-              "password",
-              "confirmPassword",
-            ]
-          ) {
+          for (const id of [
+            "password",
+            "confirmPassword"
+          ]) {
             document.getElementById(id).type =
+
               toggle.checked
+
                 ? "text"
+
                 : "password";
           }
         }
       );
+
     })();
   </script>
+
 </body>
 </html>

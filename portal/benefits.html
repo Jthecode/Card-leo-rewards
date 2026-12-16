@@ -1097,7 +1097,6 @@
     }
   </style>
 </head>
-
 <body>
 
   <div class="portal-shell">
@@ -1374,9 +1373,26 @@
             <ul class="info-list">
               <li id="accessMemberIdentifier">Member ID: Checking...</li>
               <li id="accessMemberStatus">AMT Status: Checking...</li>
+              <li id="accessMemberKeyStatus">Member key: Checking...</li>
+              <li id="accessProvisioningStatus">Membership activation: Checking...</li>
               <li id="accessSyncStatus">Offers: Checking...</li>
               <li id="redemptionStatus">Redemption: Checking...</li>
             </ul>
+
+            <div class="claim-actions" style="margin-top:12px">
+              <button
+                class="button button-secondary"
+                id="syncMembershipButton"
+                type="button"
+                disabled
+              >
+                Sync Membership
+              </button>
+            </div>
+
+            <p class="info-copy" id="accessSyncMessage" role="status">
+              Checking membership synchronization...
+            </p>
           </article>
 
           <article class="panel side-card">
@@ -1490,6 +1506,11 @@
         access: null,
         accessCatalog: null,
         redemption: null,
+        syncPreview: null,
+        syncPreviewError: "",
+        syncing: false,
+        syncBlocked: false,
+        redirecting: false,
 
         allOffers: [],
         visibleOffers: [],
@@ -1531,6 +1552,10 @@
         accessStatusCopy: document.getElementById("accessStatusCopy"),
         accessMemberIdentifier: document.getElementById("accessMemberIdentifier"),
         accessMemberStatus: document.getElementById("accessMemberStatus"),
+        accessMemberKeyStatus: document.getElementById("accessMemberKeyStatus"),
+        accessProvisioningStatus: document.getElementById("accessProvisioningStatus"),
+        syncMembershipButton: document.getElementById("syncMembershipButton"),
+        accessSyncMessage: document.getElementById("accessSyncMessage"),
         accessSyncStatus: document.getElementById("accessSyncStatus"),
         redemptionStatus: document.getElementById("redemptionStatus"),
 
@@ -1731,7 +1756,16 @@
           }
         });
 
-        const payload = await response.json().catch(() => ({}));
+        const payload = await response.json().catch(() => null);
+
+        if (!isObject(payload)) {
+          const error = new Error(
+            "The server returned an unreadable response. Please refresh or contact support."
+          );
+          error.status = response.ok ? 502 : response.status;
+          error.payload = {};
+          throw error;
+        }
 
         if (
           !response.ok ||
@@ -1754,6 +1788,8 @@
       }
 
       function redirectToLogin() {
+        state.redirecting = true;
+
         window.location.replace(
           "/login.html?next=" +
           encodeURIComponent(window.location.pathname)
@@ -1833,49 +1869,111 @@
       // ACCESS STATUS
       // ============================================================
 
-      function renderAccessStatus() {
+      function getAccessSyncState() {
+        const preview = state.syncPreview;
         const access = state.access || {};
-        const catalog = state.accessCatalog || {};
-        const redemption = state.redemption || {};
-
-        const loaded = catalog.loaded === true;
 
         const amtStatus = normalizeText(
+          preview?.access?.member_status ||
           access.amt_member_status ||
           access.amtMemberStatus ||
           state.member?.accessMemberStatus ||
           state.member?.access_member_status,
-          "Pending"
-        );
+          "pending"
+        ).toUpperCase();
+
+        const desired = normalizeText(
+          preview?.desired_access_status
+        ).toUpperCase();
+
+        const suspended = [
+          "SUSPEND", "SUSPENDED", "CLOSED", "INACTIVE", "DISABLED"
+        ].includes(amtStatus);
+
+        const providerReady =
+          amtStatus === "OPEN" &&
+          (
+            preview
+              ? preview.access?.perks_ready === true
+              : access.amt_perks_ready === true
+          );
+
+        const pending =
+          state.syncBlocked ||
+          amtStatus === "SYNC_PENDING";
+
+        const keyAvailable =
+          typeof preview?.access?.member_key_available === "boolean"
+            ? preview.access.member_key_available
+            : null;
+
+        return {
+          amtStatus,
+          desired,
+          suspended,
+          providerReady,
+          pending,
+          keyAvailable,
+          eligible: desired === "OPEN",
+          configured:
+            preview?.configuration?.valid === true &&
+            preview?.configuration?.enabled === true
+        };
+      }
+
+      function renderAccessStatus() {
+        const access = state.access || {};
+        const catalog = state.accessCatalog || {};
+        const redemption = state.redemption || {};
+        const sync = getAccessSyncState();
+
+        const loaded = catalog.loaded === true;
+        const blocked = sync.suspended || sync.desired === "SUSPEND";
+        const ready = loaded && !blocked;
 
         const identifier = normalizeText(
+          state.syncPreview?.access?.member_customer_identifier ||
           access.member_identifier ||
           access.member_customer_identifier
         );
-
-        const suspended = ["SUSPEND", "SUSPENDED"]
-          .includes(amtStatus.toUpperCase());
-
-        const ready = loaded && !suspended;
 
         els.accessMemberIdentifier.textContent =
           `Member ID: ${identifier || "Pending"}`;
 
         els.accessMemberStatus.textContent =
-          `AMT Status: ${amtStatus}`;
+          `AMT Status: ${titleCase(sync.amtStatus)}`;
+
+        els.accessMemberKeyStatus.textContent =
+          sync.keyAvailable === true
+            ? "Member key: Recorded"
+            : sync.keyAvailable === false
+              ? "Member key: Not recorded"
+              : "Member key: Unverified";
+
+        els.accessProvisioningStatus.textContent =
+          sync.pending
+            ? "Membership activation: Pending provider confirmation"
+            : sync.providerReady && !blocked
+              ? "Membership activation: Confirmed"
+              : blocked
+                ? "Membership activation: Suspended or ineligible"
+                : "Membership activation: Unconfirmed";
 
         els.accessSyncStatus.textContent = loaded
           ? `Offers: ${catalog.count ?? state.allOffers.length} loaded`
           : "Offers: Unavailable";
 
-        els.redemptionStatus.textContent = redemption.ready === true
-          ? "Direct redemption: Available for eligible offers"
-          : "Direct redemption: Unavailable";
+        els.redemptionStatus.textContent =
+          redemption.ready === true && !blocked
+            ? "Direct redemption: Available for eligible offers"
+            : "Direct redemption: Unavailable";
 
-        els.accessStatusCopy.textContent = suspended
-          ? "Your Access Perks membership is suspended. Contact Card Leo support."
+        els.accessStatusCopy.textContent = blocked
+          ? sync.eligible
+            ? "Your Card Leo membership is eligible. Synchronize your Access membership to request reactivation."
+            : "Your Access membership cannot currently redeem offers. Review your membership or contact support."
           : ready
-            ? "Your Access catalog is connected. Browse available offers below."
+            ? "Your Access catalog is connected. Membership activation and redemption status are shown separately."
             : normalizeText(
                 catalog.message,
                 "The Access catalog is temporarily unavailable."
@@ -1885,20 +1983,161 @@
           ? "badge is-green"
           : "badge is-red";
 
-        els.heroStatusBadge.textContent = suspended
-          ? "Access Suspended"
+        els.heroStatusBadge.textContent = blocked
+          ? "Access Restricted"
           : ready
-            ? "Benefits Active"
+            ? "Catalog Connected"
             : "Catalog Unavailable";
 
-        els.heroPortalStatus.textContent = suspended
-          ? "Suspended"
+        els.heroPortalStatus.textContent = blocked
+          ? "Restricted"
           : ready
             ? "Connected"
             : "Unavailable";
+
+        els.syncMembershipButton.disabled =
+          state.loading ||
+          state.syncing ||
+          sync.pending ||
+          !sync.eligible ||
+          !sync.configured ||
+          sync.providerReady;
+
+        els.syncMembershipButton.textContent = state.syncing
+          ? "Synchronizing..."
+          : "Sync Membership";
+
+        els.accessSyncMessage.textContent =
+          state.syncPreviewError ||
+          (
+            sync.pending
+              ? "Access must confirm the previous request before another import can be submitted."
+              : !state.syncPreview
+                ? "Membership synchronization status is unavailable. Refresh to check again."
+                : !sync.eligible
+                  ? "Your membership is not currently eligible for activation."
+                  : sync.providerReady
+                    ? sync.keyAvailable === false
+                      ? "Activation is confirmed. Card Leo support can verify the missing provider member key."
+                      : "Your Access membership is synchronized."
+                    : !sync.configured
+                      ? "Access synchronization configuration needs attention from Card Leo support."
+                      : "Select Sync Membership to request activation or reactivation of your eligible account."
+          );
       }
 
-      // ============================================================
+      async function refreshSyncPreview() {
+        state.syncPreview = null;
+        state.syncPreviewError = "";
+
+        try {
+          const preview = await fetchJson(API.syncMember);
+          const desired = normalizeText(preview.desired_access_status);
+
+          if (!["OPEN", "SUSPEND"].includes(desired)) {
+            throw new Error("Membership synchronization status is unavailable.");
+          }
+
+          state.syncPreview = preview;
+
+          if (
+            preview.access?.perks_ready === true &&
+            normalizeText(preview.access?.member_status).toUpperCase() === "OPEN"
+          ) {
+            state.syncBlocked = false;
+          }
+        } catch (error) {
+          if (error.status === 401) {
+            redirectToLogin();
+            return;
+          }
+
+          state.syncPreviewError =
+            "Unable to verify Access synchronization. Refresh or contact Card Leo support.";
+        }
+      }
+
+      async function syncMembership() {
+        const sync = getAccessSyncState();
+
+        if (
+          state.loading ||
+          state.syncing ||
+          sync.pending ||
+          !sync.eligible ||
+          !sync.configured ||
+          sync.providerReady
+        ) {
+          return;
+        }
+
+        state.syncing = true;
+        renderAccessStatus();
+
+        let feedback = "";
+        let feedbackType = "warning";
+
+        try {
+          // The authenticated server determines identity and eligibility.
+          // Never submit a browser-selected member ID or provider key.
+          const result = await fetchJson(API.syncMember, {
+            method: "POST",
+            body: JSON.stringify({ action: "open" })
+          });
+
+          if (
+            result.access?.pending === true ||
+            result.code === "ACCESS_AMT_IMPORT_PENDING"
+          ) {
+            state.syncBlocked = true;
+            feedback = "Access is processing your membership. Provider confirmation is pending.";
+          } else if (
+            ["ACCESS_SYNC_COMPLETE", "ACCESS_ALREADY_SYNCED"].includes(result.code) &&
+            result.access?.perks_ready === true
+          ) {
+            feedback = "Access membership synchronization confirmed. Refreshing your benefits.";
+            feedbackType = "success";
+          } else {
+            feedback = "Membership synchronization has not been confirmed.";
+          }
+
+        } catch (error) {
+          if (error.status === 401) {
+            redirectToLogin();
+            return;
+          }
+
+          const failure = unwrap(error.payload || {});
+
+          if (
+            failure.access?.pending === true ||
+            [
+              "ACCESS_SYNC_PENDING_REVIEW",
+              "ACCESS_SYNC_REVIEW_REQUIRED",
+              "ACCESS_MEMBER_KEY_STORAGE_REQUIRED",
+              "ACCESS_MEMBER_KEY_MISMATCH"
+            ].includes(failure.code)
+          ) {
+            state.syncBlocked = true;
+            feedback = "Your membership requires provider confirmation. Please contact Card Leo support.";
+          } else {
+            feedback = normalizeText(
+              error.message,
+              "Unable to synchronize your membership. Please contact support."
+            );
+            feedbackType = "error";
+          }
+        } finally {
+          state.syncing = false;
+          if (!state.redirecting) {
+            await loadPortalBenefits();
+            if (feedback) {
+              showBanner(feedback, feedbackType);
+            }
+          }
+        }
+      }
+            // ============================================================
       // OFFER IDENTIFICATION
       // ============================================================
 
@@ -2403,7 +2642,13 @@
       }
 
       function canClaimOffer(offer) {
-        return state.accessCatalog?.loaded === true &&
+        const sync = getAccessSyncState();
+
+        return !state.loading &&
+          !state.syncing &&
+          !sync.suspended &&
+          sync.desired !== "SUSPEND" &&
+          state.accessCatalog?.loaded === true &&
           state.redemption?.ready === true &&
           offer?.claimable === true;
       }
@@ -3018,8 +3263,7 @@
       // ============================================================
       // MEMBER-SPECIFIC REDEMPTION MATERIAL
       // ============================================================
-
-      function getReturnedQrImage(redemption) {
+            function getReturnedQrImage(redemption) {
         return safeRedemptionUrl(
           redemption?.qrCode,
           true
@@ -3299,20 +3543,63 @@
           }
 
           const returned = unwrap(error.payload || {});
+          const code = normalizeText(returned.code);
 
           if (returned.redemption) {
-            renderClaimResult(returned.redemption);
+            // A failed request may contain descriptive instructions, but its
+            // returned material is never displayed as a successful claim.
+            renderClaimResult({
+              ...returned.redemption,
+              ready: false
+            });
+          }
 
-          } else if (result) {
-            result.textContent =
-              error.message ||
-              "Unable to claim this offer right now.";
+          const membershipError = [
+            "ACCESS_MEMBER_SUSPENDED",
+            "ACCESS_MEMBER_IDENTIFIER_REQUIRED",
+            "ACCESS_MEMBER_KEY_REQUIRED",
+            "ACCESS_OFFERS_MEMBER_KEY_REQUIRED",
+            "ACCESS_MEMBER_KEY_MISMATCH",
+            "ACCESS_SYNC_PENDING_REVIEW",
+            "ACCESS_AMT_IMPORT_PENDING",
+            "MEMBER_SNAPSHOT_CHANGED"
+          ].includes(code);
+
+          const message = membershipError
+            ? "Access could not verify your membership for redemption. Refresh your benefits and review Membership Activation in the Access Perks Status panel."
+            : normalizeText(
+                error.message,
+                "Unable to claim this offer right now."
+              );
+
+          if (result) {
+            const notice = document.createElement("p");
+            notice.className = "status-state";
+            notice.textContent = message;
+
+            if (returned.redemption) {
+              result.appendChild(notice);
+            } else {
+              result.textContent = message;
+            }
+          }
+
+          if (membershipError) {
+            state.redemption = {
+              ...(state.redemption || {}),
+              ready: false
+            };
+            renderAccessStatus();
           }
 
           if (button) {
-            button.disabled = false;
-            button.textContent = "Try Again";
+            button.disabled = membershipError;
+            button.textContent = membershipError
+              ? "Membership Review Required"
+              : "Try Again";
           }
+
+          showBanner(message, "warning");
 
         } finally {
           state.claiming = false;
@@ -3327,11 +3614,14 @@
         if (state.loading) return;
 
         state.loading = true;
+        state.syncPreview = null;
+        state.syncPreviewError = "";
 
         closeModal();
 
         els.refreshButton.disabled = true;
         els.searchButton.disabled = true;
+        els.syncMembershipButton.disabled = true;
 
         showBanner(
           "Loading your member account and Access catalog..."
@@ -3408,7 +3698,8 @@
               access.memberStatus ||
               "pending",
 
-            perks_ready: loaded,
+            // Catalog availability and AMT provisioning are separate fields.
+            perks_ready: access.amt_perks_ready === true,
             ready: loaded
           };
 
@@ -3600,10 +3891,22 @@
           `;
 
         } finally {
+          if (!state.redirecting) {
+            await refreshSyncPreview();
+          }
+
           state.loading = false;
 
           els.refreshButton.disabled = false;
           els.searchButton.disabled = false;
+
+          if (!state.redirecting) {
+            renderAccessStatus();
+
+            if (state.accessCatalog?.loaded === true) {
+              applyFilters();
+            }
+          }
         }
       }
 
@@ -3705,6 +4008,9 @@
 
         els.refreshButton
           .addEventListener("click", loadPortalBenefits);
+
+        els.syncMembershipButton
+          .addEventListener("click", syncMembership);
 
         els.searchInput.addEventListener("keydown", event => {
           if (event.key === "Enter") {

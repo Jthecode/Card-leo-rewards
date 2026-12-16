@@ -18,6 +18,8 @@
 // - Concurrent request protection
 // - Secure Supabase status updates
 // - Provider HTTP error diagnostics
+// - Confirmed Access member key persistence
+// - Stable member identifiers and safe member key availability reporting
 //
 // ============================================================
 
@@ -67,6 +69,19 @@ const text = (value) =>
 
 const status = (value) =>
   text(value).toUpperCase();
+
+function memberKey(value) {
+  return typeof value === "number"
+    ? text(String(value))
+    : text(value);
+}
+
+function savedIdentifier(member) {
+  return text(
+    member.access_member_identifier ||
+    member.member_customer_identifier
+  );
+}
 
 // ============================================================
 // JSON RESPONSE
@@ -131,6 +146,10 @@ function safeMember(member) {
 
     access_member_status:
       text(member.access_member_status),
+
+    // Report availability without returning the provider member key.
+    access_member_key_available:
+      Boolean(memberKey(member.access_member_key)),
 
     access_perks_ready:
       member.access_perks_ready === true,
@@ -334,6 +353,21 @@ async function compareAndSave(
     "payment_status",
   ];
 
+  // Optional legacy columns are compared when present in the selected row.
+  // A provider key must never be overwritten by a concurrent stale snapshot.
+  for (const key of [
+    "access_member_key",
+    "member_customer_identifier",
+    "access_perks_ready",
+    "access_synced_at",
+    "account_status",
+    "approval_status",
+  ]) {
+    if (Object.hasOwn(before, key)) {
+      fields.push(key);
+    }
+  }
+
   for (const key of fields) {
     query =
       before[key] == null
@@ -376,6 +410,8 @@ function sameMemberState(
     "membership_status",
     "payment_status",
     "access_member_status",
+    "account_status",
+    "approval_status",
   ];
 
   const sameStatuses = fields.every(
@@ -385,14 +421,22 @@ function sameMemberState(
   );
 
   const sameIdentifier =
-    text(member.access_member_identifier) ===
-    text(
-      context.member.access_member_identifier
-    );
+    savedIdentifier(member) ===
+    text(context.member.access_member_identifier);
+
+  const sameKey =
+    memberKey(member.access_member_key) ===
+    memberKey(context.member.access_member_key);
+
+  const sameReadiness =
+    (member.access_perks_ready === true) ===
+    (context.member.access_perks_ready === true);
 
   return (
     sameStatuses &&
-    sameIdentifier
+    sameIdentifier &&
+    sameKey &&
+    sameReadiness
   );
 }
 
@@ -675,6 +719,12 @@ export function createAccessSyncHandler({
 
           perks_ready:
             member.access_perks_ready === true,
+
+          member_key_available:
+            Boolean(memberKey(member.access_member_key)),
+
+          member_key_storage_configured:
+            Object.hasOwn(member, "access_member_key"),
         },
 
         configuration: {
@@ -788,6 +838,11 @@ export function createAccessSyncHandler({
         client,
         member,
         {
+          // Persist the customer identifier before sending any import so
+          // a retry continues to address the same Access member.
+          access_member_identifier:
+            identifier,
+
           access_sync_error:
             IN_PROGRESS,
 
@@ -814,8 +869,10 @@ export function createAccessSyncHandler({
       //
       // ======================================================
 
-      const result =
-        await synchronize(
+      let result;
+
+      try {
+        result = await synchronize(
           {
             id: locked.id,
           },
@@ -823,6 +880,15 @@ export function createAccessSyncHandler({
             timeoutMs: 20000,
           }
         );
+      } catch {
+        // A thrown transport error may follow a submitted import.
+        // Keep the request pending for provider reconciliation.
+        result = {
+          success: false,
+          pending: true,
+          snapshot: {},
+        };
+      }
 
       const snapshot =
         result?.snapshot || {};
@@ -831,7 +897,15 @@ export function createAccessSyncHandler({
       // VERIFY PROVIDER CONFIRMATION
       // ======================================================
 
-      const confirmed =
+      const providerKey = memberKey(
+        snapshot.access_member_key
+      );
+
+      const existingKey = memberKey(
+        locked.access_member_key
+      );
+
+      const providerConfirmed =
         result?.success === true &&
 
         result?.pending !== true &&
@@ -844,9 +918,27 @@ export function createAccessSyncHandler({
           snapshot.access_member_identifier
         ) === identifier &&
 
-        Boolean(
-          snapshot.access_synced_at
+        snapshot.access_perks_ready ===
+          (desired === OPEN_STATUS) &&
+
+        Number.isFinite(
+          Date.parse(snapshot.access_synced_at)
         );
+
+      const keyStorageMissing =
+        providerConfirmed &&
+        Boolean(providerKey) &&
+        !Object.hasOwn(locked, "access_member_key");
+
+      const keyConflict =
+        providerConfirmed &&
+        Boolean(providerKey && existingKey) &&
+        providerKey !== existingKey;
+
+      const confirmed =
+        providerConfirmed &&
+        !keyStorageMissing &&
+        !keyConflict;
 
       // ======================================================
       // RECHECK ELIGIBILITY BEFORE DATABASE UPDATE
@@ -877,15 +969,43 @@ export function createAccessSyncHandler({
       // PROCESS PROVIDER RESPONSE
       // ======================================================
 
+      const errorCode = safeErrorCode(
+        result?.error?.code
+      );
+
+      const uncertainRequest =
+        ["ACCESS_AMT_TIMEOUT", "ACCESS_AMT_NETWORK_ERROR"]
+          .includes(errorCode);
+
       const pending =
-        result?.pending === true;
+        !confirmed &&
+        (
+          result?.pending === true ||
+          result?.success === true ||
+          uncertainRequest ||
+          keyStorageMissing ||
+          keyConflict
+        );
 
       const failureCode =
         pending
           ? PENDING
-          : safeErrorCode(
-              result?.error?.code
-            );
+          : errorCode;
+
+      const providerStatus =
+        errorCode === "ACCESS_AMT_REQUEST_FAILED" &&
+        Number.isInteger(result?.error?.status) &&
+        result.error.status >= 400 &&
+        result.error.status <= 599
+          ? result.error.status
+          : null;
+
+      // Persist only sanitized diagnostic information.
+      const savedError = pending
+        ? PENDING
+        : providerStatus
+          ? `${failureCode} (HTTP ${providerStatus})`
+          : failureCode;
 
       const failedStatus =
         status(
@@ -906,6 +1026,12 @@ export function createAccessSyncHandler({
         ? {
             access_member_identifier:
               identifier,
+
+            // Save an actual returned provider key only. An omitted key
+            // leaves any previously stored key in place.
+            ...(providerKey
+              ? { access_member_key: providerKey }
+              : {}),
 
             access_member_status:
               desired,
@@ -936,7 +1062,7 @@ export function createAccessSyncHandler({
               false,
 
             access_sync_error:
-              failureCode,
+              savedError,
 
             updated_at:
               now(),
@@ -991,6 +1117,12 @@ export function createAccessSyncHandler({
 
           perks_ready:
             saved.access_perks_ready === true,
+
+          member_key_available:
+            Boolean(memberKey(saved.access_member_key)),
+
+          member_key_storage_configured:
+            Object.hasOwn(saved, "access_member_key"),
         },
       };
 
@@ -1013,11 +1145,31 @@ export function createAccessSyncHandler({
       // ======================================================
 
       if (pending) {
+        if (keyStorageMissing) {
+          return reply(
+            res,
+            503,
+            "ACCESS_MEMBER_KEY_STORAGE_REQUIRED",
+            "Provider confirmation was received, but the member key storage column is unavailable. Reconciliation is required before retrying.",
+            details
+          );
+        }
+
+        if (keyConflict) {
+          return reply(
+            res,
+            409,
+            "ACCESS_MEMBER_KEY_MISMATCH",
+            "Access returned a different member key. Provider reconciliation is required before retrying.",
+            details
+          );
+        }
+
         return reply(
           res,
           202,
           PENDING,
-          "Access accepted the import. Provider confirmation is pending.",
+          "Access synchronization requires provider confirmation before retrying.",
           details
         );
       }
@@ -1031,22 +1183,6 @@ export function createAccessSyncHandler({
       // provider response contents.
       //
       // ======================================================
-
-      const providerStatus =
-        failureCode ===
-          "ACCESS_AMT_REQUEST_FAILED" &&
-
-        Number.isInteger(
-          result?.error?.status
-        ) &&
-
-        result.error.status >= 400 &&
-
-        result.error.status <= 599
-
-          ? result.error.status
-
-          : null;
 
       // ======================================================
       // VERCEL RUNTIME DIAGNOSTICS

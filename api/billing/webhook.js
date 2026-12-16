@@ -15,6 +15,11 @@
  * Founder purchase:
  * File 6 verifies $1,000 and its reserved state seat.
  *
+ * Access membership:
+ * Persist the permanent customer identifier and a confirmed provider member key.
+ * Coordinate imports with the authenticated Access synchronization endpoint.
+ * Membership payment and provider confirmation are recorded separately.
+ *
  * No payouts, refunds, team deletion, signup creation,
  * or email matching happen here.
  *
@@ -42,6 +47,17 @@ const subId = object =>
     object?.subscription ||
     object?.parent?.subscription_details?.subscription
   );
+
+const ACCESS_IN_PROGRESS =
+  "ACCESS_SYNC_IN_PROGRESS";
+
+const ACCESS_PENDING =
+  "ACCESS_AMT_IMPORT_PENDING";
+
+const memberKey = value =>
+  typeof value === "number"
+    ? text(String(value))
+    : text(value);
 
 const BLOCKED = new Set([
   "blocked",
@@ -344,6 +360,26 @@ export function createBillingWebhookHandler({
       ? query.is("updated_at", null)
       : query.eq("updated_at", row.updated_at);
 
+    for (const key of [
+      "status",
+      "payment_status",
+      "membership_status",
+      "account_status",
+      "approval_status",
+      "access_member_identifier",
+      "access_member_key",
+      "access_member_status",
+      "access_perks_ready",
+      "access_sync_error",
+      "access_synced_at",
+    ]) {
+      if (Object.hasOwn(row, key)) {
+        query = row[key] == null
+          ? query.is(key, null)
+          : query.eq(key, row[key]);
+      }
+    }
+
     const saved = await read(
       query.select("*").maybeSingle()
     );
@@ -578,68 +614,196 @@ export function createBillingWebhookHandler({
       getAccess()
     );
 
-    const member = {
-      ...row,
+    const identifier =
+      text(row.access_member_identifier) ||
+      access.buildMemberCustomerIdentifier(row);
 
-      access_member_identifier:
-        row.access_member_identifier ||
-        access.buildMemberCustomerIdentifier(row),
-    };
+    if (!identifier) {
+      throw retry("ACCESS_MEMBER_IDENTIFIER_REQUIRED");
+    }
+
+    // Coordinate with the manual sync route and earlier webhook attempts.
+    // An import with an unknown outcome must be reconciled by the provider.
+    if (
+      [ACCESS_IN_PROGRESS, ACCESS_PENDING].includes(
+        text(row.access_sync_error)
+      ) ||
+      text(row.access_member_status).toUpperCase() === "SYNC_PENDING"
+    ) {
+      throw retry("ACCESS_SYNC_PENDING_REVIEW");
+    }
+
+    // A replay of the same settled membership does not submit a second import.
+    if (
+      text(row.access_member_status).toUpperCase() === desired &&
+      row.access_perks_ready === (desired === "OPEN") &&
+      text(row.access_member_identifier) === identifier &&
+      Number.isFinite(Date.parse(row.access_synced_at)) &&
+      !row.access_sync_error
+    ) {
+      return desired;
+    }
+
+    // Persist the identifier and claim synchronization before contacting Access.
+    const locked = await compareAndSave(
+      client,
+      row,
+      {
+        access_member_identifier: identifier,
+        access_sync_error: ACCESS_IN_PROGRESS,
+      }
+    );
 
     let snapshot;
+    let providerConfirmed = false;
 
     try {
       const result = await bounded(
         desired === "OPEN"
-          ? access.syncMemberToAccessAmt(member)
-          : access.suspendMemberInAccessAmt(member)
+          ? access.syncMemberToAccessAmt(locked, {
+              timeoutMs: Math.max(1, timeoutMs - 100),
+            })
+          : access.suspendMemberInAccessAmt(locked, {
+              timeoutMs: Math.max(1, timeoutMs - 100),
+            })
       );
 
       // An accepted-but-pending import is not confirmation.
       snapshot = access.buildAccessMemberSnapshot(
-        member,
+        locked,
         result
       );
 
+      providerConfirmed = true;
+
       if (
-        snapshot.access_member_status !==
-          desired ||
-        snapshot.access_perks_ready !==
-          (desired === "OPEN")
+        snapshot.access_member_identifier !== identifier ||
+        snapshot.access_member_status !== desired ||
+        snapshot.access_perks_ready !== (desired === "OPEN") ||
+        !Number.isFinite(Date.parse(snapshot.access_synced_at))
       ) {
-        throw review();
+        throw retry("ACCESS_AMT_RESULT_INVALID");
       }
-    } catch {
+
+      const returnedKey = memberKey(snapshot.access_member_key);
+      const existingKey = memberKey(locked.access_member_key);
+
+      if (
+        returnedKey &&
+        !Object.hasOwn(locked, "access_member_key")
+      ) {
+        throw retry("ACCESS_MEMBER_KEY_STORAGE_REQUIRED");
+      }
+
+      if (
+        returnedKey &&
+        existingKey &&
+        returnedKey !== existingKey
+      ) {
+        throw retry("ACCESS_MEMBER_KEY_MISMATCH");
+      }
+
+      // Check the current eligibility again before saving an OPEN confirmation.
+      const latest = await bounded(
+        getEntitlements(locked.id)
+      );
+
+      if (
+        latest?.member?.id !== locked.id ||
+        typeof latest.entitlements?.canUseBenefits !== "boolean" ||
+        (!forceReview &&
+          (latest.entitlements.canUseBenefits ? "OPEN" : "SUSPEND") !== desired)
+      ) {
+        throw retry("ACCESS_SYNC_REVIEW_REQUIRED");
+      }
+    } catch (error) {
+      // Known provider rejections and pre-submission configuration/validation
+      // errors can be retried. Ambiguous outcomes must not be resubmitted.
+      const code = text(error?.code);
+      const httpStatus = error?.status;
+      const rejected =
+        code === "ACCESS_AMT_REQUEST_FAILED" &&
+        Number.isInteger(httpStatus) &&
+        httpStatus >= 400 &&
+        httpStatus < 500 &&
+        httpStatus !== 408;
+
+      const preSubmissionFailure = [
+        "ACCESS_AMT_DISABLED",
+        "ACCESS_AMT_TOKEN_MISSING",
+        "ACCESS_AMT_URL_INVALID",
+        "ACCESS_AMT_URL_NOT_ALLOWED",
+        "ACCESS_AMT_PAYLOAD_REQUIRED",
+        "ACCESS_AMT_MEMBER_PAYLOAD_INVALID",
+        "ACCESS_MEMBER_EMAIL_REQUIRED",
+        "ACCESS_MEMBER_IDENTIFIER_INVALID",
+        "ACCESS_MEMBER_IDENTIFIER_TOO_LONG",
+        "ACCESS_MEMBER_STATUS_INVALID",
+        "ACCESS_MEMBERSHIP_NOT_ELIGIBLE",
+        "ACCESS_ELIGIBILITY_UNAVAILABLE",
+        "ACCESS_SIGNUP_ID_REQUIRED",
+      ].includes(code);
+
+      const canRetry =
+        !providerConfirmed &&
+        (rejected || preSubmissionFailure);
+
+      const failureCode =
+        rejected
+          ? `ACCESS_AMT_REQUEST_FAILED (HTTP ${httpStatus})`
+          : preSubmissionFailure
+            ? code
+            : ACCESS_PENDING;
+
+      const preserveSuspended =
+        text(locked.access_member_status).toUpperCase() === "SUSPEND";
+
       await compareAndSave(
         client,
-        row,
+        locked,
         {
-          access_member_identifier:
-            member.access_member_identifier,
-
           access_perks_ready: false,
 
           access_member_status:
-            "sync_pending",
+            preserveSuspended
+              ? "SUSPEND"
+              : canRetry
+                ? "sync_failed"
+                : "sync_pending",
 
           access_sync_error:
-            "Access synchronization needs retry or provisioning confirmation.",
+            canRetry ? failureCode : ACCESS_PENDING,
         }
       );
 
+      if (
+        code === "ACCESS_MEMBER_KEY_STORAGE_REQUIRED" ||
+        code === "ACCESS_MEMBER_KEY_MISMATCH"
+      ) {
+        throw retry(code);
+      }
+
       throw retry(
-        "ACCESS_SYNC_RETRY_REQUIRED"
+        canRetry
+          ? "ACCESS_SYNC_RETRY_REQUIRED"
+          : "ACCESS_SYNC_PENDING_REVIEW"
       );
     }
 
-    // Save only required fields in the existing member schema.
-    // Never fall back to status-only activation.
+    // The member key is only stored if the provider actually returned it.
+    // Omitting the key preserves a previously stored provider-issued value.
+    const returnedKey = memberKey(snapshot.access_member_key);
+
     await compareAndSave(
       client,
-      row,
+      locked,
       {
         access_member_identifier:
           snapshot.access_member_identifier,
+
+        ...(returnedKey
+          ? { access_member_key: returnedKey }
+          : {}),
 
         access_member_status:
           snapshot.access_member_status,
@@ -649,6 +813,15 @@ export function createBillingWebhookHandler({
 
         access_synced_at:
           snapshot.access_synced_at,
+
+        ...(Object.hasOwn(locked, "access_suspended_at")
+          ? {
+              access_suspended_at:
+                desired === "SUSPEND"
+                  ? snapshot.access_synced_at
+                  : null,
+            }
+          : {}),
 
         access_sync_error: null,
       }
@@ -678,6 +851,7 @@ export function createBillingWebhookHandler({
     const blocked = [
       row.status,
       row.account_status,
+      row.approval_status,
     ].some(
       value =>
         BLOCKED.has(
@@ -946,6 +1120,7 @@ export function createBillingWebhookHandler({
     const blocked = [
       row.status,
       row.account_status,
+      row.approval_status,
     ].some(
       value =>
         BLOCKED.has(
@@ -953,36 +1128,40 @@ export function createBillingWebhookHandler({
         )
     );
 
-    const saved = await compareAndSave(
-      client,
-      row,
-      {
-        ...(blocked
-          ? {}
-          : {
-              status: forceReview
-                ? "suspended"
-                : state.active
-                  ? "active"
-                  : "inactive",
-            }),
+    const patch = {
+      ...(blocked
+        ? {}
+        : {
+            status: forceReview
+              ? "suspended"
+              : state.active
+                ? "active"
+                : "inactive",
+          }),
 
-        payment_status:
-          state.paymentStatus,
+      payment_status:
+        state.paymentStatus,
 
-        membership_status:
-          state.active
-            ? "active"
-            : "inactive",
+      membership_status:
+        state.active
+          ? "active"
+          : "inactive",
 
-        // Clear readiness immediately when access is denied.
-        ...(!state.active
-          ? {
-              access_perks_ready: false,
-            }
-          : {}),
-      }
-    );
+      // Clear readiness immediately when access is denied.
+      ...(!state.active
+        ? {
+            access_perks_ready: false,
+          }
+        : {}),
+    };
+
+    // Avoid changing the row version on identical Stripe retries while another
+    // synchronization owns the member lock.
+    const saved = Object.entries(patch).some(
+      ([key, value]) => row[key] !== value
+    )
+      ? await compareAndSave(client, row, patch)
+      : row;
 
     const accessStatus =
       await reconcileAccess(

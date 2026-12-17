@@ -1,3 +1,4 @@
+
 // api/access/offer.js
 
 // ============================================================
@@ -23,6 +24,8 @@
 import {
   normalizeAccessOffer,
   sanitizeAccessOfferForPortal,
+  resolveAccessOffersMemberKey,
+  normalizeBoolean,
 } from "../../lib/access-offers.js";
 
 import {
@@ -60,6 +63,32 @@ function isObject(value) {
     typeof value === "object" &&
     !Array.isArray(value)
   );
+}
+
+// ============================================================
+// ACCESS MEMBER IDENTIFIERS
+// ============================================================
+
+function getAccessCustomerIdentifier(member) {
+  return text(
+    member?.access_member_identifier ||
+    member?.member_customer_identifier
+  );
+}
+
+function getStoredMemberKey(member) {
+  return resolveAccessOffersMemberKey(member, {
+    allowCustomerIdentifier: false,
+  });
+}
+
+function validRedemptionIdentifier(value) {
+  const identifier = text(value);
+
+  return Boolean(identifier) &&
+    identifier.length <= 256 &&
+    ![".", ".."].includes(identifier) &&
+    !/[\s\x00-\x1f\x7f]/.test(identifier);
 }
 
 function validOfferKey(value) {
@@ -133,8 +162,11 @@ function applyPrivateHeaders(res) {
   );
 
   res.setHeader("Pragma", "no-cache");
+
   res.setHeader("Expires", "0");
+
   res.setHeader("Vary", "Cookie, Authorization");
+
   res.setHeader("X-Content-Type-Options", "nosniff");
 }
 
@@ -225,6 +257,159 @@ function configuration(env) {
 }
 
 // ============================================================
+// DIRECT REDEMPTION READINESS
+// ============================================================
+
+// Match the request configuration accepted by redeem-offer.js.
+// Readiness describes whether a request can be attempted.
+// Only the redemption endpoint can issue provider material.
+
+function directRedemptionReady(env, member, offer) {
+  if (
+    !normalizeBoolean(
+      env.ACCESS_REDEMPTION_ENABLED,
+      false
+    )
+  ) {
+    return false;
+  }
+
+  const path = text(
+    env.ACCESS_REDEMPTION_ENDPOINT_PATH
+  );
+
+  const method = (
+    env.ACCESS_REDEMPTION_METHOD == null
+      ? "POST"
+      : text(env.ACCESS_REDEMPTION_METHOD)
+  ).toUpperCase();
+
+  if (
+    !path ||
+    path === "/" ||
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    /[\\?#\s]/.test(path) ||
+    path.split("/").some(
+      (part) => part === "." || part === ".."
+    ) ||
+    /[{}]/.test(
+      path
+        .replaceAll("{offer_key}", "")
+        .replaceAll("{offer_id}", "")
+        .replaceAll("{member_key}", "")
+    ) ||
+    !["POST", "PUT", "PATCH"].includes(method)
+  ) {
+    return false;
+  }
+
+  const memberField = text(
+    env.ACCESS_REDEMPTION_MEMBER_ID_FIELD
+  );
+
+  const fields = [
+    text(
+      env.ACCESS_REDEMPTION_OFFER_ID_FIELD
+    ),
+
+    memberField,
+
+    text(
+      env.ACCESS_REDEMPTION_PROGRAM_FIELD
+    ) || "program_customer_identifier",
+
+    text(
+      env.ACCESS_REDEMPTION_ORGANIZATION_FIELD
+    ) || "organization_customer_identifier",
+
+    text(
+      env.ACCESS_REDEMPTION_LOCATION_ID_FIELD ??
+      "location_id"
+    ),
+
+    text(
+      env.ACCESS_REDEMPTION_TYPE_FIELD ??
+      "redemption_type"
+    ),
+  ];
+
+  if (
+    fields.some(
+      (field) =>
+        !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(field)
+    ) ||
+    new Set(fields).size !== fields.length
+  ) {
+    return false;
+  }
+
+  const supports = text(
+    env.ACCESS_REDEMPTION_SUPPORTED_TYPES
+  )
+    .toLowerCase()
+    .split(",")
+    .some(
+      (type) => [
+        "code",
+        "barcode",
+        "qr",
+        "qrcode",
+        "qr_code",
+        "online",
+        "onlineurl",
+        "online_url",
+      ].includes(type.trim())
+    );
+
+  const fieldUsesKey = [
+    "member_key",
+    "memberkey",
+  ].includes(
+    memberField.toLowerCase()
+  );
+
+  const keyRequired =
+    fieldUsesKey ||
+    path.includes("{member_key}");
+
+  const memberKey =
+    resolveAccessOffersMemberKey(member, {
+      allowCustomerIdentifier: !keyRequired,
+    });
+
+  return (
+    supports &&
+
+    validRedemptionIdentifier(memberKey) &&
+
+    (
+      fieldUsesKey ||
+      validRedemptionIdentifier(
+        getAccessCustomerIdentifier(member)
+      )
+    ) &&
+
+    offer.active !== false &&
+
+    (
+      !offer.startsAt ||
+      Date.parse(offer.startsAt) <= Date.now()
+    ) &&
+
+    (
+      !offer.expiresAt ||
+      Date.parse(offer.expiresAt) > Date.now()
+    ) &&
+
+    Boolean(
+      offer.redeemable ||
+      offer.requiresClaim
+    )
+  );
+}
+
+// ============================================================
 // PROVIDER ERROR HANDLING
 // ============================================================
 
@@ -236,12 +421,15 @@ function providerFailure(providerStatus, body) {
 
     return failure(
       503,
+
       endpointMissing
         ? "ACCESS_OFFERS_ENDPOINT_UNAVAILABLE"
         : "ACCESS_OFFERS_SERVICE_UNAVAILABLE",
+
       endpointMissing
         ? "Card Leo support must verify the configured Access Offers endpoint."
         : "The Access Offers service is currently unavailable.",
+
       providerStatus
     );
   }
@@ -306,8 +494,11 @@ async function fetchMemberOffer(
   );
 
   url.searchParams.set("all_offers", "true");
+
   url.searchParams.set("page", "1");
+
   url.searchParams.set("per_page", "1");
+
   url.searchParams.set("sanitize_html", "true");
 
   const controller = new AbortController();
@@ -329,7 +520,9 @@ async function fetchMemberOffer(
       },
 
       signal: controller.signal,
+
       redirect: "error",
+
       cache: "no-store",
     });
 
@@ -595,7 +788,11 @@ function describeProviderLink(value, config) {
 // MAP ACCESS OFFER FOR CARD LEO PORTAL
 // ============================================================
 
-function mapOfferForPortal(raw, normalized) {
+function mapOfferForPortal(
+  raw,
+  normalized,
+  claimable
+) {
   const safe =
     sanitizeAccessOfferForPortal(normalized);
 
@@ -677,7 +874,7 @@ function mapOfferForPortal(raw, normalized) {
   return {
     ...safe,
 
-    // Offer identifiers
+    // Offer identifiers.
 
     id: offerKey,
 
@@ -687,7 +884,7 @@ function mapOfferForPortal(raw, normalized) {
 
     offer_key: offerKey,
 
-    // Offer information
+    // Offer information.
 
     name: safe.title,
 
@@ -696,13 +893,13 @@ function mapOfferForPortal(raw, normalized) {
     shortDescription:
       safe.shortDescription || "",
 
-    // Terms
+    // Terms.
 
     terms: safe.terms || "",
 
     termsAndConditions: safe.terms || "",
 
-    // Images and logos
+    // Images and logos.
 
     image,
 
@@ -716,7 +913,7 @@ function mapOfferForPortal(raw, normalized) {
 
     logo,
 
-    // Business information
+    // Business information.
 
     businessName: merchantName,
 
@@ -745,7 +942,7 @@ function mapOfferForPortal(raw, normalized) {
       locations,
     },
 
-    // Categories
+    // Categories.
 
     category: categoryName,
 
@@ -753,7 +950,7 @@ function mapOfferForPortal(raw, normalized) {
 
     categories: safe.categories || [],
 
-    // Locations and availability
+    // Locations and availability.
 
     locations,
 
@@ -763,7 +960,7 @@ function mapOfferForPortal(raw, normalized) {
 
     endDate: safe.expiresAt,
 
-    // Redemption information
+    // Redemption information.
 
     redemptionMethod:
       redemption.method || "",
@@ -787,7 +984,7 @@ function mapOfferForPortal(raw, normalized) {
 
     // Coupon issuance requires a separate authorized request.
 
-    claimable: false,
+    claimable,
 
     detailsUrl:
       `/portal/offer.html?offer_key=${encodeURIComponent(
@@ -847,6 +1044,7 @@ export function createAccessOfferHandler({
           "Please sign in before viewing this offer.",
           {
             authenticated: false,
+
             login: "/login.html",
           }
         );
@@ -1013,16 +1211,23 @@ export function createAccessOfferHandler({
         "status",
         "payment_status",
         "membership_status",
+        "approval_status",
+        "account_status",
         "access_member_status",
       ].some(
         (key) =>
           status(member[key]) !== status(identity[key])
       ) ||
+
       blocked.includes(
         status(member.account_status)
       ) ||
-      text(member.access_member_identifier) !==
-        text(identity.access_member_identifier)
+
+      getAccessCustomerIdentifier(member) !==
+        getAccessCustomerIdentifier(identity) ||
+
+      getStoredMemberKey(member) !==
+        getStoredMemberKey(identity)
     ) {
       return sendFailure(
         res,
@@ -1040,21 +1245,24 @@ export function createAccessOfferHandler({
       member.access_member_status
     ).toUpperCase();
 
-    const memberKey = text(
-      member.access_member_identifier
-    );
+    const providerMemberKey =
+      getStoredMemberKey(member);
 
-    if (
-      ["SUSPEND", "SUSPENDED"].includes(
-        memberStatus
-      ) ||
-      !memberKey
-    ) {
-      const suspended = [
-        "SUSPEND",
-        "SUSPENDED",
-      ].includes(memberStatus);
+    // Prefer the provider-issued key. Retain the established
+    // customer-identifier fallback for read-only catalog requests.
 
+    const memberKey =
+      resolveAccessOffersMemberKey(member);
+
+    const suspended = [
+      "SUSPEND",
+      "SUSPENDED",
+      "CLOSED",
+      "INACTIVE",
+      "DISABLED",
+    ].includes(memberStatus);
+
+    if (suspended || !memberKey) {
       return sendFailure(
         res,
         403,
@@ -1064,8 +1272,8 @@ export function createAccessOfferHandler({
           : "ACCESS_MEMBER_IDENTIFIER_MISSING",
 
         suspended
-          ? "Your Access Perks membership is suspended. Please contact Card Leo support."
-          : "Your Card Leo account is missing its permanent Access member identifier.",
+          ? "Your Access Perks membership is suspended or inactive. Please contact Card Leo support."
+          : "Your Card Leo account is missing its Access membership identity.",
 
         {
           authenticated: true,
@@ -1102,9 +1310,20 @@ export function createAccessOfferHandler({
         fetchImpl
       );
 
+      // ======================================================
+      // VERIFY DIRECT REDEMPTION READINESS
+      // ======================================================
+
+      const claimable = directRedemptionReady(
+        env,
+        member,
+        normalized
+      );
+
       const offer = mapOfferForPortal(
         raw,
-        normalized
+        normalized,
+        claimable
       );
 
       // ======================================================
@@ -1203,6 +1422,12 @@ export function createAccessOfferHandler({
             "pending",
 
           amtPerksReady: amtReady,
+
+          memberKeyAvailable:
+            Boolean(providerMemberKey),
+
+          directRedemptionReady:
+            claimable,
         },
 
         offer,
@@ -1228,7 +1453,9 @@ export function createAccessOfferHandler({
 
         fetchedAt: new Date().toISOString(),
       });
+
     } catch (error) {
+
       // ======================================================
       // FINAL ERROR HANDLING
       // ======================================================

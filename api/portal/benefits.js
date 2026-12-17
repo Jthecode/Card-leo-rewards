@@ -1,3 +1,4 @@
+
 /**
  * ============================================================================
  * CARD LEO REWARDS
@@ -51,6 +52,8 @@ export function createBenefitsHandler({
     (await import("../../lib/supabase-admin.js")).supabaseAdmin,
 
   accessOffers = defaultAccessOffers,
+
+  env = process.env,
 } = {}) {
   let supabaseAdmin;
 
@@ -519,8 +522,62 @@ export function createBenefitsHandler({
   }
 
   // ==========================================================================
-  // ACCESS PERKS MEMBER STATUS
+  // ACCESS PERKS MEMBER STATUS AND IDENTITY
   // ==========================================================================
+
+  function getAccessCustomerIdentifier(member) {
+    return normalizeText(
+      member?.access_member_identifier ||
+      member?.member_customer_identifier
+    );
+  }
+
+  function getStoredMemberKey(member) {
+    return defaultAccessOffers.resolveAccessOffersMemberKey(
+      member,
+      {
+        allowCustomerIdentifier: false,
+      }
+    );
+  }
+
+  function isAccessBlocked(member) {
+    return [
+      "SUSPEND",
+      "SUSPENDED",
+      "CLOSED",
+      "INACTIVE",
+      "DISABLED",
+    ].includes(
+      getAccessMemberStatus(member).toUpperCase()
+    );
+  }
+
+  function validRedemptionIdentifier(value) {
+    const identifier = normalizeText(value);
+
+    return Boolean(identifier) &&
+      identifier.length <= 256 &&
+      ![".", ".."].includes(identifier) &&
+      !/[\s\x00-\x1f\x7f]/.test(identifier);
+  }
+
+  function canClaimOffer(offer, redemptionReady) {
+    return redemptionReady &&
+      offer.active !== false &&
+      (
+        !offer.startsAt ||
+        Date.parse(offer.startsAt) <= Date.now()
+      ) &&
+      (
+        !offer.expiresAt ||
+        Date.parse(offer.expiresAt) > Date.now()
+      ) &&
+      Boolean(
+        offer.redeemable ||
+        offer.requiresClaim
+      );
+  }
 
   function getAccessMemberStatus(member) {
     return normalizeText(
@@ -541,10 +598,7 @@ export function createBenefitsHandler({
   function buildAccessPayload(member, accessCatalog = null) {
     const memberStatus = getAccessMemberStatus(member);
 
-    const suspended = [
-      "SUSPEND",
-      "SUSPENDED",
-    ].includes(memberStatus.toUpperCase());
+    const suspended = isAccessBlocked(member);
 
     const catalogReady =
       !suspended &&
@@ -553,10 +607,13 @@ export function createBenefitsHandler({
 
     return {
       member_identifier:
-        normalizeText(member?.access_member_identifier),
+        getAccessCustomerIdentifier(member),
 
       member_customer_identifier:
-        normalizeText(member?.access_member_identifier),
+        getAccessCustomerIdentifier(member),
+
+      member_key_available:
+        Boolean(getStoredMemberKey(member)),
 
       member_status:
         catalogReady ? "catalog_ready" : memberStatus,
@@ -601,6 +658,7 @@ export function createBenefitsHandler({
     }
 
     const portalAccess = hasPortalAccess(member);
+
     const access = buildAccessPayload(member, accessCatalog);
 
     const paymentStatus = normalizeStatus(
@@ -858,6 +916,7 @@ export function createBenefitsHandler({
 
   async function getAuthenticatedMember(req, res) {
     const context = await authenticate(req);
+
     const entitlement = context?.entitlements;
 
     const requiredBooleans = [
@@ -911,6 +970,9 @@ export function createBenefitsHandler({
       "status",
       "payment_status",
       "membership_status",
+      "account_status",
+      "approval_status",
+      "access_member_status",
     ]) {
       if (
         normalizeStatus(row[key]) !==
@@ -926,11 +988,29 @@ export function createBenefitsHandler({
       }
     }
 
+    if (
+      getAccessCustomerIdentifier(row) !==
+        getAccessCustomerIdentifier(context.member) ||
+
+      getStoredMemberKey(row) !==
+        getStoredMemberKey(context.member)
+    ) {
+      throw Object.assign(
+        new Error("Membership changed. Please try again."),
+        {
+          status: 503,
+          code: "MEMBER_SNAPSHOT_CHANGED",
+        }
+      );
+    }
+
     const member = { ...row };
 
     const entitlements = Object.freeze({
       ...entitlement,
+
       payoutEligible: null,
+
       requiresPayoutChecks: true,
     });
 
@@ -973,10 +1053,13 @@ export function createBenefitsHandler({
             : "Your account does not currently allow benefits access.",
           {
             authenticated: true,
+
             member: sanitizeMember(member),
+
             entitlements,
 
             requires_payment: requiresPayment,
+
             requiresPayment,
 
             founderReviewRequired:
@@ -1181,6 +1264,7 @@ export function createBenefitsHandler({
     accessCatalog = null
   ) {
     const normalizedTier = normalizeTier(memberTier);
+
     const tierRank = getTierRank(normalizedTier);
 
     const referralsEnabled =
@@ -1332,6 +1416,7 @@ export function createBenefitsHandler({
     const benefits = [];
 
     const memberStatus = normalizeMemberStatus(member);
+
     const access = buildAccessPayload(member, accessCatalog);
 
     const onboardingPercent = Number(
@@ -1387,6 +1472,7 @@ export function createBenefitsHandler({
 
     benefits.push({
       code: "account_status",
+
       title: "Member Account Status",
 
       description: memberStatus === "active"
@@ -1399,6 +1485,7 @@ export function createBenefitsHandler({
         titleCase(memberStatus),
 
       featured: true,
+
       sortOrder: 5,
 
       unlocked:
@@ -1413,6 +1500,7 @@ export function createBenefitsHandler({
 
       type: "cardleo",
       provider: "cardleo",
+
       claimable: false,
       redeemable: false,
 
@@ -1426,6 +1514,7 @@ export function createBenefitsHandler({
     if (accessPerksEnabled !== false) {
       benefits.push({
         code: "access_perks_status",
+
         title: "Access Perks Member Status",
 
         description: access.perks_ready
@@ -1443,6 +1532,7 @@ export function createBenefitsHandler({
             : "Unavailable",
 
         featured: true,
+
         sortOrder: 8,
 
         unlocked:
@@ -1459,6 +1549,7 @@ export function createBenefitsHandler({
 
         type: "cardleo",
         provider: "access",
+
         claimable: false,
         redeemable: false,
 
@@ -1488,6 +1579,7 @@ export function createBenefitsHandler({
 
     benefits.push({
       code: "onboarding_progress",
+
       title: "Onboarding Progress",
 
       description: onboardingPercent >= 100
@@ -1500,6 +1592,7 @@ export function createBenefitsHandler({
         `${Math.max(0, Math.min(100, onboardingPercent))}% Complete`,
 
       featured: true,
+
       sortOrder: 15,
 
       unlocked:
@@ -1514,6 +1607,7 @@ export function createBenefitsHandler({
 
       type: "cardleo",
       provider: "cardleo",
+
       claimable: false,
       redeemable: false,
 
@@ -1530,6 +1624,7 @@ export function createBenefitsHandler({
     if (rewardsEnabled) {
       benefits.push({
         code: "member_allowance",
+
         title: "Personal Member Allowance",
 
         description: personalAllowanceEarned > 0
@@ -1542,6 +1637,7 @@ export function createBenefitsHandler({
           `$${personalAllowanceEarned.toFixed(2)} Earned`,
 
         featured: true,
+
         sortOrder: 18,
 
         unlocked: true,
@@ -1552,6 +1648,7 @@ export function createBenefitsHandler({
 
         type: "cardleo",
         provider: "cardleo",
+
         claimable: false,
         redeemable: false,
 
@@ -1569,6 +1666,7 @@ export function createBenefitsHandler({
 
       benefits.push({
         code: "rewards_balance",
+
         title: "Current Rewards Earnings",
 
         description: totalRewardsEarned > 0
@@ -1581,6 +1679,7 @@ export function createBenefitsHandler({
           `$${totalRewardsEarned.toFixed(2)} Earned`,
 
         featured: true,
+
         sortOrder: 25,
 
         unlocked: true,
@@ -1591,6 +1690,7 @@ export function createBenefitsHandler({
 
         type: "cardleo",
         provider: "cardleo",
+
         claimable: false,
         redeemable: false,
 
@@ -1602,6 +1702,7 @@ export function createBenefitsHandler({
 
       benefits.push({
         code: "growth_pool_status",
+
         title: "Growth Pool Status",
 
         description:
@@ -1613,6 +1714,7 @@ export function createBenefitsHandler({
           `$${companyPending.toFixed(2)} Pending`,
 
         featured: true,
+
         sortOrder: 35,
 
         unlocked: true,
@@ -1621,6 +1723,7 @@ export function createBenefitsHandler({
 
         type: "cardleo",
         provider: "cardleo",
+
         claimable: false,
         redeemable: false,
 
@@ -1639,6 +1742,7 @@ export function createBenefitsHandler({
     if (referralsEnabled) {
       benefits.push({
         code: "referral_readiness",
+
         title: "Referral Sharing",
 
         description:
@@ -1652,6 +1756,7 @@ export function createBenefitsHandler({
             : "Almost Ready",
 
         featured: true,
+
         sortOrder: 75,
 
         unlocked:
@@ -1668,6 +1773,7 @@ export function createBenefitsHandler({
 
         type: "cardleo",
         provider: "cardleo",
+
         claimable: false,
         redeemable: false,
 
@@ -1920,7 +2026,10 @@ export function createBenefitsHandler({
   //
   // ==========================================================================
 
-  function mapAccessOfferForBenefits(offer) {
+  function mapAccessOfferForBenefits(
+    offer,
+    redemptionReady
+  ) {
     const merchant = isObject(offer.merchant)
       ? offer.merchant
       : {};
@@ -2120,15 +2229,19 @@ export function createBenefitsHandler({
         )}`,
 
       type: "access_offer",
+
       provider: "access",
 
       unlocked: true,
+
       locked: false,
+
       lockedReason: null,
 
       // Offer-specific redemption authorization is required.
 
-      claimable: false,
+      claimable:
+        canClaimOffer(offer, redemptionReady),
 
       redeemable:
         Boolean(offer.redeemable),
@@ -2162,40 +2275,42 @@ export function createBenefitsHandler({
     ) {
       return buildEmptyAccessCatalog({
         reason: "access_perks_disabled",
-        message: "Access benefits are currently disabled.",
+
+        message:
+          "Access benefits are currently disabled.",
       });
     }
 
     if (!hasPortalAccess(member)) {
       return buildEmptyAccessCatalog({
         reason: "membership_not_eligible",
+
         message:
           "An active, paid Card Leo membership is required.",
       });
     }
 
-    const status =
-      getAccessMemberStatus(member).toUpperCase();
-
-    if (["SUSPEND", "SUSPENDED"].includes(status)) {
+    if (isAccessBlocked(member)) {
       return buildEmptyAccessCatalog({
         reason: "access_member_suspended",
 
         message:
-          "Your Access Perks membership is suspended. Please contact support.",
+          "Your Access Perks membership is suspended or inactive. Please contact support.",
       });
     }
 
-    const memberKey = normalizeText(
-      member.access_member_identifier
-    );
+    // Catalog requests prefer the provider key and retain the
+    // existing customer-identifier fallback.
+
+    const memberKey =
+      defaultAccessOffers.resolveAccessOffersMemberKey(member);
 
     if (!memberKey) {
       return buildEmptyAccessCatalog({
         reason: "access_member_identifier_missing",
 
         message:
-          "Your Card Leo account is missing its permanent Access member identifier.",
+          "Your Card Leo account is missing its Access membership identity.",
       });
     }
 
@@ -2205,7 +2320,9 @@ export function createBenefitsHandler({
     if (queryError) {
       return buildEmptyAccessCatalog({
         reason: "access_catalog_query_invalid",
-        message: queryError,
+
+        message:
+          queryError,
       });
     }
 
@@ -2283,13 +2400,27 @@ export function createBenefitsHandler({
       const catalog =
         buildPortalAccessCatalog(filtered);
 
+      const redemptionReady = buildRedemptionStatus({
+        member,
+
+        accessCatalog: {
+          loaded: true,
+        },
+      }).ready;
+
       const safeOffers = (
         Array.isArray(catalog.offers)
           ? catalog.offers
           : []
       )
         .filter(Boolean)
-        .map(mapAccessOfferForBenefits);
+        .map(
+          (offer) =>
+            mapAccessOfferForBenefits(
+              offer,
+              redemptionReady
+            )
+        );
 
       return {
         configured: true,
@@ -2335,6 +2466,7 @@ export function createBenefitsHandler({
           ? "Access offers loaded up to the configured page limit. Additional offers may remain."
           : "Access catalog request completed successfully.",
       };
+
     } catch (error) {
       const status = Number(error?.status);
 
@@ -2347,6 +2479,7 @@ export function createBenefitsHandler({
 
       const safeError = {
         code: "ACCESS_CATALOG_REQUEST_FAILED",
+
         status: providerStatus,
       };
 
@@ -2372,12 +2505,16 @@ export function createBenefitsHandler({
         ...buildEmptyAccessCatalog({
           configured: true,
           ready: false,
-          reason: "access_catalog_request_failed",
+
+          reason:
+            "access_catalog_request_failed",
+
           message,
         }),
 
         providerError: {
           ...safeError,
+
           message,
         },
       };
@@ -2392,32 +2529,109 @@ export function createBenefitsHandler({
     member,
     accessCatalog,
   }) {
+    const path = normalizeText(
+      env.ACCESS_REDEMPTION_ENDPOINT_PATH
+    );
+
+    const providerMethod = normalizeText(
+      env.ACCESS_REDEMPTION_METHOD ?? "POST"
+    ).toUpperCase();
+
+    const memberField = normalizeText(
+      env.ACCESS_REDEMPTION_MEMBER_ID_FIELD
+    );
+
+    const fieldUsesKey = [
+      "member_key",
+      "memberkey",
+    ].includes(
+      memberField.toLowerCase()
+    );
+
+    const keyRequired =
+      fieldUsesKey ||
+      path.includes("{member_key}");
+
+    const memberKey =
+      defaultAccessOffers.resolveAccessOffersMemberKey(
+        member,
+        {
+          allowCustomerIdentifier: !keyRequired,
+        }
+      );
+
     const memberReady =
       hasPortalAccess(member) &&
-      !["SUSPEND", "SUSPENDED"].includes(
-        getAccessMemberStatus(member).toUpperCase()
-      ) &&
-      Boolean(
-        normalizeText(member.access_member_identifier)
+      !isAccessBlocked(member) &&
+      validRedemptionIdentifier(memberKey) &&
+      (
+        fieldUsesKey ||
+        validRedemptionIdentifier(
+          getAccessCustomerIdentifier(member)
+        )
       );
 
     const offersReady =
       accessCatalog?.loaded === true;
 
-    const endpointConfigured = Boolean(
+    const endpointConfigured =
+      Boolean(path) &&
+      path !== "/" &&
+      path.startsWith("/") &&
+      !path.startsWith("//") &&
+      !/[\\?#\s]/.test(path) &&
+      !path.split("/").some(
+        (part) => part === "." || part === ".."
+      ) &&
+      !/[{}]/.test(
+        path
+          .replaceAll("{offer_key}", "")
+          .replaceAll("{offer_id}", "")
+          .replaceAll("{member_key}", "")
+      ) &&
+      ["POST", "PUT", "PATCH"].includes(providerMethod);
+
+    const fields = [
       normalizeText(
-        process.env.ACCESS_REDEMPTION_ENDPOINT_PATH
-      )
-    );
+        env.ACCESS_REDEMPTION_OFFER_ID_FIELD
+      ),
+
+      memberField,
+
+      normalizeText(
+        env.ACCESS_REDEMPTION_PROGRAM_FIELD
+      ) || "program_customer_identifier",
+
+      normalizeText(
+        env.ACCESS_REDEMPTION_ORGANIZATION_FIELD
+      ) || "organization_customer_identifier",
+
+      normalizeText(
+        env.ACCESS_REDEMPTION_LOCATION_ID_FIELD ??
+        "location_id"
+      ),
+
+      normalizeText(
+        env.ACCESS_REDEMPTION_TYPE_FIELD ??
+        "redemption_type"
+      ),
+    ];
+
+    const fieldsConfigured =
+      fields.every(
+        (field) =>
+          /^[a-zA-Z][a-zA-Z0-9_]*$/.test(field)
+      ) &&
+      new Set(fields).size === fields.length;
 
     const enabled = normalizeBoolean(
-      process.env.ACCESS_REDEMPTION_ENABLED,
+      env.ACCESS_REDEMPTION_ENABLED,
       false
     );
 
     const types = new Set(
       normalizeText(
-        process.env.ACCESS_REDEMPTION_SUPPORTED_TYPES
+        env.ACCESS_REDEMPTION_SUPPORTED_TYPES
       )
         .toLowerCase()
         .split(",")
@@ -2454,13 +2668,26 @@ export function createBenefitsHandler({
       offersReady &&
       enabled &&
       endpointConfigured &&
+      fieldsConfigured &&
       Object.values(supports).some(Boolean);
 
     return {
       memberReady,
+
       offersReady,
+
       endpointConfigured,
+
+      fieldsConfigured,
+
+      memberKeyRequired:
+        keyRequired,
+
+      memberKeyAvailable:
+        Boolean(getStoredMemberKey(member)),
+
       enabled,
+
       ready,
 
       endpoint:
@@ -2517,13 +2744,21 @@ export function createBenefitsHandler({
     if (!card) {
       return {
         exists: false,
+
         provider: "lithic",
+
         cardStatus: "not_created",
+
         cardType: "virtual",
+
         lastFour: null,
+
         maskedNumber: null,
+
         allowanceBalanceCents: 0,
+
         allowanceBalance: 0,
+
         href: "/portal/card.html",
       };
     }
@@ -2593,7 +2828,9 @@ export function createBenefitsHandler({
     );
 
     res.setHeader("Vary", "Cookie, Authorization");
+
     res.setHeader("CDN-Cache-Control", "no-store");
+
     res.setHeader("Vercel-CDN-Cache-Control", "no-store");
 
     logRequestStart(req, {
@@ -2609,6 +2846,7 @@ export function createBenefitsHandler({
     }
 
     try {
+
       // ----------------------------------------------------------------------
       // Authenticate member.
       // ----------------------------------------------------------------------
@@ -2642,6 +2880,7 @@ export function createBenefitsHandler({
       ] = await Promise.all([
         queryOptionalSingleByMemberColumns({
           table: "member_onboarding",
+
           memberId,
 
           columns: [
@@ -2653,6 +2892,7 @@ export function createBenefitsHandler({
 
         queryOptionalSingleByMemberColumns({
           table: "reward_accounts",
+
           memberId,
 
           columns: [
@@ -2937,6 +3177,9 @@ export function createBenefitsHandler({
             member_identifier:
               access.member_identifier,
 
+            member_key_available:
+              access.member_key_available,
+
             synced_at:
               access.synced_at,
 
@@ -3124,6 +3367,7 @@ export function createBenefitsHandler({
           : "Card Leo account benefits loaded. " +
             accessCatalog.message
       );
+
     } catch (error) {
       const status = Number(error?.status);
 
@@ -3143,6 +3387,7 @@ export function createBenefitsHandler({
 
         return res.status(status).json({
           ok: false,
+
           success: false,
 
           code:

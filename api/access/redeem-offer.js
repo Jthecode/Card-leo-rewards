@@ -1,3 +1,4 @@
+
 /**
  * ============================================================================
  * CARD LEO REWARDS
@@ -32,6 +33,7 @@ import {
   getAccessOffersEndpointPath,
   extractOfferRows,
   normalizeAccessOffer,
+  resolveAccessOffersMemberKey,
   getAccessOffersConfigForDebug,
   getAccessOffersIntegrationStatus,
   normalizeBoolean,
@@ -341,7 +343,6 @@ async function authenticateMember(
   } catch (error) {
     return {
       member: null,
-
       response:
         error?.status === 401
           ? unauthorized(
@@ -380,7 +381,6 @@ async function authenticateMember(
   ) {
     return {
       member: null,
-
       response: serviceUnavailable(
         res,
         "Unable to verify membership.",
@@ -411,16 +411,12 @@ async function authenticateMember(
 
     return {
       member: null,
-
       response: forbidden(
         res,
         "Your membership does not currently allow redemption.",
         {
           requiresPayment,
-
-          requires_payment:
-            requiresPayment,
-
+          requires_payment: requiresPayment,
           redirectTo: founder
             ? "/founders.html"
             : "/login.html?status=payment_required&next=%2Fportal%2Fbenefits.html",
@@ -451,7 +447,6 @@ async function authenticateMember(
   } catch {
     return {
       member: null,
-
       response: serviceUnavailable(
         res,
         "Unable to load membership.",
@@ -484,6 +479,8 @@ async function authenticateMember(
       "status",
       "payment_status",
       "membership_status",
+      "approval_status",
+      "account_status",
       "access_member_status",
     ].some(
       (key) =>
@@ -495,16 +492,14 @@ async function authenticateMember(
       normalizeLower(member.account_status)
     ) ||
 
-    normalizeString(
-      member.access_member_identifier
-    ) !==
-      normalizeString(
-        identity.access_member_identifier
-      )
+    getAccessCustomerIdentifier(member) !==
+      getAccessCustomerIdentifier(identity) ||
+
+    getStoredAccessMemberKey(member) !==
+      getStoredAccessMemberKey(identity)
   ) {
     return {
       member: null,
-
       response: serviceUnavailable(
         res,
         "Your membership changed. Please try again.",
@@ -518,15 +513,12 @@ async function authenticateMember(
   if (!isAccessReady(member)) {
     return {
       member: null,
-
       response: forbidden(
         res,
         "Your Access Perks membership is suspended or inactive.",
         {
           code: "ACCESS_MEMBER_SUSPENDED",
-
-          syncEndpoint:
-            "/api/access/sync-member",
+          syncEndpoint: "/api/access/sync-member",
         }
       ),
     };
@@ -542,13 +534,36 @@ async function authenticateMember(
 // SAFE MEMBER INFORMATION
 // ============================================================================
 
+function getAccessCustomerIdentifier(member) {
+  return normalizeString(
+    member?.access_member_identifier ||
+    member?.member_customer_identifier
+  );
+}
+
+function getStoredAccessMemberKey(member) {
+  return resolveAccessOffersMemberKey(member, {
+    allowCustomerIdentifier: false,
+  });
+}
+
+function redemptionUsesProviderKey() {
+  return (
+    ["member_key", "memberkey"].includes(
+      normalizeLower(
+        getAccessRedemptionMemberIdField()
+      )
+    ) ||
+    getAccessRedemptionEndpointPath()
+      .includes("{member_key}")
+  );
+}
+
 function sanitizeMember(member) {
   return {
-    id:
-      member?.id || null,
+    id: member?.id || null,
 
-    email:
-      normalizeEmail(member?.email),
+    email: normalizeEmail(member?.email),
 
     fullName:
       normalizeString(member?.full_name) ||
@@ -561,9 +576,7 @@ function sanitizeMember(member) {
         .join(" "),
 
     accessMemberIdentifier:
-      normalizeString(
-        member?.access_member_identifier
-      ),
+      getAccessCustomerIdentifier(member),
 
     accessMemberStatus:
       normalizeString(
@@ -604,7 +617,8 @@ function getOfferId(body = {}) {
 // ============================================================================
 
 function buildRedemptionPayload({
-  member,
+  memberIdentifier,
+  memberKey,
   offerId,
   body,
 }) {
@@ -624,9 +638,12 @@ function buildRedemptionPayload({
 
   payload[offerField] = offerId;
 
-  payload[memberField] = normalizeString(
-    member.access_member_identifier
-  );
+  payload[memberField] =
+    ["member_key", "memberkey"].includes(
+      normalizeLower(memberField)
+    )
+      ? memberKey
+      : memberIdentifier;
 
   const organization = getEnv(
     "ACCESS_ORGANIZATION_CUSTOMER_IDENTIFIER",
@@ -856,48 +873,39 @@ function normalizeRedemptionResult(result, offerId) {
   return {
     offerId,
 
-    redemptionId:
-      redemptionId || null,
+    redemptionId: redemptionId || null,
 
     status: expired
       ? "expired"
       : providerStatus ||
         (ready ? "ready" : "pending"),
 
-    code:
-      ready ? code || null : null,
+    code: ready ? code || null : null,
 
-    barcode:
-      ready ? barcode || null : null,
+    barcode: ready ? barcode || null : null,
 
     barcodeFormat:
       ready ? barcodeFormat || null : null,
 
-    qrCode:
-      ready ? qrCode || null : null,
+    qrCode: ready ? qrCode || null : null,
 
     redemptionUrl:
       ready ? redemptionUrl || null : null,
 
-    instructions:
-      instructions || null,
+    instructions: instructions || null,
 
     instructionsByType:
       display?.instructionsByType || [],
 
     expiresAt,
 
-    hasCode:
-      ready && Boolean(code),
+    hasCode: ready && Boolean(code),
 
-    hasBarcode:
-      ready && Boolean(barcode),
+    hasBarcode: ready && Boolean(barcode),
 
-    hasQrCode:
-      ready && Boolean(qrCode),
+    hasQrCode: ready && Boolean(qrCode),
 
-    hasOnlineUrl:
-      ready && Boolean(redemptionUrl),
+    hasOnlineUrl: ready && Boolean(redemptionUrl),
 
     ready,
   };
@@ -930,22 +938,17 @@ async function saveRedemptionRecord({
   accessResponse,
 }) {
   const payload = {
-    member_id:
-      member.id,
+    member_id: member.id,
 
     access_member_identifier:
-      normalizeString(
-        member.access_member_identifier
-      ) || null,
+      getAccessCustomerIdentifier(member) || null,
 
-    access_offer_id:
-      offerId,
+    access_offer_id: offerId,
 
     access_redemption_id:
       redemption.redemptionId || null,
 
-    status:
-      redemption.status || "ready",
+    status: redemption.status || "ready",
 
     redemption_code:
       redemption.code || null,
@@ -968,15 +971,13 @@ async function saveRedemptionRecord({
     expires_at:
       redemption.expiresAt || null,
 
-    provider:
-      "access",
+    provider: "access",
 
     provider_response: {
       status:
         Number(accessResponse?.status) || null,
 
-      offer_id:
-        offerId,
+      offer_id: offerId,
 
       redemption_id:
         redemption.redemptionId || null,
@@ -985,14 +986,11 @@ async function saveRedemptionRecord({
         redemption.ready === true,
     },
 
-    redeemed_at:
-      nowIso(),
+    redeemed_at: nowIso(),
 
-    created_at:
-      nowIso(),
+    created_at: nowIso(),
 
-    updated_at:
-      nowIso(),
+    updated_at: nowIso(),
   };
 
   const { data, error } = await client
@@ -1055,7 +1053,13 @@ function redactSensitive(value) {
       normalized.includes("secret") ||
       normalized.includes("password") ||
       normalized === "api_token" ||
-      normalized === "access_token"
+      normalized === "access_token" ||
+      [
+        "member_key",
+        "memberkey",
+        "access_member_key",
+        "accessmemberkey"
+      ].includes(normalized)
     ) {
       output[key] = "[REDACTED]";
       continue;
@@ -1684,20 +1688,67 @@ export function createRedeemOfferHandler({
       }
 
       // ======================================================================
-      // VERIFY PERMANENT MEMBER IDENTIFIER
+      // VERIFY PERMANENT MEMBER IDENTIFIER AND PROVIDER MEMBER KEY
       // ======================================================================
 
       const accessMemberIdentifier =
-        normalizeString(
-          member.access_member_identifier
-        );
+        getAccessCustomerIdentifier(member);
 
-      if (!accessMemberIdentifier) {
+      const storedMemberKey =
+        getStoredAccessMemberKey(member);
+
+      const keyRequired =
+        redemptionUsesProviderKey();
+
+      if (
+        !safeIdentifier(accessMemberIdentifier) &&
+        !["member_key", "memberkey"].includes(
+          normalizeLower(getAccessRedemptionMemberIdField())
+        )
+      ) {
         return conflict(
           res,
           "Your Access member identifier is missing. Sync your membership before redeeming this offer.",
           {
             code: "ACCESS_MEMBER_IDENTIFIER_REQUIRED",
+
+            syncEndpoint:
+              "/api/access/sync-member",
+          }
+        );
+      }
+
+      // ======================================================================
+      // Use the actual provider key whenever available.
+      // The existing catalog fallback is permitted for
+      // a customer-identifier redemption contract.
+      // ======================================================================
+
+      if (keyRequired && !safeIdentifier(storedMemberKey)) {
+        return conflict(
+          res,
+          "Your Access member key is missing. Complete Access membership verification before redeeming this offer.",
+          {
+            code: "ACCESS_MEMBER_KEY_REQUIRED",
+
+            syncEndpoint:
+              "/api/access/sync-member",
+          }
+        );
+      }
+
+      const accessMemberKey = safeIdentifier(
+        resolveAccessOffersMemberKey(member, {
+          allowCustomerIdentifier: !keyRequired,
+        })
+      );
+
+      if (!accessMemberKey) {
+        return conflict(
+          res,
+          "Your Access membership identity is unavailable.",
+          {
+            code: "ACCESS_MEMBER_KEY_REQUIRED",
 
             syncEndpoint:
               "/api/access/sync-member",
@@ -1728,7 +1779,7 @@ export function createRedeemOfferHandler({
 
       try {
         offer = await findMemberOffer(
-          accessMemberIdentifier,
+          accessMemberKey,
           offerId,
           timeoutMs,
           requestAccess
@@ -1747,6 +1798,7 @@ export function createRedeemOfferHandler({
           "This offer is not available in your Access catalog.",
           {
             code: "ACCESS_OFFER_NOT_AVAILABLE",
+
             offerId,
           }
         );
@@ -1771,6 +1823,7 @@ export function createRedeemOfferHandler({
           "This offer is not currently available.",
           {
             code: "ACCESS_OFFER_OUTSIDE_VALID_DATES",
+
             offerId,
           }
         );
@@ -1808,6 +1861,7 @@ export function createRedeemOfferHandler({
           "Choose a participating location for this offer.",
           {
             code: "ACCESS_LOCATION_NOT_AVAILABLE",
+
             offerId,
           }
         );
@@ -1848,12 +1902,16 @@ export function createRedeemOfferHandler({
       const redemptionPath =
         buildAccessRedemptionPath(
           offerId,
-          accessMemberIdentifier
+          accessMemberKey
         );
 
       const payload = buildRedemptionPayload({
-        member,
+        memberIdentifier: accessMemberIdentifier,
+
+        memberKey: accessMemberKey,
+
         offerId,
+
         body,
       });
 
@@ -1906,25 +1964,52 @@ export function createRedeemOfferHandler({
         returned.offerId
       );
 
-      const returnedMemberKey = firstScalar(
+      const returnedMemberKeys = [
         returned.member_key,
-        returned.member_customer_identifier
-      );
+        returned.memberKey,
+      ].map(
+        (value) => firstScalar(value)
+      ).filter(Boolean);
+
+      const returnedCustomerIdentifiers = [
+        returned.member_customer_identifier,
+        returned.memberCustomerIdentifier,
+      ].map(
+        (value) => firstScalar(value)
+      ).filter(Boolean);
 
       if (
-        (
-          returnedOfferId &&
-          returnedOfferId !== offerId
-        ) ||
-        (
-          returnedMemberKey &&
-          returnedMemberKey !== accessMemberIdentifier
-        )
+        returnedOfferId &&
+        returnedOfferId !== offerId
       ) {
         return providerFailureResponse(
           res,
           {},
           offerId
+        );
+      }
+
+      if (
+        returnedMemberKeys.some(
+          (key) => key !== accessMemberKey
+        ) ||
+
+        returnedCustomerIdentifiers.some(
+          (identifier) =>
+            identifier !== accessMemberIdentifier
+        )
+      ) {
+        return conflict(
+          res,
+          "Access returned a different member identity. Verify your Access membership before trying again.",
+          {
+            code: "ACCESS_MEMBER_KEY_MISMATCH",
+
+            syncEndpoint:
+              "/api/access/sync-member",
+
+            offerId,
+          }
         );
       }
 
@@ -1938,7 +2023,7 @@ export function createRedeemOfferHandler({
           offerId
         );
 
-      // Combine catalog instructions with the latest provider instructions.
+      // Combine catalog instructions with latest provider instructions.
       // Preserve instructions for every available redemption method.
 
       const byType = new Map();
@@ -2021,6 +2106,7 @@ export function createRedeemOfferHandler({
       } catch {
         history = {
           saved: false,
+
           error: "REDEMPTION_HISTORY_SAVE_FAILED",
         };
 
@@ -2132,6 +2218,7 @@ export function createRedeemOfferHandler({
         redeemedAt:
           nowIso(),
       });
+
     } catch (error) {
 
       // ======================================================================

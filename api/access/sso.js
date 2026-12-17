@@ -1,3 +1,4 @@
+
 // api/access/sso.js
 // ============================================================
 // CARD LEO REWARDS
@@ -15,6 +16,10 @@ import {
 import {
   getAuthenticatedMember,
 } from "../../lib/member-entitlements.js";
+
+import {
+  resolveAccessOffersMemberKey,
+} from "../../lib/access-offers.js";
 
 // ============================================================
 // CONFIGURATION
@@ -37,6 +42,63 @@ function normalizeString(value) {
 
 function getEnv(name, fallback = "") {
   return normalizeString(process.env[name]) || fallback;
+}
+
+function getCustomerIdentifier(member) {
+  return normalizeString(
+    member?.access_member_identifier ||
+    member?.member_customer_identifier
+  );
+}
+
+function getProviderMemberKey(member) {
+  return resolveAccessOffersMemberKey(member, {
+    allowCustomerIdentifier: false,
+  });
+}
+
+function validCustomerIdentifier(value) {
+  const identifier = normalizeString(value);
+
+  return Boolean(identifier) &&
+    identifier.length <= 256 &&
+    ![".", ".."].includes(identifier) &&
+    !/[\s\x00-\x1f\x7f]/.test(identifier);
+}
+
+// ============================================================
+// ACCESS ENROLLMENT DIAGNOSTICS
+// ============================================================
+
+function savedProviderStatus(member) {
+  const error = normalizeString(
+    member?.access_sync_error
+  );
+
+  const match = error.match(
+    /\bHTTP\s+(401|403)\b/i
+  );
+
+  return match
+    ? Number(match[1])
+    : null;
+}
+
+function enrollmentNeedsReview(member, status) {
+  return status === "SYNC_PENDING" ||
+
+    [
+      "ACCESS_SYNC_IN_PROGRESS",
+      "ACCESS_AMT_IMPORT_PENDING",
+      "ACCESS_SYNC_PENDING_REVIEW",
+      "ACCESS_SYNC_REVIEW_REQUIRED",
+      "ACCESS_MEMBER_KEY_MISMATCH",
+      "ACCESS_MEMBER_KEY_STORAGE_REQUIRED",
+    ].includes(
+      normalizeString(
+        member?.access_sync_error
+      ).toUpperCase()
+    );
 }
 
 function escapeHtml(value) {
@@ -97,11 +159,17 @@ function sendError(
   if (wantsJsonResponse(req)) {
     return sendJson(res, status, {
       success: false,
+
       ok: false,
+
       authenticated: status !== 401,
+
       message,
+
       code,
+
       benefitsPage: DEFAULT_PORTAL_URL,
+
       ...extra,
     });
   }
@@ -125,7 +193,7 @@ function sendError(
 
   const retryable =
     code === "ACCESS_MEMBER_NOT_OPEN" &&
-    extra.accessMemberStatus === "SYNC_FAILED";
+    extra.retryAllowed === true;
 
   const retryMarkup = retryable
     ? `
@@ -159,6 +227,110 @@ function sendError(
             "Checking your enrollment with Access...";
 
           try {
+
+            // ==================================================
+            // READ-ONLY ENROLLMENT PREVIEW
+            // ==================================================
+
+            const previewResponse = await fetch(
+              "/api/access/sync-member",
+              {
+                method: "GET",
+
+                credentials: "same-origin",
+
+                headers: {
+                  "Accept": "application/json"
+                },
+
+                cache: "no-store"
+              }
+            );
+
+            if (previewResponse.status === 401) {
+              feedback.textContent =
+                "Your login expired. Sign in and try again.";
+
+              return;
+            }
+
+            const preview =
+              await previewResponse.json();
+
+            // ==================================================
+            // VERIFY CURRENT ELIGIBILITY
+            // ==================================================
+
+            if (
+              !previewResponse.ok ||
+              preview.desired_access_status !== "OPEN"
+            ) {
+              feedback.textContent =
+                preview.message ||
+                "Access enrollment is not currently eligible.";
+
+              button.disabled = false;
+
+              return;
+            }
+
+            const currentStatus = String(
+              preview.access?.member_status || ""
+            ).toUpperCase();
+
+            // ==================================================
+            // MEMBERSHIP ALREADY OPEN
+            // ==================================================
+
+            if (
+              preview.access?.perks_ready === true &&
+              currentStatus === "OPEN"
+            ) {
+              window.location.replace(
+                "/api/access/sso"
+              );
+
+              return;
+            }
+
+            // ==================================================
+            // PREVENT DUPLICATE OR RESTRICTED IMPORTS
+            // ==================================================
+
+            if (
+              [
+                "SYNC_PENDING",
+                "SUSPEND",
+                "SUSPENDED",
+                "CLOSED",
+                "INACTIVE",
+                "DISABLED"
+              ].includes(currentStatus)
+            ) {
+              feedback.textContent =
+                "Your Access membership requires review. Return to benefits or contact support.";
+
+              return;
+            }
+
+            // ==================================================
+            // VERIFY AMT CONFIGURATION
+            // ==================================================
+
+            if (
+              preview.configuration?.valid !== true ||
+              preview.configuration?.enabled !== true
+            ) {
+              feedback.textContent =
+                "Access enrollment is not configured correctly. Contact Card Leo support.";
+
+              return;
+            }
+
+            // ==================================================
+            // REQUEST ENROLLMENT
+            // ==================================================
+
             const response = await fetch(
               "/api/access/sync-member",
               {
@@ -179,6 +351,10 @@ function sendError(
 
             const data = await response.json();
 
+            // ==================================================
+            // CONFIRMED PROVIDER ENROLLMENT
+            // ==================================================
+
             if (
               response.ok &&
               data.access?.perks_ready === true &&
@@ -195,6 +371,37 @@ function sendError(
 
               return;
             }
+
+            // ==================================================
+            // PROVIDER AUTHENTICATION FAILURE
+            // ==================================================
+
+            if (
+              data.providerStatus === 401 ||
+              data.providerStatus === 403
+            ) {
+              feedback.textContent =
+                "Access rejected Card Leo's server authentication (HTTP " +
+                data.providerStatus +
+                "). Contact support to verify the Access AMT credential and permissions.";
+
+              return;
+            }
+
+            // ==================================================
+            // EXPIRED CARD LEO SESSION
+            // ==================================================
+
+            if (response.status === 401) {
+              feedback.textContent =
+                "Your login expired. Sign in and try again.";
+
+              return;
+            }
+
+            // ==================================================
+            // PROVIDER RESPONSE
+            // ==================================================
 
             feedback.textContent =
               (
@@ -427,10 +634,15 @@ function validateSsoConfiguration() {
   }
 
   return {
-    valid: Object.keys(errors).length === 0,
+    valid:
+      Object.keys(errors).length === 0,
+
     errors,
+
     organizationKey,
+
     programKey,
+
     ssoUrl,
   };
 }
@@ -602,13 +814,29 @@ export function createAccessSsoHandler({
 
       if (
         !identity?.id ||
-        !eligibility
+        !eligibility ||
+
+        !["regular", "founder"].includes(
+          eligibility.membershipType
+        ) ||
+
+        [
+          "canAccessPortal",
+          "canUseBenefits",
+          "membershipActive",
+          "isLifetimeFounder",
+        ].some(
+          (key) =>
+            typeof eligibility[key] !== "boolean"
+        )
       ) {
         return sendError(
           req,
           res,
           503,
+
           "MEMBER_ACCESS_UNAVAILABLE",
+
           "Unable to verify your membership."
         );
       }
@@ -631,7 +859,9 @@ export function createAccessSsoHandler({
           req,
           res,
           403,
+
           "CARDLEO_MEMBERSHIP_NOT_ELIGIBLE",
+
           "Your Card Leo membership must be active before opening Access Perks."
         );
       }
@@ -660,7 +890,9 @@ export function createAccessSsoHandler({
           req,
           res,
           503,
+
           "MEMBER_ACCESS_UNAVAILABLE",
+
           "Unable to retrieve your Access membership."
         );
       }
@@ -673,9 +905,11 @@ export function createAccessSsoHandler({
         member.access_member_status
       ).toUpperCase();
 
-      const memberKey = normalizeString(
-        member.access_member_identifier
-      );
+      // Tokenized SSO's CVT uses the customer identifier.
+      // The Offers API provider member key is checked independently.
+
+      const memberKey =
+        getCustomerIdentifier(member);
 
       const blockedStatuses = [
         "blocked",
@@ -701,6 +935,8 @@ export function createAccessSsoHandler({
           "status",
           "payment_status",
           "membership_status",
+          "approval_status",
+          "account_status",
           "access_member_status",
         ].some(
           key =>
@@ -714,15 +950,22 @@ export function createAccessSsoHandler({
           ).toLowerCase()
         ) ||
 
-        memberKey !== normalizeString(
-          identity.access_member_identifier
-        )
+        memberKey !==
+          getCustomerIdentifier(identity) ||
+
+        getProviderMemberKey(member) !==
+          getProviderMemberKey(identity) ||
+
+        (member.access_perks_ready === true) !==
+          (identity.access_perks_ready === true)
       ) {
         return sendError(
           req,
           res,
           503,
+
           "MEMBER_SNAPSHOT_CHANGED",
+
           "Your membership changed. Please try again."
         );
       }
@@ -732,17 +975,49 @@ export function createAccessSsoHandler({
       // ------------------------------------------------------
 
       if (status !== OPEN_STATUS) {
+        const blocked = [
+          "SUSPEND",
+          "SUSPENDED",
+          "CLOSED",
+          "INACTIVE",
+          "DISABLED",
+        ].includes(status);
 
-        const message =
-          status === "SYNC_FAILED"
+        const review =
+          enrollmentNeedsReview(member, status);
 
-            ? "Your Card Leo account is active. Retry your Access Perks enrollment below."
+        const providerStatus =
+          savedProviderStatus(member);
 
-            : status === "SYNC_PENDING"
+        const retryAllowed =
+          !blocked &&
+          !review &&
+          [
+            "",
+            "PENDING",
+            "NOT_SYNCED",
+            "SYNC_FAILED",
+          ].includes(status);
 
-              ? "Access Perks enrollment is awaiting provider confirmation."
+        const message = blocked
 
-              : "Your Access Perks membership is not currently open.";
+          ? "Your Access Perks membership is suspended or inactive. Contact Card Leo support or return to benefits."
+
+          : review
+
+            ? "Access Perks enrollment is awaiting provider confirmation or reconciliation. Return to benefits or contact support."
+
+            : providerStatus
+
+              ? "Your Card Leo account is active. Access rejected server authentication (HTTP " +
+                providerStatus +
+                "). Card Leo support must verify the AMT credential and permissions. Retry after the configuration is corrected."
+
+              : retryAllowed
+
+                ? "Your Card Leo account is active. Access Perks enrollment can be checked below."
+
+                : "Your Access Perks membership is not currently open.";
 
         return sendError(
           req,
@@ -756,6 +1031,13 @@ export function createAccessSsoHandler({
           {
             accessMemberStatus:
               status || "NOT_SYNCED",
+
+            providerStatus,
+
+            retryAllowed,
+
+            memberKeyAvailable:
+              Boolean(getProviderMemberKey(member)),
           }
         );
       }
@@ -782,7 +1064,7 @@ export function createAccessSsoHandler({
       // VERIFY PERMANENT MEMBER IDENTIFIER
       // ------------------------------------------------------
 
-      if (!memberKey) {
+      if (!validCustomerIdentifier(memberKey)) {
         return sendError(
           req,
           res,
@@ -911,6 +1193,9 @@ export function createAccessSsoHandler({
 
               perksReady:
                 true,
+
+              memberKeyAvailable:
+                Boolean(getProviderMemberKey(member)),
 
             },
 

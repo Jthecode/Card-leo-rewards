@@ -1,26 +1,22 @@
-
 // api/access/offers.js
-// Offers requests use lib/access-offers.js.
-// Confirmed Stage URL: https://offer.adcrws-stage.com/v1/offers
-// Keep ACCESS_OFFERS_API_BASE_URL aligned with that hostname in Vercel.
+// Card Leo Rewards — Access Offers API endpoint
+// GET /api/access/offers
+//
+// Server-side membership verification and catalog retrieval.
+// member_key must match member_customer_identifier.
 
 import * as accessOffers from "../../lib/access-offers.js";
-import { getAuthenticatedMember } from "../../lib/member-entitlements.js";
 
-/*
- * Card Leo Rewards — File 94: Access Offers endpoint.
- * GET /api/access/offers
- *
- * Both page and full-catalog modes return the normalized display fields from
- * File 93. Member eligibility and the permanent Access identity are verified
- * on the server before a provider request.
- */
+import {
+  getAuthenticatedMember,
+} from "../../lib/member-entitlements.js";
 
 export function createAccessOffersHandler({
   authenticate = getAuthenticatedMember,
 
   getClient = async () =>
-    (await import("../../lib/supabase-admin.js")).supabaseAdmin,
+    (await import("../../lib/supabase-admin.js"))
+      .supabaseAdmin,
 
   offersService = accessOffers,
 
@@ -36,21 +32,19 @@ export function createAccessOffersHandler({
     validateAccessOffersConfiguration,
   } = offersService;
 
-  // ---------------------------------------------------------------------------
-  // Configuration
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // CONFIGURATION
+  // ==========================================================
 
   const DEFAULT_PAGE_SIZE = 100;
   const MAX_PUBLIC_PAGE_SIZE = 100;
-
   const DEFAULT_MAX_PAGES = 100;
   const MAX_PUBLIC_MAX_PAGES = 250;
-
   const DEFAULT_RESPONSE_LIMIT = 0;
 
-  // ---------------------------------------------------------------------------
-  // Response helpers
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // RESPONSE HELPERS
+  // ==========================================================
 
   function sendJson(res, status, payload) {
     res.statusCode = status;
@@ -66,11 +60,8 @@ export function createAccessOffersHandler({
     );
 
     res.setHeader("Pragma", "no-cache");
-
     res.setHeader("Expires", "0");
-
     res.setHeader("Vary", "Cookie, Authorization");
-
     res.setHeader("X-Content-Type-Options", "nosniff");
 
     return res.end(JSON.stringify(payload));
@@ -107,7 +98,11 @@ export function createAccessOffersHandler({
     });
   }
 
-  function serviceUnavailable(res, message, extra = {}) {
+  function serviceUnavailable(
+    res,
+    message,
+    extra = {}
+  ) {
     return sendJson(res, 503, {
       success: false,
       ok: false,
@@ -125,9 +120,9 @@ export function createAccessOffersHandler({
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // General helpers
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // GENERAL UTILITIES
+  // ==========================================================
 
   function isObject(value) {
     return (
@@ -153,7 +148,10 @@ export function createAccessOffersHandler({
     return normalizeLower(value);
   }
 
-  function normalizeBoolean(value, fallback = false) {
+  function normalizeBoolean(
+    value,
+    fallback = false
+  ) {
     if (typeof value === "boolean") {
       return value;
     }
@@ -165,13 +163,15 @@ export function createAccessOffersHandler({
     const normalized = normalizeLower(value);
 
     if (
-      ["true", "1", "yes", "y", "on"].includes(normalized)
+      ["true", "1", "yes", "y", "on"]
+        .includes(normalized)
     ) {
       return true;
     }
 
     if (
-      ["false", "0", "no", "n", "off"].includes(normalized)
+      ["false", "0", "no", "n", "off"]
+        .includes(normalized)
     ) {
       return false;
     }
@@ -179,16 +179,24 @@ export function createAccessOffersHandler({
     return fallback;
   }
 
-  function normalizeInteger(value, fallback = 0) {
+  function normalizeInteger(
+    value,
+    fallback = 0
+  ) {
     const parsed = Number.parseInt(
       String(value ?? ""),
       10
     );
 
-    return Number.isFinite(parsed) ? parsed : fallback;
+    return Number.isFinite(parsed)
+      ? parsed
+      : fallback;
   }
 
-  function normalizeNumber(value, fallback = null) {
+  function normalizeNumber(
+    value,
+    fallback = null
+  ) {
     if (
       value === undefined ||
       value === null ||
@@ -199,11 +207,16 @@ export function createAccessOffersHandler({
 
     const parsed = Number(value);
 
-    return Number.isFinite(parsed) ? parsed : fallback;
+    return Number.isFinite(parsed)
+      ? parsed
+      : fallback;
   }
 
   function clamp(value, min, max) {
-    return Math.min(Math.max(value, min), max);
+    return Math.min(
+      Math.max(value, min),
+      max
+    );
   }
 
   function safeDate(value) {
@@ -219,38 +232,54 @@ export function createAccessOffersHandler({
   }
 
   function firstValue(value) {
-    return Array.isArray(value) ? value[0] : value;
+    return Array.isArray(value)
+      ? value[0]
+      : value;
   }
 
-  // ---------------------------------------------------------------------------
-  // Access membership identity and direct redemption readiness
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // CORRECTED ACCESS MEMBER IDENTITY
+  // ==========================================================
 
   function getAccessCustomerIdentifier(member) {
-    return accessOffers.resolveAccessOffersMemberKey({
-      access_member_identifier:
-        member?.access_member_identifier ||
-        member?.member_customer_identifier,
-    });
+    // Resolve the saved customer identifier.
+    // The helper rejects conflicting identifiers.
+
+    return accessOffers.resolveAccessOffersMemberKey(
+      member
+    );
   }
 
   function getStoredMemberKey(member) {
-    return accessOffers.resolveAccessOffersMemberKey(member, {
-      allowCustomerIdentifier: false,
-    });
+    const identifier =
+      getAccessCustomerIdentifier(member);
+
+    const storedKey = normalizeString(
+      member?.access_member_key
+    );
+
+    // A separately stored key is only considered valid
+    // when it matches the customer identifier.
+
+    return storedKey && storedKey === identifier
+      ? storedKey
+      : "";
   }
 
   function validRedemptionIdentifier(value) {
     const identifier = normalizeString(value);
 
-    return Boolean(identifier) &&
+    return (
+      Boolean(identifier) &&
       identifier.length <= 256 &&
       ![".", ".."].includes(identifier) &&
-      !/[\s\x00-\x1f\x7f]/.test(identifier);
+      !/[\s\x00-\x1f\x7f]/.test(identifier)
+    );
   }
 
-  // Match the direct redemption configuration in files 7 and 8.
-  // Readiness allows a request; provider issuance is verified separately.
+  // ==========================================================
+  // DIRECT REDEMPTION CONFIGURATION
+  // ==========================================================
 
   function directRedemptionReady(member) {
     if (
@@ -277,7 +306,8 @@ export function createAccessOffersHandler({
       path.startsWith("//") ||
       /[\\?#\s]/.test(path) ||
       path.split("/").some(
-        (part) => part === "." || part === ".."
+        (part) =>
+          part === "." || part === ".."
       ) ||
       /[{}]/.test(
         path
@@ -311,12 +341,12 @@ export function createAccessOffersHandler({
 
       normalizeString(
         env.ACCESS_REDEMPTION_LOCATION_ID_FIELD ??
-        "location_id"
+          "location_id"
       ),
 
       normalizeString(
         env.ACCESS_REDEMPTION_TYPE_FIELD ??
-        "redemption_type"
+          "redemption_type"
       ),
     ];
 
@@ -336,79 +366,79 @@ export function createAccessOffersHandler({
       .toLowerCase()
       .split(",")
       .some(
-        (type) => [
-          "code",
-          "barcode",
-          "qr",
-          "qrcode",
-          "qr_code",
-          "online",
-          "onlineurl",
-          "online_url",
-        ].includes(type.trim())
+        (type) =>
+          [
+            "code",
+            "barcode",
+            "qr",
+            "qrcode",
+            "qr_code",
+            "online",
+            "onlineurl",
+            "online_url",
+          ].includes(type.trim())
       );
 
     const fieldUsesKey = [
       "member_key",
       "memberkey",
-    ].includes(
-      memberField.toLowerCase()
-    );
-
-    const keyRequired =
-      fieldUsesKey ||
-      path.includes("{member_key}");
+    ].includes(memberField.toLowerCase());
 
     const memberKey =
       accessOffers.resolveAccessOffersMemberKey(
-        member,
-        {
-          allowCustomerIdentifier: !keyRequired,
-        }
+        member
       );
 
-    return supports &&
+    return (
+      supports &&
       validRedemptionIdentifier(memberKey) &&
       (
         fieldUsesKey ||
         validRedemptionIdentifier(
           getAccessCustomerIdentifier(member)
         )
-      );
+      )
+    );
   }
 
-  function canClaimOffer(offer, redemptionReady) {
-    return redemptionReady &&
-
+  function canClaimOffer(
+    offer,
+    redemptionReady
+  ) {
+    return (
+      redemptionReady &&
       offer.active !== false &&
-
       (
         !offer.startsAt ||
         Date.parse(offer.startsAt) <= Date.now()
       ) &&
-
       (
         !offer.expiresAt ||
         Date.parse(offer.expiresAt) > Date.now()
       ) &&
-
       Boolean(
         offer.redeemable ||
         offer.requiresClaim
-      );
+      )
+    );
   }
 
-  // ---------------------------------------------------------------------------
-  // Verified member eligibility
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // ACCESS READINESS
+  // ==========================================================
 
   function isAccessMemberReady(member) {
-    return typeof member?.access_perks_ready === "boolean"
+    return typeof member?.access_perks_ready ===
+      "boolean"
       ? member.access_perks_ready
       : normalizeString(
           member?.access_member_status
         ).toUpperCase() === "OPEN";
   }
+
+  // ==========================================================
+  // VERIFIED MEMBER AUTHENTICATION
+  // ==========================================================
 
   async function authenticateMember(req, res) {
     let context;
@@ -425,6 +455,7 @@ export function createAccessOffersHandler({
 
       return {
         member: null,
+
         response: serviceUnavailable(
           res,
           "Unable to verify your membership right now.",
@@ -436,7 +467,6 @@ export function createAccessOffersHandler({
     }
 
     const identity = context?.member;
-
     const entitlement = context?.entitlements;
 
     if (
@@ -452,11 +482,13 @@ export function createAccessOffersHandler({
         "isLifetimeFounder",
         "requiresMonthlyPayment",
       ].some(
-        (key) => typeof entitlement[key] !== "boolean"
+        (key) =>
+          typeof entitlement[key] !== "boolean"
       )
     ) {
       return {
         member: null,
+
         response: serviceUnavailable(
           res,
           "Unable to verify your membership right now.",
@@ -504,8 +536,7 @@ export function createAccessOffersHandler({
       };
     }
 
-    // Load current display fields using only the authenticated signup identity.
-    // The second read must agree with the verified eligibility snapshot.
+    // Reload the authenticated member from Supabase.
 
     let row;
 
@@ -540,6 +571,10 @@ export function createAccessOffersHandler({
       };
     }
 
+    // ========================================================
+    // VERIFY MEMBERSHIP SNAPSHOT
+    // ========================================================
+
     const snapshotFields = [
       "status",
       "payment_status",
@@ -569,17 +604,13 @@ export function createAccessOffersHandler({
           normalizeStatus(row[key]) !==
           normalizeStatus(identity[key])
       ) ||
-
       blocked.includes(
         normalizeStatus(row.account_status)
       ) ||
-
       getAccessCustomerIdentifier(row) !==
         getAccessCustomerIdentifier(identity) ||
-
       getStoredMemberKey(row) !==
         getStoredMemberKey(identity) ||
-
       normalizeStatus(
         row.access_member_status
       ) !==
@@ -602,6 +633,8 @@ export function createAccessOffersHandler({
 
     const member = { ...row };
 
+    // Lifetime founders retain their verified benefits.
+
     if (entitlement.isLifetimeFounder) {
       Object.assign(member, {
         status: "active",
@@ -616,22 +649,23 @@ export function createAccessOffersHandler({
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // Safe member response
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // SAFE MEMBER RESPONSE
+  // ==========================================================
 
   function sanitizeMember(member) {
     return {
       id: member?.id || null,
 
-      email:
-        normalizeEmail(member?.email),
+      email: normalizeEmail(member?.email),
 
-      firstName:
-        normalizeString(member?.first_name),
+      firstName: normalizeString(
+        member?.first_name
+      ),
 
-      lastName:
-        normalizeString(member?.last_name),
+      lastName: normalizeString(
+        member?.last_name
+      ),
 
       fullName:
         normalizeString(member?.full_name) ||
@@ -643,29 +677,33 @@ export function createAccessOffersHandler({
           .filter(Boolean)
           .join(" "),
 
-      membershipStatus:
-        normalizeString(member?.membership_status),
+      membershipStatus: normalizeString(
+        member?.membership_status
+      ),
 
-      paymentStatus:
-        normalizeString(member?.payment_status),
+      paymentStatus: normalizeString(
+        member?.payment_status
+      ),
 
-      approvalStatus:
-        normalizeString(member?.approval_status),
+      approvalStatus: normalizeString(
+        member?.approval_status
+      ),
 
       accessMemberIdentifier:
         getAccessCustomerIdentifier(member),
 
-      accessMemberStatus:
-        normalizeString(member?.access_member_status),
+      accessMemberStatus: normalizeString(
+        member?.access_member_status
+      ),
 
       accessPerksReady:
         isAccessMemberReady(member),
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // Query options
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // QUERY OPTIONS
+  // ==========================================================
 
   function buildQueryOptions(req) {
     const query = req.query || {};
@@ -683,8 +721,9 @@ export function createAccessOffersHandler({
     );
 
     return {
-      mode:
-        mode === "page" ? "page" : "all",
+      mode: mode === "page"
+        ? "page"
+        : "all",
 
       page: clamp(
         normalizeInteger(
@@ -699,9 +738,9 @@ export function createAccessOffersHandler({
         normalizeInteger(
           firstValue(
             query.per_page ??
-              query.page_size ??
-              query.pageSize ??
-              query.limit
+            query.page_size ??
+            query.pageSize ??
+            query.limit
           ),
           DEFAULT_PAGE_SIZE
         ),
@@ -713,7 +752,7 @@ export function createAccessOffersHandler({
         normalizeInteger(
           firstValue(
             query.max_pages ??
-              query.maxPages
+            query.maxPages
           ),
           DEFAULT_MAX_PAGES
         ),
@@ -725,9 +764,9 @@ export function createAccessOffersHandler({
         normalizeInteger(
           firstValue(
             query.result_limit ??
-              query.resultLimit ??
-              query.return_limit ??
-              query.returnLimit
+            query.resultLimit ??
+            query.return_limit ??
+            query.returnLimit
           ),
           DEFAULT_RESPONSE_LIMIT
         ),
@@ -741,31 +780,31 @@ export function createAccessOffersHandler({
       search: normalizeString(
         firstValue(
           query.search ??
-            query.q ??
-            query.query
+          query.q ??
+          query.query
         )
       ),
 
       category: normalizeString(
         firstValue(
           query.category_key ??
-            query.category
+          query.category
         )
       ),
 
       postalCode: normalizeString(
         firstValue(
           query.postal_code ??
-            query.postalCode ??
-            query.zip_code ??
-            query.zip
+          query.postalCode ??
+          query.zip_code ??
+          query.zip
         )
       ),
 
       latitude: normalizeNumber(
         firstValue(
           query.latitude ??
-            query.lat
+          query.lat
         ),
         null
       ),
@@ -773,8 +812,8 @@ export function createAccessOffersHandler({
       longitude: normalizeNumber(
         firstValue(
           query.longitude ??
-            query.lng ??
-            query.lon
+          query.lng ??
+          query.lon
         ),
         null
       ),
@@ -784,36 +823,36 @@ export function createAccessOffersHandler({
         null
       ),
 
-      online:
-        query.online !== undefined
-          ? normalizeBoolean(
-              firstValue(query.online)
-            )
-          : undefined,
+      online: query.online !== undefined
+        ? normalizeBoolean(
+            firstValue(query.online)
+          )
+        : undefined,
 
-      local:
-        query.local !== undefined
-          ? normalizeBoolean(
-              firstValue(query.local)
-            )
-          : undefined,
+      local: query.local !== undefined
+        ? normalizeBoolean(
+            firstValue(query.local)
+          )
+        : undefined,
 
-      featured:
-        query.featured !== undefined
-          ? normalizeBoolean(
-              firstValue(query.featured)
-            )
-          : undefined,
+      featured: query.featured !== undefined
+        ? normalizeBoolean(
+            firstValue(query.featured)
+          )
+        : undefined,
 
-      active:
-        query.active !== undefined
-          ? normalizeBoolean(
-              firstValue(query.active),
-              true
-            )
-          : true,
+      active: query.active !== undefined
+        ? normalizeBoolean(
+            firstValue(query.active),
+            true
+          )
+        : true,
     };
   }
+
+  // ==========================================================
+  // VALIDATE QUERY OPTIONS
+  // ==========================================================
 
   function validateQueryOptions(options) {
     if (
@@ -853,11 +892,14 @@ export function createAccessOffersHandler({
     return "";
   }
 
-  // ---------------------------------------------------------------------------
-  // Provider options
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // CORRECTED PROVIDER OPTIONS
+  // ==========================================================
 
-  function buildAccessFetchOptions(options, memberKey) {
+  function buildAccessFetchOptions(
+    options,
+    memberKey
+  ) {
     return {
       page: options.page,
 
@@ -883,13 +925,15 @@ export function createAccessOffersHandler({
       radius:
         options.radius ?? undefined,
 
-      online:
-        options.online,
+      online: options.online,
 
-      featured:
-        options.featured,
+      featured: options.featured,
 
-      // Always supplied from the database, never request query parameters.
+      // IMPORTANT
+      // This identifier comes from the verified database
+      // member. Never accept it from request parameters.
+
+      member_customer_identifier: memberKey,
 
       memberKey,
 
@@ -903,11 +947,14 @@ export function createAccessOffersHandler({
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // Portal filters
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // PORTAL FILTERS
+  // ==========================================================
 
-  function applyPortalFilters(offers, options) {
+  function applyPortalFilters(
+    offers,
+    options
+  ) {
     return filterAccessOffers(offers, {
       search: options.search,
 
@@ -923,15 +970,18 @@ export function createAccessOffersHandler({
     });
   }
 
-  function limitOffers(offers, limit) {
+  function limitOffers(
+    offers,
+    limit
+  ) {
     return limit > 0
       ? offers.slice(0, limit)
       : offers;
   }
 
-  // ---------------------------------------------------------------------------
-  // Complete offer display metadata
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // FORMAT COMPLETE OFFER DETAILS
+  // ==========================================================
 
   function formatCatalogOffer(
     offer,
@@ -943,8 +993,8 @@ export function createAccessOffersHandler({
 
     const merchantName = normalizeString(
       offer.businessName ||
-        offer.merchantName ||
-        offer.merchant?.name
+      offer.merchantName ||
+      offer.merchant?.name
     );
 
     const locations = (
@@ -954,7 +1004,7 @@ export function createAccessOffersHandler({
     ).map((location) => {
       const address1 = normalizeString(
         location.address1 ||
-          location.address
+        location.address
       );
 
       const address2 = normalizeString(
@@ -971,7 +1021,7 @@ export function createAccessOffersHandler({
 
       const postalCode = normalizeString(
         location.postalCode ||
-          location.postal_code
+        location.postal_code
       );
 
       const country = normalizeString(
@@ -984,11 +1034,8 @@ export function createAccessOffersHandler({
         address: address1,
 
         address1,
-
         address2,
-
         city,
-
         state,
 
         postalCode,
@@ -1012,7 +1059,8 @@ export function createAccessOffersHandler({
       };
     });
 
-    const redemption = offer.redemption || {};
+    const redemption =
+      offer.redemption || {};
 
     return {
       ...offer,
@@ -1025,7 +1073,9 @@ export function createAccessOffersHandler({
 
       merchant: {
         ...offer.merchant,
+
         name: merchantName,
+
         locations,
       },
 
@@ -1047,8 +1097,10 @@ export function createAccessOffersHandler({
           redemption.instructionsByType || [],
       },
 
-      claimable:
-        canClaimOffer(offer, redemptionReady),
+      claimable: canClaimOffer(
+        offer,
+        redemptionReady
+      ),
 
       detailsUrl: offer.offerKey
         ? `/portal/offer.html?offer_key=${encodeURIComponent(
@@ -1057,6 +1109,10 @@ export function createAccessOffersHandler({
         : null,
     };
   }
+
+  // ==========================================================
+  // SANITIZE OFFERS FOR PORTAL
+  // ==========================================================
 
   function sanitizeOffers(
     offers,
@@ -1067,13 +1123,16 @@ export function createAccessOffersHandler({
       .filter(Boolean)
       .map(
         (offer) =>
-          formatCatalogOffer(offer, redemptionReady)
+          formatCatalogOffer(
+            offer,
+            redemptionReady
+          )
       );
   }
 
-  // ---------------------------------------------------------------------------
-  // Single-page mode
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // LOAD SINGLE PAGE
+  // ==========================================================
 
   async function loadSinglePage(
     options,
@@ -1087,7 +1146,9 @@ export function createAccessOffersHandler({
       )
     );
 
-    const rawOffers = Array.isArray(result.offers)
+    const rawOffers = Array.isArray(
+      result.offers
+    )
       ? result.offers
       : [];
 
@@ -1096,11 +1157,10 @@ export function createAccessOffersHandler({
       options
     );
 
-    const safeOffers =
-      sanitizeOffers(
-        filteredOffers,
-        redemptionReady
-      );
+    const safeOffers = sanitizeOffers(
+      filteredOffers,
+      redemptionReady
+    );
 
     const catalog =
       buildPortalAccessCatalog(filteredOffers);
@@ -1121,8 +1181,7 @@ export function createAccessOffersHandler({
 
       offers,
 
-      count:
-        offers.length,
+      count: offers.length,
 
       fullFilteredCount:
         safeOffers.length,
@@ -1135,8 +1194,7 @@ export function createAccessOffersHandler({
         result.pagination?.total_results ??
         null,
 
-      pagesFetched:
-        1,
+      pagesFetched: 1,
 
       page:
         result.pagination?.page ??
@@ -1148,14 +1206,13 @@ export function createAccessOffersHandler({
       pagination:
         result.pagination || null,
 
-      hitSafetyLimit:
-        false,
+      hitSafetyLimit: false,
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // Full-catalog mode
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // LOAD COMPLETE CATALOG
+  // ==========================================================
 
   async function loadFullCatalog(
     options,
@@ -1169,7 +1226,9 @@ export function createAccessOffersHandler({
       )
     );
 
-    const rawOffers = Array.isArray(result.offers)
+    const rawOffers = Array.isArray(
+      result.offers
+    )
       ? result.offers
       : [];
 
@@ -1182,12 +1241,15 @@ export function createAccessOffersHandler({
       filteredOffers
     );
 
-    // The catalog contains sanitized offers with redemption presence flags.
-
-    const safeOffers = Array.isArray(catalog.offers)
+    const safeOffers = Array.isArray(
+      catalog.offers
+    )
       ? catalog.offers.map(
           (offer) =>
-            formatCatalogOffer(offer, redemptionReady)
+            formatCatalogOffer(
+              offer,
+              redemptionReady
+            )
         )
       : [];
 
@@ -1201,8 +1263,7 @@ export function createAccessOffersHandler({
 
       offers,
 
-      count:
-        offers.length,
+      count: offers.length,
 
       fullFilteredCount:
         safeOffers.length,
@@ -1231,9 +1292,9 @@ export function createAccessOffersHandler({
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // Main API handler
-  // ---------------------------------------------------------------------------
+  // ==========================================================
+  // MAIN API HANDLER
+  // ==========================================================
 
   return async function handler(req, res) {
     if (req.method !== "GET") {
@@ -1250,6 +1311,10 @@ export function createAccessOffersHandler({
     }
 
     try {
+      // ======================================================
+      // AUTHENTICATE MEMBER
+      // ======================================================
+
       const {
         member,
         response,
@@ -1261,6 +1326,10 @@ export function createAccessOffersHandler({
       if (!member) {
         return response;
       }
+
+      // ======================================================
+      // VALIDATE QUERY
+      // ======================================================
 
       const options =
         buildQueryOptions(req);
@@ -1279,6 +1348,10 @@ export function createAccessOffersHandler({
         );
       }
 
+      // ======================================================
+      // VALIDATE ACCESS OFFERS CONFIGURATION
+      // ======================================================
+
       const validation =
         validateAccessOffersConfiguration();
 
@@ -1296,12 +1369,14 @@ export function createAccessOffersHandler({
         );
       }
 
+      // ======================================================
+      // CHECK ACCESS MEMBER STATUS
+      // ======================================================
+
       const accessMemberStatus =
         normalizeString(
           member.access_member_status
         ).toUpperCase();
-
-      // Explicit Access suspensions must be enforced.
 
       if (
         [
@@ -1336,10 +1411,9 @@ export function createAccessOffersHandler({
               memberStatus:
                 accessMemberStatus,
 
-              syncedAt:
-                safeDate(
-                  member.access_synced_at
-                ),
+              syncedAt: safeDate(
+                member.access_synced_at
+              ),
 
               syncEndpoint:
                 "/api/access/sync-member",
@@ -1348,11 +1422,14 @@ export function createAccessOffersHandler({
         );
       }
 
-      // Prefer the provider-issued key. Keep the existing catalog
-      // fallback for members whose customer identifier is available.
+      // ======================================================
+      // RESOLVE VERIFIED CUSTOMER IDENTIFIER
+      // ======================================================
 
       const memberKey =
-        accessOffers.resolveAccessOffersMemberKey(member);
+        accessOffers.resolveAccessOffersMemberKey(
+          member
+        );
 
       const providerMemberKey =
         getStoredMemberKey(member);
@@ -1384,16 +1461,16 @@ export function createAccessOffersHandler({
         );
       }
 
-      // -----------------------------------------------------------------------
-      // Verify direct redemption readiness
-      // -----------------------------------------------------------------------
+      // ======================================================
+      // VERIFY REDEMPTION CONFIGURATION
+      // ======================================================
 
       const redemptionReady =
         directRedemptionReady(member);
 
-      // -----------------------------------------------------------------------
-      // Load the requested catalog
-      // -----------------------------------------------------------------------
+      // ======================================================
+      // LOAD ACCESS BENEFITS
+      // ======================================================
 
       const catalog =
         options.mode === "page"
@@ -1414,44 +1491,35 @@ export function createAccessOffersHandler({
       const safeMember =
         sanitizeMember(member);
 
-      // Successful provider retrieval confirms current catalog access.
+      // ======================================================
+      // SUCCESS RESPONSE
+      // ======================================================
 
       return sendJson(res, 200, {
-        success:
-          true,
+        success: true,
 
-        ok:
-          true,
+        ok: true,
 
-        authenticated:
-          true,
+        authenticated: true,
 
-        message:
-          catalog.hitSafetyLimit
-            ? `Loaded ${catalog.count} Card Leo benefit offers. Additional offers may remain beyond the configured pagination limit.`
-            : `Loaded ${catalog.count} Card Leo benefit offers from Access.`,
+        message: catalog.hitSafetyLimit
+          ? `Loaded ${catalog.count} Card Leo benefit offers. Additional offers may remain beyond the configured pagination limit.`
+          : `Loaded ${catalog.count} Card Leo benefit offers from Access.`,
 
-        member:
-          safeMember,
+        member: safeMember,
 
         access: {
-          ready:
-            true,
+          ready: true,
 
-          perksReady:
-            true,
+          perksReady: true,
 
-          catalogReady:
-            true,
+          catalogReady: true,
 
-          catalog_ready:
-            true,
+          catalog_ready: true,
 
-          perks_ready:
-            true,
+          perks_ready: true,
 
-          benefits_ready:
-            true,
+          benefits_ready: true,
 
           memberStatus:
             isAccessMemberReady(member)
@@ -1480,21 +1548,18 @@ export function createAccessOffersHandler({
           amtPerksReady:
             safeMember.accessPerksReady,
 
-          syncedAt:
-            safeDate(
-              member.access_synced_at
-            ),
+          syncedAt: safeDate(
+            member.access_synced_at
+          ),
 
           environment:
             integrationStatus.environment,
         },
 
         catalog: {
-          loaded:
-            true,
+          loaded: true,
 
-          ready:
-            true,
+          ready: true,
 
           mode:
             catalog.mode,
@@ -1512,7 +1577,8 @@ export function createAccessOffersHandler({
             null,
 
           totalCatalogCount:
-            catalog.totalCatalogCount ?? null,
+            catalog.totalCatalogCount ??
+            null,
 
           pagesFetched:
             catalog.pagesFetched,
@@ -1599,10 +1665,12 @@ export function createAccessOffersHandler({
       });
 
     } catch (error) {
+      // ======================================================
+      // SAFE ERROR DIAGNOSTICS
+      // ======================================================
+
       const providerStatus =
         Number(error?.status);
-
-      // Log safe diagnostics only.
 
       console.error(
         "Card Leo Access offers error:",
@@ -1650,11 +1718,9 @@ export function createAccessOffersHandler({
           res,
           responseStatus,
           {
-            success:
-              false,
+            success: false,
 
-            ok:
-              false,
+            ok: false,
 
             message,
 
@@ -1662,20 +1728,15 @@ export function createAccessOffersHandler({
               "ACCESS_OFFERS_REQUEST_FAILED",
 
             access: {
-              ready:
-                false,
+              ready: false,
 
-              catalog_ready:
-                false,
+              catalog_ready: false,
 
-              perks_ready:
-                false,
+              perks_ready: false,
 
-              benefits_ready:
-                false,
+              benefits_ready: false,
 
-              catalogReady:
-                false,
+              catalogReady: false,
 
               status:
                 providerStatus,

@@ -1,28 +1,5 @@
 // api/access/sync-member.js
 
-// ============================================================
-// CARD LEO REWARDS
-// FILE 110 — ACCESS AMT MEMBER SYNCHRONIZATION
-// ============================================================
-//
-// GET  /api/access/sync-member
-// POST /api/access/sync-member
-//
-// Includes:
-// - Verified member authentication
-// - Administrator member management
-// - Regular and lifetime founder memberships
-// - Access OPEN and SUSPEND status
-// - Failed synchronization retries
-// - Pending provider confirmation
-// - Concurrent request protection
-// - Secure Supabase status updates
-// - Provider HTTP error diagnostics
-// - Confirmed Access member key persistence
-// - Stable member identifiers and safe member key availability reporting
-//
-// ============================================================
-
 import {
   OPEN_STATUS,
   SUSPEND_STATUS,
@@ -45,43 +22,27 @@ import {
   adminRateLimit,
 } from "../../lib/rate-limit.js";
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
 const UUID =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
-const IN_PROGRESS =
-  "ACCESS_SYNC_IN_PROGRESS";
+const IN_PROGRESS = "ACCESS_SYNC_IN_PROGRESS";
+const PENDING = "ACCESS_AMT_IMPORT_PENDING";
 
-const PENDING =
-  "ACCESS_AMT_IMPORT_PENDING";
-
-// ============================================================
-// GENERAL HELPERS
-// ============================================================
-
-const text = (value) =>
+const text = value =>
   typeof value === "string"
     ? value.trim()
     : "";
 
-const status = (value) =>
+const status = value =>
   text(value).toUpperCase();
 
-function memberKey(value) {
-  return typeof value === "number"
-    ? text(String(value))
+const keyText = value =>
+  typeof value === "number"
+    ? String(value)
     : text(value);
-}
 
-function savedIdentifier(member) {
-  return text(
-    member.access_member_identifier ||
-    member.member_customer_identifier
-  );
-}
+const nowIso = () =>
+  new Date().toISOString();
 
 // ============================================================
 // JSON RESPONSE
@@ -96,22 +57,27 @@ function reply(
 ) {
   res.statusCode = httpStatus;
 
-  return res.end(
-    JSON.stringify({
-      success:
-        httpStatus >= 200 &&
-        httpStatus < 300,
+  return res.end(JSON.stringify({
+    success:
+      httpStatus >= 200 && httpStatus < 300,
 
-      ok:
-        httpStatus >= 200 &&
-        httpStatus < 300,
+    ok:
+      httpStatus >= 200 && httpStatus < 300,
 
-      code,
+    code,
+    message,
+    ...extra,
+  }));
+}
 
-      message,
+// ============================================================
+// MEMBER IDENTIFIER
+// ============================================================
 
-      ...extra,
-    })
+function savedIdentifier(member) {
+  return (
+    text(member?.access_member_identifier) ||
+    text(member?.member_customer_identifier)
   );
 }
 
@@ -142,14 +108,13 @@ function safeMember(member) {
       text(member.membership_status),
 
     access_member_identifier:
-      text(member.access_member_identifier),
+      savedIdentifier(member),
 
     access_member_status:
       text(member.access_member_status),
 
-    // Report availability without returning the provider member key.
     access_member_key_available:
-      Boolean(memberKey(member.access_member_key)),
+      Boolean(keyText(member.access_member_key)),
 
     access_perks_ready:
       member.access_perks_ready === true,
@@ -168,7 +133,7 @@ function readInput(req) {
 
   if (typeof body === "string") {
     if (body.length > 4096) {
-      throw new Error("invalid body");
+      throw new Error("Invalid body");
     }
 
     body = JSON.parse(body);
@@ -184,7 +149,7 @@ function readInput(req) {
     typeof query !== "object" ||
     Array.isArray(query)
   ) {
-    throw new Error("invalid input");
+    throw new Error("Invalid input");
   }
 
   const input = {
@@ -207,53 +172,44 @@ function readInput(req) {
 
   if (
     Object.keys(input).some(
-      (key) => !allowed.has(key)
+      key => !allowed.has(key)
     )
   ) {
-    throw new Error("invalid option");
+    throw new Error("Invalid option");
   }
 
   const ids = [
     input.id,
     input.member_id,
     input.memberId,
-  ].filter((value) => value != null);
+  ]
+    .filter(v => v != null)
+    .map(text);
 
   const emails = [
     input.email,
     input.email_address,
     input.emailAddress,
-  ].filter((value) => value != null);
+  ]
+    .filter(v => v != null)
+    .map(v => text(v).toLowerCase());
 
   if (
-    ids.some(
-      (value) => !UUID.test(text(value))
-    ) ||
+    ids.some(v => !UUID.test(v)) ||
 
     emails.some(
-      (value) =>
-        !/^[^\s@%_]+@[^\s@%_]+\.[^\s@%_]+$/.test(
-          text(value)
-        )
+      v => !/^[^\s@%_]+@[^\s@%_]+\.[^\s@%_]+$/.test(v)
     ) ||
 
     new Set(
-      ids.map((value) =>
-        text(value).toLowerCase()
-      )
+      ids.map(v => v.toLowerCase())
     ).size > 1 ||
 
-    new Set(
-      emails.map((value) =>
-        text(value).toLowerCase()
-      )
-    ).size > 1 ||
+    new Set(emails).size > 1 ||
 
     (ids.length && emails.length)
   ) {
-    throw new Error(
-      "invalid member selector"
-    );
+    throw new Error("Invalid selector");
   }
 
   const action = text(
@@ -261,21 +217,17 @@ function readInput(req) {
   ).toLowerCase();
 
   if (
-    ![
-      "auto",
-      "sync",
-      "open",
-      "suspend",
-    ].includes(action)
+    !["auto", "sync", "open", "suspend"].includes(action)
   ) {
-    throw new Error("invalid action");
+    throw new Error("Invalid action");
   }
 
   return {
-    id: text(ids[0]),
+    id:
+      ids[0] || "",
 
     email:
-      text(emails[0]).toLowerCase(),
+      emails[0] || "",
 
     action,
 
@@ -310,27 +262,54 @@ async function findMember(
   } = await query.limit(2);
 
   if (error) {
-    throw new Error(
-      "member lookup failed"
-    );
+    throw new Error("Member lookup failed");
   }
 
-  if (
-    !Array.isArray(data) ||
-    data.length !== 1
-  ) {
-    return null;
+  return Array.isArray(data) && data.length === 1
+    ? data[0]
+    : null;
+}
+
+// ============================================================
+// VERIFY MEMBERSHIP SNAPSHOT
+// ============================================================
+
+function sameMemberState(
+  member,
+  context
+) {
+  const other = context?.member;
+
+  if (!other || member.id !== other.id) {
+    return false;
   }
 
-  return data[0];
+  const fields = [
+    "status",
+    "membership_status",
+    "payment_status",
+    "access_member_status",
+    "account_status",
+    "approval_status",
+  ];
+
+  return (
+    fields.every(
+      key => status(member[key]) === status(other[key])
+    ) &&
+
+    savedIdentifier(member) === savedIdentifier(other) &&
+
+    keyText(member.access_member_key) ===
+      keyText(other.access_member_key) &&
+
+    (member.access_perks_ready === true) ===
+      (other.access_perks_ready === true)
+  );
 }
 
 // ============================================================
 // SAFE CONCURRENT DATABASE UPDATE
-// ============================================================
-//
-// Verify the previous member state before saving.
-//
 // ============================================================
 
 async function compareAndSave(
@@ -353,8 +332,6 @@ async function compareAndSave(
     "payment_status",
   ];
 
-  // Optional legacy columns are compared when present in the selected row.
-  // A provider key must never be overwritten by a concurrent stale snapshot.
   for (const key of [
     "access_member_key",
     "member_customer_identifier",
@@ -369,10 +346,9 @@ async function compareAndSave(
   }
 
   for (const key of fields) {
-    query =
-      before[key] == null
-        ? query.is(key, null)
-        : query.eq(key, before[key]);
+    query = before[key] == null
+      ? query.is(key, null)
+      : query.eq(key, before[key]);
   }
 
   const {
@@ -383,65 +359,14 @@ async function compareAndSave(
     .maybeSingle();
 
   if (error) {
-    throw new Error(
-      "member save failed"
-    );
+    throw new Error("Member save failed");
   }
 
   return data || null;
 }
 
 // ============================================================
-// VERIFY MEMBERSHIP SNAPSHOT
-// ============================================================
-
-function sameMemberState(
-  member,
-  context
-) {
-  if (
-    member.id !== context?.member?.id
-  ) {
-    return false;
-  }
-
-  const fields = [
-    "status",
-    "membership_status",
-    "payment_status",
-    "access_member_status",
-    "account_status",
-    "approval_status",
-  ];
-
-  const sameStatuses = fields.every(
-    (key) =>
-      status(member[key]) ===
-      status(context.member[key])
-  );
-
-  const sameIdentifier =
-    savedIdentifier(member) ===
-    text(context.member.access_member_identifier);
-
-  const sameKey =
-    memberKey(member.access_member_key) ===
-    memberKey(context.member.access_member_key);
-
-  const sameReadiness =
-    (member.access_perks_ready === true) ===
-    (context.member.access_perks_ready === true);
-
-  return (
-    sameStatuses &&
-    sameIdentifier &&
-    sameKey &&
-    sameReadiness
-  );
-}
-
-// ============================================================
-// SAFE ERROR CODE
+// SAFE ERROR DIAGNOSTICS
 // ============================================================
 
 function safeErrorCode(value) {
@@ -452,8 +377,18 @@ function safeErrorCode(value) {
     : "ACCESS_AMT_SYNC_FAILED";
 }
 
+function providerHttpStatus(error) {
+  const n = Number(error?.status);
+
+  return Number.isInteger(n) &&
+    n >= 400 &&
+    n <= 599
+    ? n
+    : null;
+}
+
 // ============================================================
-// CREATE ACCESS SYNCHRONIZATION HANDLER
+// ACCESS SYNCHRONIZATION HANDLER
 // ============================================================
 
 export function createAccessSyncHandler({
@@ -482,51 +417,42 @@ export function createAccessSyncHandler({
   validateConfiguration =
     validateAccessAmtConfiguration,
 
-  now = () =>
-    new Date().toISOString(),
+  now =
+    nowIso,
+
 } = {}) {
-  return async function handler(
-    req,
-    res
-  ) {
+  return async function handler(req, res) {
+
     // ========================================================
     // RESPONSE HEADERS
     // ========================================================
 
-    const headers = {
-      "Content-Type":
-        "application/json; charset=utf-8",
+    res.setHeader(
+      "Content-Type",
+      "application/json; charset=utf-8"
+    );
 
-      "Cache-Control":
-        "private, no-store",
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store"
+    );
 
-      "Vary":
-        "Cookie, Authorization",
+    res.setHeader(
+      "Vary",
+      "Cookie, Authorization"
+    );
 
-      "X-Content-Type-Options":
-        "nosniff",
-    };
-
-    for (
-      const [key, value]
-      of Object.entries(headers)
-    ) {
-      res.setHeader(key, value);
-    }
+    res.setHeader(
+      "X-Content-Type-Options",
+      "nosniff"
+    );
 
     // ========================================================
-    // HTTP METHOD VALIDATION
+    // REQUEST METHOD
     // ========================================================
 
-    if (
-      !["GET", "POST"].includes(
-        req.method
-      )
-    ) {
-      res.setHeader(
-        "Allow",
-        "GET, POST"
-      );
+    if (!["GET", "POST"].includes(req.method)) {
+      res.setHeader("Allow", "GET, POST");
 
       return reply(
         res,
@@ -554,13 +480,14 @@ export function createAccessSyncHandler({
     }
 
     try {
+
       // ======================================================
-      // RATE LIMIT PROTECTION
+      // RATE LIMIT
       // ======================================================
 
-      if (
-        rateLimit(req, res)?.allowed === false
-      ) {
+      const limit = await rateLimit(req, res);
+
+      if (limit?.allowed === false) {
         return reply(
           res,
           429,
@@ -570,12 +497,13 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // AUTHENTICATE ADMIN OR CURRENT MEMBER
+      // AUTHENTICATE MEMBER OR ADMIN
       // ======================================================
 
       let memberId = input.id;
 
       if (memberId || input.email) {
+
         const admin =
           await authenticateOperator(req, {
             requiredPermissions: [
@@ -595,14 +523,15 @@ export function createAccessSyncHandler({
             "Member management permission is required."
           );
         }
+
       } else {
+
         const context =
           await authenticateMember(req);
 
         if (
           !context?.member?.id ||
-          context.entitlements?.canAccessPortal !==
-            true
+          context.entitlements?.canAccessPortal !== true
         ) {
           return reply(
             res,
@@ -616,16 +545,18 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // CONNECT TO SUPABASE
+      // LOAD CURRENT MEMBER
       // ======================================================
 
-      const client = await getClient();
+      const client =
+        await getClient();
 
-      const member = await findMember(
-        client,
-        memberId,
-        input.email
-      );
+      const member =
+        await findMember(
+          client,
+          memberId,
+          input.email
+        );
 
       if (!member) {
         return reply(
@@ -637,7 +568,7 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // VERIFY CURRENT MEMBERSHIP
+      // VERIFY MEMBERSHIP ELIGIBILITY
       // ======================================================
 
       const verified =
@@ -645,18 +576,13 @@ export function createAccessSyncHandler({
           id: member.id,
         });
 
-      if (
-        !sameMemberState(
-          member,
-          verified
-        ) ||
+      const desired =
+        verified?.desiredStatus;
 
-        ![
-          OPEN_STATUS,
-          SUSPEND_STATUS,
-        ].includes(
-          verified.desiredStatus
-        )
+      if (
+        !sameMemberState(member, verified) ||
+
+        ![OPEN_STATUS, SUSPEND_STATUS].includes(desired)
       ) {
         return reply(
           res,
@@ -665,13 +591,6 @@ export function createAccessSyncHandler({
           "Membership changed. Refresh and try again."
         );
       }
-
-      // ======================================================
-      // DETERMINE ACCESS MEMBER STATUS
-      // ======================================================
-
-      const desired =
-        verified.desiredStatus;
 
       if (
         (
@@ -688,24 +607,33 @@ export function createAccessSyncHandler({
           res,
           403,
           "ACCESS_STATUS_NOT_ELIGIBLE",
-          "The requested status does not match verified membership eligibility."
+          "Requested status does not match verified eligibility."
         );
       }
 
       // ======================================================
-      // VALIDATE ACCESS CONFIGURATION
+      // PERMANENT ACCESS IDENTIFIER
       // ======================================================
-
-      const config =
-        validateConfiguration();
 
       const identifier =
         buildMemberCustomerIdentifier(
           verified.member
         );
 
+      // ======================================================
+      // AMT CONFIGURATION
+      // ======================================================
+
+      const config =
+        validateConfiguration();
+
+      // ======================================================
+      // READ-ONLY PREVIEW
+      // ======================================================
+
       const preview = {
-        member: safeMember(member),
+        member:
+          safeMember(member),
 
         desired_access_status:
           desired,
@@ -721,7 +649,7 @@ export function createAccessSyncHandler({
             member.access_perks_ready === true,
 
           member_key_available:
-            Boolean(memberKey(member.access_member_key)),
+            Boolean(keyText(member.access_member_key)),
 
           member_key_storage_configured:
             Object.hasOwn(member, "access_member_key"),
@@ -744,10 +672,6 @@ export function createAccessSyncHandler({
         },
       };
 
-      // ======================================================
-      // DRY RUN AND CONFIGURATION PREVIEW
-      // ======================================================
-
       if (input.dryRun) {
         return reply(
           res,
@@ -756,20 +680,16 @@ export function createAccessSyncHandler({
           "Synchronization preview.",
           {
             ...preview,
-
             dry_run: true,
           }
         );
       }
 
       // ======================================================
-      // CHECK ACCESS AMT CONFIGURATION
+      // CHECK AMT CONFIGURATION
       // ======================================================
 
-      if (
-        !config.valid ||
-        !config.enabled
-      ) {
+      if (!config.valid || !config.enabled) {
         return reply(
           res,
           503,
@@ -780,36 +700,36 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // PREVENT DUPLICATE PENDING IMPORTS
+      // PREVENT DUPLICATE IMPORTS
       // ======================================================
+
+      const savedError =
+        status(member.access_sync_error);
 
       if (
         [
           IN_PROGRESS,
           PENDING,
-        ].includes(
-          text(member.access_sync_error)
-        ) ||
+          "ACCESS_SYNC_REVIEW_REQUIRED",
+        ].includes(savedError) ||
 
-        status(member.access_member_status) ===
-          "SYNC_PENDING"
+        status(member.access_member_status) === "SYNC_PENDING"
       ) {
         return reply(
           res,
           409,
           "ACCESS_SYNC_PENDING_REVIEW",
-          "A prior synchronization requires provider confirmation before retrying.",
+          "A previous import needs provider reconciliation before another submission.",
           preview
         );
       }
 
       // ======================================================
-      // ALREADY SYNCHRONIZED MEMBER
+      // ALREADY SYNCHRONIZED
       // ======================================================
 
       if (
-        status(member.access_member_status) ===
-          desired &&
+        status(member.access_member_status) === desired &&
 
         member.access_perks_ready ===
           (desired === OPEN_STATUS) &&
@@ -818,8 +738,7 @@ export function createAccessSyncHandler({
 
         !member.access_sync_error &&
 
-        text(member.access_member_identifier) ===
-          identifier
+        savedIdentifier(member) === identifier
       ) {
         return reply(
           res,
@@ -831,25 +750,27 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // LOCK MEMBER SYNCHRONIZATION
+      // LOCK SYNCHRONIZATION
       // ======================================================
 
-      const locked = await compareAndSave(
-        client,
-        member,
-        {
-          // Persist the customer identifier before sending any import so
-          // a retry continues to address the same Access member.
-          access_member_identifier:
-            identifier,
+      const locked =
+        await compareAndSave(
+          client,
+          member,
+          {
+            access_member_identifier:
+              identifier,
 
-          access_sync_error:
-            IN_PROGRESS,
+            access_sync_error:
+              IN_PROGRESS,
 
-          updated_at:
-            now(),
-        }
-      );
+            access_perks_ready:
+              false,
+
+            updated_at:
+              now(),
+          }
+        );
 
       if (!locked) {
         return reply(
@@ -861,12 +782,7 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // SYNCHRONIZE MEMBER WITH ACCESS AMT
-      // ======================================================
-      //
-      // The shared Access service verifies eligibility
-      // again before submitting the provider request.
-      //
+      // SUBMIT ACCESS AMT REQUEST
       // ======================================================
 
       let result;
@@ -882,41 +798,36 @@ export function createAccessSyncHandler({
         );
       } catch {
         // A thrown transport error may follow a submitted import.
-        // Keep the request pending for provider reconciliation.
         result = {
           success: false,
           pending: true,
-          snapshot: {},
+          error: {
+            code: PENDING,
+          },
         };
       }
-
-      const snapshot =
-        result?.snapshot || {};
 
       // ======================================================
       // VERIFY PROVIDER CONFIRMATION
       // ======================================================
 
-      const providerKey = memberKey(
-        snapshot.access_member_key
-      );
+      const snapshot =
+        result?.snapshot || {};
 
-      const existingKey = memberKey(
-        locked.access_member_key
-      );
+      const errorCode =
+        safeErrorCode(result?.error?.code);
+
+      const httpStatus =
+        providerHttpStatus(result?.error);
 
       const providerConfirmed =
         result?.success === true &&
 
         result?.pending !== true &&
 
-        status(
-          snapshot.access_member_status
-        ) === desired &&
+        status(snapshot.access_member_status) === desired &&
 
-        text(
-          snapshot.access_member_identifier
-        ) === identifier &&
+        text(snapshot.access_member_identifier) === identifier &&
 
         snapshot.access_perks_ready ===
           (desired === OPEN_STATUS) &&
@@ -925,35 +836,49 @@ export function createAccessSyncHandler({
           Date.parse(snapshot.access_synced_at)
         );
 
+      const providerKey =
+        keyText(snapshot.access_member_key);
+
+      // The configured member_key must match the customer identifier.
+
+      const keyConflict =
+        providerConfirmed &&
+        Boolean(
+          providerKey && providerKey !== identifier
+        );
+
       const keyStorageMissing =
         providerConfirmed &&
         Boolean(providerKey) &&
         !Object.hasOwn(locked, "access_member_key");
 
-      const keyConflict =
-        providerConfirmed &&
-        Boolean(providerKey && existingKey) &&
-        providerKey !== existingKey;
-
       const confirmed =
         providerConfirmed &&
-        !keyStorageMissing &&
-        !keyConflict;
+        !keyConflict &&
+        !keyStorageMissing;
 
       // ======================================================
-      // RECHECK ELIGIBILITY BEFORE DATABASE UPDATE
+      // RECHECK ELIGIBILITY
       // ======================================================
 
-      const latest =
-        await verifyState({
-          id: locked.id,
-        });
+      let latest;
+
+      try {
+        latest =
+          await verifyState({
+            id: locked.id,
+          });
+      } catch {
+        return reply(
+          res,
+          409,
+          "ACCESS_SYNC_REVIEW_REQUIRED",
+          "Eligibility could not be rechecked after submission. Provider reconciliation is required."
+        );
+      }
 
       if (
-        !sameMemberState(
-          locked,
-          latest
-        ) ||
+        !sameMemberState(locked, latest) ||
 
         latest.desiredStatus !== desired
       ) {
@@ -961,76 +886,59 @@ export function createAccessSyncHandler({
           res,
           409,
           "ACCESS_SYNC_REVIEW_REQUIRED",
-          "Membership changed while synchronization was running. Provider reconciliation is required."
+          "Membership changed during synchronization. Provider reconciliation is required."
         );
       }
 
       // ======================================================
-      // PROCESS PROVIDER RESPONSE
+      // HANDLE UNCERTAIN PROVIDER RESULTS
       // ======================================================
 
-      const errorCode = safeErrorCode(
-        result?.error?.code
-      );
+      const uncertain =
+        result?.pending === true ||
 
-      const uncertainRequest =
-        ["ACCESS_AMT_TIMEOUT", "ACCESS_AMT_NETWORK_ERROR"]
-          .includes(errorCode);
+        result?.success === true ||
+
+        keyConflict ||
+
+        keyStorageMissing ||
+
+        [
+          "ACCESS_AMT_TIMEOUT",
+          "ACCESS_AMT_NETWORK_ERROR",
+          "ACCESS_AMT_MEMBER_MISMATCH",
+        ].includes(errorCode) ||
+
+        (
+          httpStatus !== null &&
+          httpStatus >= 500
+        );
 
       const pending =
-        !confirmed &&
-        (
-          result?.pending === true ||
-          result?.success === true ||
-          uncertainRequest ||
-          keyStorageMissing ||
-          keyConflict
-        );
+        !confirmed && uncertain;
 
       const failureCode =
         pending
           ? PENDING
           : errorCode;
 
-      const providerStatus =
-        errorCode === "ACCESS_AMT_REQUEST_FAILED" &&
-        Number.isInteger(result?.error?.status) &&
-        result.error.status >= 400 &&
-        result.error.status <= 599
-          ? result.error.status
-          : null;
-
-      // Persist only sanitized diagnostic information.
-      const savedError = pending
-        ? PENDING
-        : providerStatus
-          ? `${failureCode} (HTTP ${providerStatus})`
-          : failureCode;
-
-      const failedStatus =
-        status(
-          locked.access_member_status
-        ) === SUSPEND_STATUS
-
-          ? SUSPEND_STATUS
-
-          : pending
-            ? "sync_pending"
-            : "sync_failed";
+      const timestamp =
+        now();
 
       // ======================================================
-      // BUILD SUPABASE UPDATE
+      // BUILD DATABASE UPDATE
       // ======================================================
 
       const patch = confirmed
+
         ? {
             access_member_identifier:
               identifier,
 
-            // Save an actual returned provider key only. An omitted key
-            // leaves any previously stored key in place.
             ...(providerKey
-              ? { access_member_key: providerKey }
+              ? {
+                  access_member_key: providerKey,
+                }
               : {}),
 
             access_member_status:
@@ -1051,25 +959,33 @@ export function createAccessSyncHandler({
               null,
 
             updated_at:
-              now(),
+              timestamp,
           }
 
         : {
             access_member_status:
-              failedStatus,
+              status(locked.access_member_status) === SUSPEND_STATUS
+                ? SUSPEND_STATUS
+                : pending
+                  ? "sync_pending"
+                  : "sync_failed",
 
             access_perks_ready:
               false,
 
             access_sync_error:
-              savedError,
+              pending
+                ? PENDING
+                : httpStatus
+                  ? failureCode + " (HTTP " + httpStatus + ")"
+                  : failureCode,
 
             updated_at:
-              now(),
+              timestamp,
           };
 
       // ======================================================
-      // SAVE VERIFIED SYNCHRONIZATION RESULT
+      // SAVE SYNCHRONIZATION RESULT
       // ======================================================
 
       const saved =
@@ -1084,12 +1000,12 @@ export function createAccessSyncHandler({
           res,
           409,
           "ACCESS_SYNC_REVIEW_REQUIRED",
-          "Provider result could not be saved because the member changed."
+          "Provider result could not be saved. Reconcile the member record before retrying."
         );
       }
 
       // ======================================================
-      // BUILD SYNCHRONIZATION RESPONSE
+      // SAFE RESPONSE DETAILS
       // ======================================================
 
       const details = {
@@ -1106,28 +1022,27 @@ export function createAccessSyncHandler({
           pending,
 
           member_status:
-            text(
-              saved.access_member_status
-            ),
+            text(saved.access_member_status),
 
           member_customer_identifier:
-            text(
-              saved.access_member_identifier
-            ),
+            savedIdentifier(saved),
 
           perks_ready:
             saved.access_perks_ready === true,
 
           member_key_available:
-            Boolean(memberKey(saved.access_member_key)),
+            Boolean(keyText(saved.access_member_key)),
 
           member_key_storage_configured:
             Object.hasOwn(saved, "access_member_key"),
         },
+
+        providerStatus:
+          httpStatus,
       };
 
       // ======================================================
-      // SUCCESSFUL ACCESS MEMBER SYNCHRONIZATION
+      // SUCCESS
       // ======================================================
 
       if (confirmed) {
@@ -1135,7 +1050,26 @@ export function createAccessSyncHandler({
           res,
           200,
           "ACCESS_SYNC_COMPLETE",
-          "Access member synchronization completed.",
+          "Access synchronization completed.",
+          details
+        );
+      }
+
+      // ======================================================
+      // MEMBER KEY RECONCILIATION
+      // ======================================================
+
+      if (keyStorageMissing || keyConflict) {
+        return reply(
+          res,
+          409,
+
+          keyConflict
+            ? "ACCESS_MEMBER_KEY_MISMATCH"
+            : "ACCESS_MEMBER_KEY_STORAGE_REQUIRED",
+
+          "The provider identity requires reconciliation before retrying.",
+
           details
         );
       }
@@ -1145,26 +1079,6 @@ export function createAccessSyncHandler({
       // ======================================================
 
       if (pending) {
-        if (keyStorageMissing) {
-          return reply(
-            res,
-            503,
-            "ACCESS_MEMBER_KEY_STORAGE_REQUIRED",
-            "Provider confirmation was received, but the member key storage column is unavailable. Reconciliation is required before retrying.",
-            details
-          );
-        }
-
-        if (keyConflict) {
-          return reply(
-            res,
-            409,
-            "ACCESS_MEMBER_KEY_MISMATCH",
-            "Access returned a different member key. Provider reconciliation is required before retrying.",
-            details
-          );
-        }
-
         return reply(
           res,
           202,
@@ -1175,17 +1089,7 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // FILE 110 — ACCESS AMT ERROR DIAGNOSTICS
-      // ======================================================
-      //
-      // Report the provider HTTP error status.
-      // Diagnostic output excludes credentials and
-      // provider response contents.
-      //
-      // ======================================================
-
-      // ======================================================
-      // VERCEL RUNTIME DIAGNOSTICS
+      // SAFE SERVER DIAGNOSTICS
       // ======================================================
 
       console.warn(
@@ -1197,21 +1101,13 @@ export function createAccessSyncHandler({
           environment:
             config.environment,
 
-          providerStatus,
+          providerStatus:
+            httpStatus,
         }
       );
 
       // ======================================================
-      // PROVIDER HTTP STATUS MESSAGE
-      // ======================================================
-
-      const statusMessage =
-        providerStatus
-          ? ` (HTTP ${providerStatus})`
-          : "";
-
-      // ======================================================
-      // SYNCHRONIZATION FAILURE RESPONSE
+      // PROVIDER FAILURE
       // ======================================================
 
       return reply(
@@ -1219,17 +1115,19 @@ export function createAccessSyncHandler({
         502,
         failureCode,
 
-        `Access could not synchronize the member${statusMessage}. Review the server configuration and provider status.`,
+        httpStatus
+          ? "Access synchronization failed (HTTP " +
+            httpStatus +
+            "). Verify the AMT configuration."
+          : "Access synchronization failed. Review the server configuration.",
 
-        {
-          ...details,
-
-          providerStatus,
-        }
+        details
       );
+
     } catch (error) {
+
       // ======================================================
-      // AUTHENTICATION ERROR
+      // AUTHENTICATION FAILURE
       // ======================================================
 
       if (error?.status === 401) {
@@ -1242,7 +1140,7 @@ export function createAccessSyncHandler({
       }
 
       // ======================================================
-      // AUTHORIZATION ERROR
+      // AUTHORIZATION FAILURE
       // ======================================================
 
       if (error?.status === 403) {
@@ -1250,12 +1148,12 @@ export function createAccessSyncHandler({
           res,
           403,
           "ACCESS_SYNC_FORBIDDEN",
-          "You are not authorized to synchronize this member."
+          "Synchronization is not authorized."
         );
       }
 
       // ======================================================
-      // GENERAL SYNCHRONIZATION ERROR
+      // GENERAL FAILURE
       // ======================================================
 
       return reply(
@@ -1269,7 +1167,7 @@ export function createAccessSyncHandler({
 }
 
 // ============================================================
-// DEFAULT VERCEL SERVERLESS HANDLER
+// DEFAULT VERCEL HANDLER
 // ============================================================
 
 export default createAccessSyncHandler();

@@ -1,101 +1,78 @@
-/**
- * File 22 — founders.html controller.
- *
- * No dependencies.
- *
- * Requires:
- * - Files 15–17
- * - File 21
- * - File 17's founder credential-verification update
- *
- * File 25 supplies the canonical authenticated
- * member and entitlements response.
- *
- * The browser never activates membership or chooses
- * the price, founder seat, or payout amount.
- *
- * Passwords stay in memory.
- * Storage contains retry IDs only, never credentials.
+/* Card Leo Rewards — founder signup and checkout controller.
+ * Requires the existing signup, member, availability and checkout APIs.
  */
-
 (() => {
   "use strict";
 
   const $ = id => document.getElementById(id);
+  const form = $("founder-signup-form");
+  const stateInput = $("founder-state");
 
-  const STATES = new Set(
-    (
-      "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY " +
-      "LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND " +
-      "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY"
-    ).split(" ")
-  );
+  if (!form || !stateInput) return;
+
+  const API = {
+    signup: "/api/signup",
+    me: "/api/auth/me",
+    availability: "/api/founders/availability",
+    checkout: "/api/founders/create-checkout-session"
+  };
+
+  const STATES = new Set((
+    "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY " +
+    "LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND " +
+    "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY"
+  ).split(" "));
 
   const UUID =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  const API = Object.freeze({
-    signup: "/api/signup",
-    me: "/api/auth/me",
-    availability: "/api/founders/availability",
-    checkout: "/api/founders/create-checkout-session",
-  });
-
-  const form = $("founder-signup-form");
-  const stateInput = $("founder-state");
-
-  if (!form || !stateInput) {
-    return;
-  }
-
   const submit = $("founder-submit");
   const checkout = $("founder-checkout");
+  const checkButton = $("founder-check-availability");
 
-  const availabilityButton =
-    $("founder-check-availability");
+  const resumeButton = document.createElement("button");
+  const statusButton = document.createElement("button");
 
   let busy = false;
   let ready = false;
-  let sessionMember = null;
-  let credentials = null;
-
   let registered = false;
   let resume = false;
   let confirmed = false;
   let awaitingVerification = false;
 
-  let availability = null;
+  let sessionMember = null;
+  let credentials = null;
+  let lockedState = "";
   let availabilityVersion = 0;
 
   const retryKeys = new Map();
 
   class FlowError extends Error {
-    constructor(code, message, details = null) {
+    constructor(code, message, stage = "", status = 0) {
       super(message);
 
       this.code = code;
-      this.details = details;
+      this.stage = stage;
+      this.status = status;
     }
   }
 
-  const fail = (code, message, details) =>
-    new FlowError(code, message, details);
+  const fail = (code, message, stage, status) =>
+    new FlowError(code, message, stage, status);
 
   function show(id, message) {
     const node = $(id);
 
-    if (!node) {
-      return;
-    }
+    if (!node) return;
 
-    node.textContent = message;
+    node.textContent = message || "";
     node.hidden = !message;
   }
 
   function state() {
-    const value = stateInput.value;
-
-    return STATES.has(value) ? value : "";
+    return STATES.has(stateInput.value)
+      ? stateInput.value
+      : "";
   }
 
   function consent() {
@@ -103,6 +80,11 @@
       $("founder-agreed").checked &&
       $("founder-purchase-agreement").checked
     );
+  }
+
+  function clearPasswords() {
+    $("founder-password").value = "";
+    $("founder-confirm-password").value = "";
   }
 
   function paint() {
@@ -115,8 +97,18 @@
     submit.disabled = disabled;
     checkout.disabled = disabled;
 
-    availabilityButton.disabled =
+    checkButton.disabled =
       busy || !state();
+
+    stateInput.disabled =
+      busy || Boolean(lockedState);
+
+    resumeButton.disabled =
+      busy ||
+      registered ||
+      Boolean(sessionMember);
+
+    statusButton.disabled = busy;
 
     submit.textContent = busy
       ? "Please wait…"
@@ -130,24 +122,78 @@
       ? "Please wait…"
       : "Continue to secure checkout";
 
-    resumeButton.disabled =
-      busy || registered;
-
-    statusButton.disabled = busy;
-
     form.setAttribute(
       "aria-busy",
       String(busy)
     );
   }
 
+  const messages = {
+    MEMBER_LOGIN_REQUIRED:
+      "Sign in to the matching account or enter its email and password to resume.",
+
+    CHECKOUT_IDENTITY_MISMATCH:
+      "The signed-in account does not match this signup. Sign out of the other account first.",
+
+    MEMBER_ACCOUNT_BLOCKED:
+      "This account cannot currently start checkout. Contact support.",
+
+    FOUNDER_ACCOUNT_REVIEW_REQUIRED:
+      "This account requires a founder billing review.",
+
+    FOUNDER_STATE_MISMATCH:
+      "Use the permanent enrollment state saved on your account.",
+
+    FOUNDER_STATE_FULL:
+      "No new founder places are available in this state.",
+
+    FOUNDER_UPGRADE_REVIEW_REQUIRED:
+      "An existing subscription needs billing review before founder checkout.",
+
+    FOUNDER_CHECKOUT_DISABLED:
+      "Founder checkout is currently disabled on the server.",
+
+    FOUNDER_STRIPE_MODE_MISMATCH:
+      "The server's Stripe mode needs configuration review.",
+
+    FOUNDER_CHECKOUT_VALIDATION_FAILED:
+      "The server could not validate the checkout details.",
+
+    FOUNDER_CHECKOUT_UNAVAILABLE:
+      "Founder checkout is temporarily unavailable. Retry with the same account.",
+
+    FOUNDER_RESERVATION_REVIEW_REQUIRED:
+      "Your reservation needs review. Do not start another payment.",
+
+    FOUNDER_PAYMENT_ALREADY_RECORDED:
+      "A founder payment is already recorded. Check member status.",
+
+    FOUNDER_MEMBERSHIP_ALREADY_EXISTS:
+      "A founder record already exists. Check member status.",
+
+    FOUNDER_CHECKOUT_EXPIRED:
+      "The server confirmed the unpaid checkout expired. You may retry.",
+
+    SIGNUP_ALREADY_EXISTS:
+      "This account exists. Use Resume or sign in.",
+
+    SIGNUP_VALIDATION_FAILED:
+      "Check your signup fields and password confirmation.",
+
+    SIGNUP_SETUP_INCOMPLETE:
+      "Account setup is incomplete. Retry using the same account.",
+
+    SIGNUP_UNAVAILABLE:
+      "Account creation could not be confirmed. Use the same details when retrying.",
+
+    RATE_LIMITED:
+      "Too many attempts. Wait before retrying."
+  };
+
   async function request(
     path,
-    {
-      method = "GET",
-      body,
-      allowUnauthorized = false,
-    } = {}
+    stage,
+    options = {}
   ) {
     const controller = new AbortController();
 
@@ -158,7 +204,10 @@
 
     try {
       const response = await fetch(path, {
-        method,
+        method: options.body
+          ? "POST"
+          : "GET",
+
         credentials: "same-origin",
         cache: "no-store",
         redirect: "error",
@@ -166,22 +215,28 @@
         headers: {
           Accept: "application/json",
 
-          ...(body
+          ...(options.body
             ? {
-                "Content-Type":
-                  "application/json",
+                "Content-Type": "application/json"
               }
-            : {}),
+            : {})
         },
 
-        ...(body
+        ...(options.body
           ? {
-              body: JSON.stringify(body),
+              body: JSON.stringify(options.body)
             }
           : {}),
 
-        signal: controller.signal,
+        signal: controller.signal
       });
+
+      if (
+        options.allowUnauthorized &&
+        response.status === 401
+      ) {
+        return null;
+      }
 
       let data;
 
@@ -190,15 +245,10 @@
       } catch {
         throw fail(
           "INVALID_RESPONSE",
-          "The server returned an unreadable response. Retry the same request."
+          "The server did not return valid JSON.",
+          stage,
+          response.status
         );
-      }
-
-      if (
-        allowUnauthorized &&
-        response.status === 401
-      ) {
-        return null;
       }
 
       if (
@@ -207,63 +257,24 @@
         data?.ok === false
       ) {
         const code =
-          typeof data?.code === "string"
+          typeof data?.code === "string" &&
+          /^[A-Z][A-Z0-9_]{1,79}$/.test(data.code)
             ? data.code
-            : `HTTP_${response.status}`;
-
-        // Do not render raw provider/database messages or HTML.
-        const messages = {
-          MEMBER_LOGIN_REQUIRED:
-            "Enter the matching founder account email and password, or sign in first.",
-
-          FOUNDER_ACCOUNT_REVIEW_REQUIRED:
-            "This account needs its existing member login or a founder billing review.",
-
-          FOUNDER_STATE_MISMATCH:
-            "Select the permanent enrollment state saved on your account.",
-
-          FOUNDER_STATE_FULL:
-            "This state has no founder places available right now.",
-
-          FOUNDER_UPGRADE_REVIEW_REQUIRED:
-            "Your regular subscription needs a billing review before founder checkout.",
-
-          FOUNDER_CHECKOUT_DISABLED:
-            "Founder checkout is not enabled yet. Your account can be kept for launch.",
-
-          FOUNDER_PAYMENT_ALREADY_RECORDED:
-            "A founder payment is already recorded. Sign in to check activation; do not pay again.",
-
-          FOUNDER_MEMBERSHIP_ALREADY_EXISTS:
-            "A founder membership record already exists. Check your member status instead of paying again.",
-
-          FOUNDER_CHECKOUT_EXPIRED:
-            "The server confirmed the unpaid checkout expired. You can try again to request a new reservation.",
-
-          SIGNUP_ALREADY_EXISTS:
-            "This account already exists. Use Resume for an existing founder signup, or Member login for an existing regular account.",
-
-          SIGNUP_VALIDATION_FAILED:
-            "Check the signup details, state, referral code and matching passwords, then try again.",
-
-          SIGNUP_SETUP_INCOMPLETE:
-            "Finish signup with the same account details before opening checkout.",
-
-          RATE_LIMITED:
-            "Too many requests. Wait before trying again.",
-        };
+            : "HTTP_" + response.status;
 
         throw fail(
           code,
 
           messages[code] ||
-            "This request could not be completed. Keep the same account and retry; contact support if it continues.",
+            "The server could not complete this step.",
 
-          data?.details
+          stage,
+          response.status
         );
       }
 
       return data;
+
     } catch (error) {
       if (error instanceof FlowError) {
         throw error;
@@ -271,92 +282,131 @@
 
       throw fail(
         "NETWORK_RETRY_REQUIRED",
-        "The request could not be confirmed. Retry with the same account. Do not start a second payment."
+
+        "The request could not be confirmed. Retry with the same account.",
+
+        stage
       );
+
     } finally {
       clearTimeout(timer);
     }
   }
 
   function report(error) {
+    const message =
+      error instanceof FlowError
+        ? error.message +
+          " Reference: " +
+          error.code +
+
+          (error.stage
+            ? " · " + error.stage
+            : "") +
+
+          (error.status
+            ? " · HTTP " + error.status
+            : "")
+
+        : "Unexpected page error. Reload or contact support.";
+
     show(
       "founder-error",
-
-      error instanceof FlowError
-        ? error.message
-        : "Unable to complete this request. Please try again."
+      message
     );
   }
 
-  function retryIdentity() {
-    return (
+  async function run(action) {
+    if (busy) return;
+
+    busy = true;
+
+    show(
+      "founder-error",
+      ""
+    );
+
+    paint();
+
+    try {
+      await action();
+
+    } catch (error) {
+      report(error);
+
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  function retryScope() {
+    const id =
       credentials?.signupId ||
       sessionMember?.id ||
-      "pending-founder"
+      "pending-founder";
+
+    return (
+      "cardleo:founder-checkout:v1:" +
+      id +
+      ":" +
+      state()
     );
   }
 
-  function keyForState(reset = false) {
-    const scope =
-      `cardleo:founder-checkout:v1:` +
-      `${retryIdentity()}:${state()}`;
+  function retryKey(reset = false) {
+    const scope = retryScope();
 
     if (reset) {
       retryKeys.delete(scope);
 
       try {
         sessionStorage.removeItem(scope);
-      } catch {
-        // In-memory fallback remains available.
-      }
+      } catch {}
 
       return null;
     }
 
-    let value = retryKeys.get(scope);
+    let key = retryKeys.get(scope);
 
-    if (!value) {
+    if (!key) {
       try {
-        value = sessionStorage.getItem(scope);
-      } catch {
-        // Storage can be disabled.
-      }
+        key = sessionStorage.getItem(scope);
+      } catch {}
     }
 
-    if (!UUID.test(value || "")) {
-      if (
-        !globalThis.crypto?.randomUUID
-      ) {
+    if (!UUID.test(key || "")) {
+      if (!globalThis.crypto?.randomUUID) {
         throw fail(
           "BROWSER_UNSUPPORTED",
-          "Use an updated browser over HTTPS to start secure checkout."
+
+          "Use an updated browser over HTTPS.",
+
+          "checkout"
         );
       }
 
-      value = crypto.randomUUID();
+      key = crypto.randomUUID();
     }
 
-    retryKeys.set(scope, value);
+    retryKeys.set(scope, key);
 
     try {
-      sessionStorage.setItem(scope, value);
-    } catch {
-      // Never store credentials as a fallback.
-    }
+      sessionStorage.setItem(
+        scope,
+        key
+      );
+    } catch {}
 
-    return value;
+    return key;
   }
 
   function resetAvailability() {
-    availability = null;
-
-    for (
-      const id of [
-        "founder-paid-count",
-        "founder-reserved-count",
-        "founder-available-count",
-      ]
-    ) {
+    for (const id of [
+      "founder-paid-count",
+      "founder-reserved-count",
+      "founder-available-count"
+    ]) {
       $(id).textContent = "—";
     }
 
@@ -377,6 +427,7 @@
     if (!selected) {
       show(
         "founder-availability-status",
+
         "Choose a state to check current availability."
       );
 
@@ -390,13 +441,17 @@
 
     show(
       "founder-availability-status",
+
       "Checking current availability…"
     );
 
     try {
       const response = await request(
-        `${API.availability}?state=` +
-        encodeURIComponent(selected)
+        API.availability +
+          "?state=" +
+          encodeURIComponent(selected),
+
+        "availability"
       );
 
       if (
@@ -406,83 +461,87 @@
         return null;
       }
 
-      const data = response?.data;
+      const d = response?.data;
 
       if (
-        !data ||
-        data.stateCode !== selected ||
-        data.maximumFounders !== 100 ||
+        !d ||
+        d.stateCode !== selected ||
+        d.maximumFounders !== 100 ||
+
         ![
-          data.paidFounders,
-          data.reservedSpots,
-          data.availableSpots,
+          d.paidFounders,
+          d.reservedSpots,
+          d.availableSpots
         ].every(
-          value =>
-            Number.isSafeInteger(value) &&
-            value >= 0
+          n =>
+            Number.isSafeInteger(n) &&
+            n >= 0
         ) ||
-        (
-          data.paidFounders +
-          data.reservedSpots +
-          data.availableSpots
-        ) !== 100 ||
-        data.founderPriceCents !== 100000 ||
-        data.currency !== "usd" ||
-        data.monthlyChargeCents !== 0 ||
+
+        d.paidFounders +
+          d.reservedSpots +
+          d.availableSpots !== 100 ||
+
+        d.founderPriceCents !== 100000 ||
+        d.currency !== "usd" ||
+        d.monthlyChargeCents !== 0 ||
+
         !Number.isFinite(
-          Date.parse(data.checkedAt)
+          Date.parse(d.checkedAt)
         )
       ) {
         throw fail(
           "INVALID_AVAILABILITY",
-          "Availability could not be verified. Please check again."
+
+          "Availability details could not be verified.",
+
+          "availability"
         );
       }
 
-      availability = data;
-
       $("founder-paid-count").textContent =
-        String(data.paidFounders);
+        String(d.paidFounders);
 
       $("founder-reserved-count").textContent =
-        String(data.reservedSpots);
+        String(d.reservedSpots);
 
       $("founder-available-count").textContent =
-        String(data.availableSpots);
+        String(d.availableSpots);
 
       show(
         "founder-availability-status",
 
-        data.availableSpots > 0
-          ? "Founder places are currently available. Checkout must still reserve your place."
-          : data.paidFounders === 100
-            ? "All founder places in this state are sold."
-            : "All remaining places are temporarily reserved. Existing reservations may still be resumed."
+        d.availableSpots > 0
+          ? "Places are available. Checkout must still reserve your place."
+
+          : d.paidFounders === 100
+            ? "All founder places are sold."
+
+            : "Remaining places are temporarily reserved. Existing reservations may be resumed."
       );
 
       show(
         "founder-availability-checked",
 
-        `Checked ${
-          new Date(data.checkedAt)
-            .toLocaleString()
-        }. Availability can change.`
+        "Checked " +
+          new Date(d.checkedAt).toLocaleString()
       );
 
-      return data;
+      return d;
+
     } catch (error) {
       if (
         version === availabilityVersion
       ) {
-        resetAvailability();
-
         show(
           "founder-availability-status",
-          "Availability is unavailable. No place has been reserved by this check."
+
+          "Availability is unavailable. This check reserved no place."
         );
       }
 
       throw error;
+
     } finally {
       if (
         version === availabilityVersion
@@ -498,30 +557,34 @@
   async function refreshSession() {
     const response = await request(
       API.me,
+
+      "member status",
+
       {
-        allowUnauthorized: true,
+        allowUnauthorized: true
       }
     );
 
-    const data =
-      response?.data || response;
+    if (!response) {
+      return false;
+    }
+
+    const d =
+      response.data || response;
 
     const member =
-      data?.member || data?.user;
+      d.member || d.user;
 
-    const entitlements =
-      data?.entitlements;
+    const e =
+      d.entitlements;
 
-    // Only the canonical File 25 response can confirm
-    // founder entitlement. Legacy "active" text,
-    // URL parameters and storage cannot.
     if (
-      !member ||
-      !UUID.test(member.id || "") ||
+      !UUID.test(member?.id || "") ||
+
       !(
-        data.authenticated === true ||
-        response?.authenticated === true ||
-        entitlements?.canAccessPortal === true
+        d.authenticated === true ||
+        response.authenticated === true ||
+        e?.canAccessPortal === true
       )
     ) {
       return false;
@@ -533,38 +596,33 @@
     ) {
       throw fail(
         "ACCOUNT_CHANGED",
-        "The signed-in account changed. Reload this page before continuing."
+
+        "The signed-in account changed. Reload before continuing.",
+
+        "member status"
       );
     }
 
     sessionMember = {
       id: member.id,
-
-      email:
-        typeof member.email === "string"
-          ? member.email
-          : "",
-
-      state: STATES.has(member.state)
-        ? member.state
-        : "",
+      email: member.email || ""
     };
 
     $("founder-member-name").textContent =
       [
         member.first_name,
-        member.last_name,
-      ].filter(
-        value => typeof value === "string"
-      ).join(" ") || "Card Leo member";
+        member.last_name
+      ]
+        .filter(
+          v => typeof v === "string"
+        )
+        .join(" ") || "Card Leo member";
 
     $("founder-member-email").textContent =
       sessionMember.email;
 
     $("founder-member-status").textContent =
-      entitlements
-        ? "Member account checked. Checkout will verify eligibility again."
-        : "Member session found. The updated member-status service is needed for founder confirmation.";
+      "Member session found. Checkout will verify eligibility.";
 
     $("founder-member-panel").hidden =
       false;
@@ -575,68 +633,78 @@
     submit.hidden = true;
     checkout.hidden = false;
 
-    if (sessionMember.state) {
-      stateInput.value =
-        sessionMember.state;
+    if (STATES.has(member.state)) {
+      lockedState = member.state;
+      stateInput.value = lockedState;
 
-      stateInput.disabled = true;
     } else {
       ready = false;
 
       show(
         "founder-error",
-        "Your account needs a valid permanent enrollment state before founder checkout."
+
+        "Your account needs a valid permanent enrollment state."
       );
     }
 
     if (
-      entitlements?.isLifetimeFounder === true &&
-      entitlements.membershipType === "founder" &&
-      entitlements.membershipActive === true
+      e?.isLifetimeFounder === true &&
+      e.membershipType === "founder" &&
+      e.membershipActive === true
     ) {
-      const founderState =
-        entitlements.founderState;
-
-      const seat =
-        entitlements.founderSeatNumber;
-
       if (
-        !STATES.has(founderState) ||
-        !Number.isInteger(seat) ||
-        seat < 1 ||
-        seat > 100
+        !STATES.has(e.founderState) ||
+
+        !Number.isInteger(
+          e.founderSeatNumber
+        ) ||
+
+        e.founderSeatNumber < 1 ||
+        e.founderSeatNumber > 100
       ) {
+        ready = false;
+
         throw fail(
           "INVALID_MEMBERSHIP_STATUS",
-          "Founder status needs verification by support."
+
+          "Founder status needs support verification.",
+
+          "member status"
         );
       }
 
       confirmed = true;
       awaitingVerification = false;
+
       credentials = null;
 
       $("founder-confirmed-panel").hidden =
         false;
 
       $("founder-confirmed-details").textContent =
-        `Verified founder membership: ` +
-        `${founderState}, seat ${seat} of 100.`;
+        "Verified founder membership: " +
+        e.founderState +
+        ", seat " +
+        e.founderSeatNumber +
+        " of 100.";
 
       show(
         "founder-payment-status",
+
         "Your founder membership has been verified by the server."
       );
 
       checkout.hidden = true;
+
     } else if (
-      entitlements?.membershipType === "founder"
+      e?.membershipType === "founder"
     ) {
       ready = false;
 
       show(
         "founder-error",
-        "A founder record exists but is not currently verified as active. Contact support; do not pay again."
+
+        "A founder record exists but is not verified as active. Contact support; do not pay again."
       );
     }
 
@@ -644,29 +712,31 @@
   }
 
   function signupPayload() {
+    const value = id =>
+      $(id).value.trim();
+
     return {
       membershipType: "founder",
 
-      firstName:
-        $("founder-first-name")
-          .value.trim(),
+      firstName: value(
+        "founder-first-name"
+      ),
 
-      lastName:
-        $("founder-last-name")
-          .value.trim(),
+      lastName: value(
+        "founder-last-name"
+      ),
 
-      email:
-        $("founder-email")
-          .value.trim()
-          .toLowerCase(),
+      email: value(
+        "founder-email"
+      ).toLowerCase(),
 
-      phone:
-        $("founder-phone")
-          .value.trim(),
+      phone: value(
+        "founder-phone"
+      ),
 
-      city:
-        $("founder-city")
-          .value.trim(),
+      city: value(
+        "founder-city"
+      ),
 
       state: state(),
 
@@ -676,207 +746,215 @@
       confirmPassword:
         $("founder-confirm-password").value,
 
-      referralCode:
-        $("founder-referral-code")
-          .value.trim(),
+      referralCode: value(
+        "founder-referral-code"
+      ),
 
       agreed:
         $("founder-agreed").checked,
 
       founderPurchaseAgreement:
-        $("founder-purchase-agreement")
-          .checked,
+        $("founder-purchase-agreement").checked,
 
       source:
         "cardleo_founder_signup",
 
       signup_page:
-        "/founders.html",
+        "/founders.html"
     };
   }
 
   async function openCheckout() {
+    if (
+      !ready ||
+      confirmed ||
+      awaitingVerification
+    ) {
+      return;
+    }
+
     if (
       !state() ||
       !consent()
     ) {
       throw fail(
         "CONSENT_REQUIRED",
-        "Choose your permanent state and accept both membership acknowledgments."
+
+        "Select your state and accept both acknowledgments.",
+
+        "checkout"
       );
     }
 
-    const requestKey =
-      keyForState();
+    const key = retryKey();
 
     let response;
 
     try {
       response = await request(
         API.checkout,
-        {
-          method: "POST",
 
+        "checkout",
+
+        {
           body: {
             stateCode: state(),
 
-            idempotencyKey:
-              requestKey,
+            idempotencyKey: key,
 
             ...(credentials
               ? {
-                  signupId:
-                    credentials.signupId,
+                  ...(credentials.signupId
+                    ? {
+                        signupId:
+                          credentials.signupId
+                      }
+                    : {}),
 
                   email:
                     credentials.email,
 
                   password:
-                    credentials.password,
+                    credentials.password
                 }
-              : {}),
-          },
+              : {})
+          }
         }
       );
+
     } catch (error) {
       if (
         error.code ===
         "FOUNDER_CHECKOUT_EXPIRED"
       ) {
-        keyForState(true);
+        retryKey(true);
       }
 
       if (
         [
           "FOUNDER_PAYMENT_ALREADY_RECORDED",
-          "FOUNDER_MEMBERSHIP_ALREADY_EXISTS",
+          "FOUNDER_MEMBERSHIP_ALREADY_EXISTS"
         ].includes(error.code)
       ) {
         awaitingVerification = true;
 
         show(
           "founder-payment-status",
-          "A founder purchase or record already exists. Sign in and check your status; do not pay again."
+
+          "A founder record exists. Check member status; do not pay again."
         );
       }
 
       throw error;
     }
 
-    const data =
-      response?.data;
+    const d = response?.data;
 
     if (
-      data?.checkoutStatus === "complete" &&
-      data.paymentVerificationPending === true &&
-      data.url === null
+      d?.checkoutStatus === "complete" &&
+      d.paymentVerificationPending === true &&
+      d.url === null
     ) {
       awaitingVerification = true;
+
       credentials = null;
+
+      clearPasswords();
 
       show(
         "founder-payment-status",
-        "Checkout completed. Membership activation is awaiting verified payment processing. Sign in to check your status; do not start another payment."
+
+        "Payment verification is pending. Check member status; do not pay again."
       );
 
       return;
     }
 
     if (
-      !data ||
-      data.checkoutStatus !== "open" ||
-      data.stateCode !== state() ||
-      data.amountCents !== 100000 ||
-      data.currency !== "usd" ||
-      data.monthlyChargeCents !== 0 ||
-      data.membershipActivated !== false ||
+      !d ||
+      d.checkoutStatus !== "open" ||
+      d.stateCode !== state() ||
+
+      d.amountCents !== 100000 ||
+      d.currency !== "usd" ||
+
+      d.monthlyChargeCents !== 0 ||
+      d.membershipActivated !== false ||
+
       !UUID.test(
-        data.reservationId || ""
+        d.reservationId || ""
       ) ||
+
       !Number.isInteger(
-        data.seatNumber
+        d.seatNumber
       ) ||
-      data.seatNumber < 1 ||
-      data.seatNumber > 100 ||
+
+      d.seatNumber < 1 ||
+      d.seatNumber > 100 ||
+
       !Number.isFinite(
-        Date.parse(data.expiresAt)
+        Date.parse(d.expiresAt)
       ) ||
-      Date.parse(data.expiresAt) <=
-        Date.now()
+
+      Date.parse(d.expiresAt) <= Date.now()
     ) {
       throw fail(
         "INVALID_CHECKOUT",
-        "Checkout details could not be verified. Retry the same account; do not start another payment."
+
+        "Checkout details could not be verified. Keep the same account.",
+
+        "checkout"
       );
     }
 
     let url;
 
     try {
-      url = new URL(data.url);
+      url = new URL(d.url);
+
     } catch {
       throw fail(
         "INVALID_CHECKOUT_URL",
-        "The secure checkout URL could not be verified."
+
+        "The checkout URL could not be verified.",
+
+        "checkout"
       );
     }
 
     if (
       url.protocol !== "https:" ||
       url.hostname !== "checkout.stripe.com" ||
+
       url.username ||
-      url.password
+      url.password ||
+      url.port
     ) {
       throw fail(
         "INVALID_CHECKOUT_URL",
-        "The secure checkout URL could not be verified."
+
+        "The checkout URL could not be verified.",
+
+        "checkout"
       );
     }
 
     credentials = null;
 
-    $("founder-password").value = "";
-
-    $("founder-confirm-password").value =
-      "";
+    clearPasswords();
 
     show(
       "founder-message",
+
       "Opening Stripe secure checkout…"
     );
 
-    window.location.assign(url.href);
-  }
-
-  async function run(action) {
-    if (busy) {
-      return;
-    }
-
-    busy = true;
-
-    show(
-      "founder-error",
-      ""
+    window.location.assign(
+      url.href
     );
-
-    paint();
-
-    try {
-      await action();
-    } catch (error) {
-      report(error);
-    } finally {
-      busy = false;
-      paint();
-    }
   }
 
-  const resumeButton =
-    document.createElement("button");
-
-  resumeButton.type =
-    "button";
+  resumeButton.type = "button";
 
   resumeButton.className =
     "button secondary full";
@@ -884,29 +962,26 @@
   resumeButton.textContent =
     "Already created a founder account? Resume";
 
-  $("founder-registration-panel")
-    .insertBefore(
-      resumeButton,
-      form
-    );
+  $("founder-registration-panel").insertBefore(
+    resumeButton,
+    form
+  );
 
   resumeButton.addEventListener(
     "click",
+
     () => {
       resume = !resume;
 
-      for (
-        const id of [
-          "founder-first-name",
-          "founder-last-name",
-          "founder-phone",
-          "founder-city",
-          "founder-referral-code",
-          "founder-confirm-password",
-        ]
-      ) {
-        $(id).disabled =
-          resume;
+      for (const id of [
+        "founder-first-name",
+        "founder-last-name",
+        "founder-phone",
+        "founder-city",
+        "founder-referral-code",
+        "founder-confirm-password"
+      ]) {
+        $(id).disabled = resume;
       }
 
       resumeButton.textContent =
@@ -918,7 +993,8 @@
         "founder-message",
 
         resume
-          ? "Enter your existing founder signup email and password, then select the state already saved on your account."
+          ? "Enter the existing account email, password and saved enrollment state."
+
           : "Enter your details to create a new founder account."
       );
 
@@ -926,11 +1002,7 @@
     }
   );
 
-  const statusButton =
-    document.createElement("button");
-
-  statusButton.type =
-    "button";
+  statusButton.type = "button";
 
   statusButton.className =
     "button secondary";
@@ -938,18 +1010,19 @@
   statusButton.textContent =
     "Check member status";
 
-  $("founder-startup-notice")
-    .after(statusButton);
+  $("founder-startup-notice").after(
+    statusButton
+  );
 
   statusButton.addEventListener(
     "click",
+
     () => run(async () => {
-      if (
-        !await refreshSession()
-      ) {
+      if (!await refreshSession()) {
         show(
           "founder-payment-status",
-          "Sign in using Member login, then return here to check verified membership status. A checkout return link alone does not prove payment."
+
+          "Sign in, then return to check your verified membership status."
         );
       }
     })
@@ -957,18 +1030,15 @@
 
   form.addEventListener(
     "submit",
+
     event => {
       event.preventDefault();
 
       if (
         !ready ||
+        busy ||
         confirmed ||
-        awaitingVerification
-      ) {
-        return;
-      }
-
-      if (
+        awaitingVerification ||
         !form.reportValidity()
       ) {
         return;
@@ -976,12 +1046,15 @@
 
       run(async () => {
         if (
-          !consent() ||
-          !state()
+          !state() ||
+          !consent()
         ) {
           throw fail(
             "CONSENT_REQUIRED",
-            "Select your permanent state and accept both acknowledgments."
+
+            "Select your state and accept both acknowledgments.",
+
+            "signup"
           );
         }
 
@@ -995,8 +1068,9 @@
                 payload.email,
 
               password:
-                payload.password,
+                payload.password
             };
+
           } else {
             if (
               payload.password !==
@@ -1004,7 +1078,10 @@
             ) {
               throw fail(
                 "PASSWORD_MISMATCH",
-                "Passwords must match."
+
+                "Passwords must match.",
+
+                "signup"
               );
             }
 
@@ -1017,38 +1094,52 @@
             ) {
               throw fail(
                 "FOUNDER_STATE_FULL",
-                "No new founder places are available in this state right now."
+
+                "No new founder places are available.",
+
+                "availability"
               );
             }
 
-            const response =
-              await request(
-                API.signup,
-                {
-                  method: "POST",
-                  body: payload,
-                }
-              );
+            const response = await request(
+              API.signup,
+
+              "signup",
+
+              {
+                body: payload
+              }
+            );
 
             const member =
               response?.data;
 
             if (
               !member ||
+
               !UUID.test(
                 member.id || ""
               ) ||
+
               member.signupComplete !== true ||
+
               member.requestedMembershipType !==
                 "founder" ||
+
               member.enrollmentState !==
                 payload.state ||
-              member.email?.toLowerCase() !==
+
+              typeof member.email !== "string" ||
+
+              member.email.toLowerCase() !==
                 payload.email
             ) {
               throw fail(
                 "SIGNUP_NOT_CONFIRMED",
-                "Signup could not be confirmed. Retry using the same details before attempting payment."
+
+                "Signup could not be verified. If your account was created, use Resume or sign in.",
+
+                "signup"
               );
             }
 
@@ -1060,33 +1151,29 @@
                 payload.email,
 
               password:
-                payload.password,
+                payload.password
             };
           }
 
           registered = true;
 
-          stateInput.disabled =
-            true;
+          lockedState =
+            state();
 
           for (
-            const input of
-              form.querySelectorAll(
-                "input:not([type='checkbox'])"
-              )
+            const input of form.querySelectorAll(
+              "input:not([type='checkbox'])"
+            )
           ) {
             input.disabled = true;
           }
 
-          $("founder-password").value =
-            "";
-
-          $("founder-confirm-password").value =
-            "";
+          clearPasswords();
 
           show(
             "founder-message",
-            "Account details are ready. Founder checkout will verify your account and reserve an available place."
+
+            "Account details are ready. Checkout will verify your account and reservation."
           );
         }
 
@@ -1097,29 +1184,23 @@
 
   checkout.addEventListener(
     "click",
-    () => {
-      if (
-        ready &&
-        !confirmed &&
-        !awaitingVerification
-      ) {
-        run(openCheckout);
-      }
-    }
+
+    () => run(openCheckout)
   );
 
-  availabilityButton.addEventListener(
+  checkButton.addEventListener(
     "click",
+
     () => run(checkAvailability)
   );
 
   stateInput.addEventListener(
     "change",
+
     () => {
       availabilityVersion++;
 
       resetAvailability();
-      paint();
 
       run(checkAvailability);
     }
@@ -1127,19 +1208,17 @@
 
   window.addEventListener(
     "pagehide",
+
     () => {
       credentials = null;
 
-      $("founder-password").value =
-        "";
-
-      $("founder-confirm-password").value =
-        "";
+      clearPasswords();
     }
   );
 
   window.addEventListener(
     "pageshow",
+
     event => {
       if (event.persisted) {
         window.location.reload();
@@ -1172,14 +1251,17 @@
 
       show(
         "founder-payment-status",
-        "You returned from checkout. Payment is not confirmed by this link. Sign in and check your member status; do not pay again while verification is pending."
+
+        "Returned from checkout. Sign in and check verified status; do not pay again."
       );
+
     } else if (
       query.get("checkout") === "canceled"
     ) {
       show(
         "founder-payment-status",
-        "Checkout was closed. No payment is assumed. Resume using the same account so the server can check the existing reservation."
+
+        "Checkout was closed. Resume with the same account to check the reservation."
       );
     }
 
@@ -1191,23 +1273,30 @@
       $("founder-startup-notice").hidden =
         true;
 
-      if (state()) {
-        await checkAvailability();
-      }
     } catch (error) {
       ready = false;
 
       show(
         "founder-startup-notice",
-        "Founder checkout could not finish loading. Reload this page or contact support. No payment has been started here."
+
+        "Member status could not load. Reload or contact support."
       );
 
       report(error);
+
     } finally {
       paint();
+    }
+
+    if (
+      ready &&
+      state()
+    ) {
+      await run(checkAvailability);
     }
   }
 
   paint();
   initialize();
+
 })();

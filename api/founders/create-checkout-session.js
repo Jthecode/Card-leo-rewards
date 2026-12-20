@@ -3,14 +3,14 @@
  * Path: api/founders/create-checkout-session.js
  *
  * Supports:
+ * - Verified pending founder accounts
  * - Authenticated existing members
- * - Verified pending founder signup credentials
- * - Atomic founder reservations
+ * - Founder seat reservations
  * - One-time $1,000 Stripe Checkout
  * - Safe checkout retries
+ * - Redacted authentication diagnostics
  *
- * Payment and membership activation are handled by
- * the verified Stripe webhook and founder service.
+ * Membership activation requires verified payment.
  */
 
 import crypto from "node:crypto";
@@ -39,6 +39,10 @@ const MAX_BODY_BYTES = 4096;
 
 const text = value =>
   typeof value === "string" ? value.trim() : "";
+
+/* ============================================================
+   ERRORS
+============================================================ */
 
 class CheckoutError extends Error {
   constructor(status, code, message, details = null) {
@@ -77,6 +81,26 @@ function loginRequired() {
     "Enter the matching founder signup email and password, or sign in."
   );
 }
+
+function safeDiagnosticCode(value) {
+  return typeof value === "string" &&
+    /^[A-Za-z0-9_]{1,80}$/.test(value)
+    ? value
+    : "UNEXPECTED_ERROR";
+}
+
+function safeStatus(value) {
+  if (value == null) return null;
+
+  return typeof value === "string" &&
+    /^[A-Za-z0-9_]{1,40}$/.test(value)
+    ? value.toLowerCase()
+    : "unrecognized";
+}
+
+/* ============================================================
+   REQUEST BODY
+============================================================ */
 
 function bodyFor(req) {
   let body = req.body;
@@ -135,6 +159,10 @@ function bodyFor(req) {
 
   return body;
 }
+
+/* ============================================================
+   ORIGIN VALIDATION
+============================================================ */
 
 function configuredOrigin(env, livemode) {
   const value =
@@ -212,6 +240,10 @@ function safeCheckoutUrl(value) {
   return url.toString();
 }
 
+/* ============================================================
+   HANDLER FACTORY
+============================================================ */
+
 export function createFounderCheckoutHandler({
   env = process.env,
 
@@ -254,6 +286,10 @@ export function createFounderCheckoutHandler({
     throw new TypeError("Invalid founder checkout timeout.");
   }
 
+  /* ==========================================================
+     TIMEOUT
+  ========================================================== */
+
   async function bounded(request) {
     let timer;
 
@@ -282,6 +318,10 @@ export function createFounderCheckoutHandler({
     );
 
     if (result.error) {
+      console.error("CARDLEO_FOUNDER_DATABASE_FAILURE", {
+        code: safeDiagnosticCode(result.error.code),
+      });
+
       throw unavailable();
     }
 
@@ -298,29 +338,42 @@ export function createFounderCheckoutHandler({
     return value;
   }
 
-  /**
-   * Verify ownership of a newly created pending founder account.
-   *
-   * This accepts the legacy SHA-256 format used by the supplied
-   * signup handler. It does not grant portal access.
-   *
-   * Only a completed, pending founder signup is eligible.
-   */
+  /* ==========================================================
+     PENDING FOUNDER AUTHENTICATION
+  ========================================================== */
+
   async function verifyPendingFounder(client, input) {
     const email = text(input.email).toLowerCase();
     const password = input.password;
 
-    if (
-      !email ||
-      email.length > 254 ||
-      typeof password !== "string" ||
-      password.length < 8 ||
-      password.length > 128 ||
+    const validEmailInput =
+      Boolean(email) && email.length <= 254;
+
+    const validPasswordInput =
+      typeof password === "string" &&
+      password.length >= 8 &&
+      password.length <= 128;
+
+    const validSignupId =
+      input.signupId === undefined ||
       (
-        input.signupId !== undefined &&
-        !UUID.test(input.signupId || "")
-      )
+        typeof input.signupId === "string" &&
+        UUID.test(input.signupId)
+      );
+
+    if (
+      !validEmailInput ||
+      !validPasswordInput ||
+      !validSignupId
     ) {
+      console.warn("CARDLEO_PENDING_FOUNDER_CHECK_FAILED", {
+        failedChecks: [
+          ...(!validEmailInput ? ["validEmailInput"] : []),
+          ...(!validPasswordInput ? ["validPasswordInput"] : []),
+          ...(!validSignupId ? ["validSignupId"] : []),
+        ],
+      });
+
       throw loginRequired();
     }
 
@@ -340,18 +393,25 @@ export function createFounderCheckoutHandler({
         ? rows[0]
         : null;
 
+    // Compatibility with the supplied signup password format.
+    // A future password-hash migration must update login,
+    // signup, recovery and this verification together.
+
     const expected = crypto
       .createHash("sha256")
       .update(password)
       .digest();
 
-    const stored =
+    const passwordHashFormatValid =
       typeof row?.password_hash === "string" &&
-      /^[a-f0-9]{64}$/i.test(row.password_hash)
-        ? Buffer.from(row.password_hash, "hex")
-        : Buffer.alloc(32);
+      /^[a-f0-9]{64}$/i.test(row.password_hash);
 
-    const matches = crypto.timingSafeEqual(expected, stored);
+    const stored = passwordHashFormatValid
+      ? Buffer.from(row.password_hash, "hex")
+      : Buffer.alloc(32);
+
+    const matches =
+      crypto.timingSafeEqual(expected, stored);
 
     const intent = row ? getSignupIntent(row) : null;
 
@@ -359,35 +419,112 @@ export function createFounderCheckoutHandler({
       value == null ||
       values.includes(String(value).toLowerCase());
 
-    if (
-      !matches ||
-      !row ||
-      !UUID.test(row.id || "") ||
-      row.email?.toLowerCase() !== email ||
-      (input.signupId && row.id !== input.signupId) ||
-      row.status !== "pending" ||
-      intent?.status !== "complete" ||
-      intent.requestedMembershipType !== "founder" ||
-      !allowed(
-        row.payment_status,
+    const checks = {
+      accountFound: Boolean(row),
+
+      validMemberId:
+        UUID.test(row?.id || ""),
+
+      emailMatches:
+        row?.email?.toLowerCase() === email,
+
+      signupIdMatches:
+        !input.signupId || row?.id === input.signupId,
+
+      passwordHashFormatValid,
+
+      passwordMatches:
+        Boolean(row) && passwordHashFormatValid && matches,
+
+      accountPending:
+        row?.status === "pending",
+
+      signupComplete:
+        intent?.status === "complete",
+
+      founderIntent:
+        intent?.requestedMembershipType === "founder",
+
+      paymentStatusAllowed: allowed(
+        row?.payment_status,
         ["pending", "unpaid", "none", "not_started"]
-      ) ||
-      !allowed(
-        row.membership_status,
+      ),
+
+      membershipStatusAllowed: allowed(
+        row?.membership_status,
         ["pending", "inactive", "none", "not_started"]
-      ) ||
-      !allowed(
-        row.approval_status,
+      ),
+
+      approvalStatusAllowed: allowed(
+        row?.approval_status,
         ["pending", "not_started"]
-      ) ||
-      text(row.stripe_subscription_id) ||
-      text(row.stripe_payment_intent_id)
-    ) {
+      ),
+
+      noSubscription:
+        !text(row?.stripe_subscription_id),
+
+      noPaymentIntent:
+        !text(row?.stripe_payment_intent_id),
+    };
+
+    const failedChecks = Object.entries(checks)
+      .filter(([, passed]) => !passed)
+      .map(([name]) => name);
+
+    if (failedChecks.length > 0) {
+      // Private server diagnostics only.
+      // Status values are included only after password verification.
+      // Never log emails, passwords, hashes or request bodies.
+
+      const verifiedPassword =
+        Boolean(row) &&
+        passwordHashFormatValid &&
+        matches;
+
+      console.warn(
+        "CARDLEO_PENDING_FOUNDER_CHECK_FAILED",
+        {
+          failedChecks,
+
+          ...(verifiedPassword
+            ? {
+                savedStatuses: {
+                  account: safeStatus(row.status),
+
+                  payment: safeStatus(
+                    row.payment_status
+                  ),
+
+                  membership: safeStatus(
+                    row.membership_status
+                  ),
+
+                  approval: safeStatus(
+                    row.approval_status
+                  ),
+
+                  signupIntent: safeStatus(
+                    intent?.status
+                  ),
+
+                  requestedMembership: safeStatus(
+                    intent?.requestedMembershipType
+                  ),
+                },
+              }
+            : {}),
+        }
+      );
+
       throw loginRequired();
     }
 
     return row;
   }
+
+  /* ==========================================================
+     RESERVATION VALIDATION
+  ========================================================== */
 
   function assertReservation(
     reservation,
@@ -403,11 +540,17 @@ export function createFounderCheckoutHandler({
       reservation.seatNumber < 1 ||
       reservation.seatNumber >
         PROGRAM_RULES.founder.maximumPerState ||
-      !Number.isFinite(Date.parse(reservation.expiresAt))
+      !Number.isFinite(
+        Date.parse(reservation.expiresAt)
+      )
     ) {
       throw review();
     }
   }
+
+  /* ==========================================================
+     STRIPE SESSION VALIDATION
+  ========================================================== */
 
   function assertSession(
     session,
@@ -440,6 +583,10 @@ export function createFounderCheckoutHandler({
     }
   }
 
+  /* ==========================================================
+     RESPONSES
+  ========================================================== */
+
   function sendFailure(res, error) {
     return res.status(error.status).json({
       success: false,
@@ -456,6 +603,7 @@ export function createFounderCheckoutHandler({
       return res.status(200).json({
         success: true,
         ok: true,
+
         data: {
           reservationId: reservation.id,
           stateCode: reservation.stateCode,
@@ -466,6 +614,7 @@ export function createFounderCheckoutHandler({
           paymentVerificationPending: true,
           membershipActivated: false,
         },
+
         message:
           "Checkout has completed. Membership activation requires verified payment processing.",
       });
@@ -482,6 +631,7 @@ export function createFounderCheckoutHandler({
     return res.status(200).json({
       success: true,
       ok: true,
+
       data: {
         reservationId: reservation.id,
         stateCode: reservation.stateCode,
@@ -489,18 +639,30 @@ export function createFounderCheckoutHandler({
         checkoutSessionId: session.id,
         checkoutStatus: "open",
         url: safeCheckoutUrl(session.url),
-        expiresAt:
-          new Date(session.expires_at * 1000).toISOString(),
+
+        expiresAt: new Date(
+          session.expires_at * 1000
+        ).toISOString(),
+
         amountCents:
           PROGRAM_RULES.founder.purchaseCents,
-        currency: PROGRAM_RULES.currency,
+
+        currency:
+          PROGRAM_RULES.currency,
+
         monthlyChargeCents:
           PROGRAM_RULES.founder.monthlyCents,
+
         membershipActivated: false,
       },
+
       message: "Founder checkout is ready.",
     });
   }
+
+  /* ==========================================================
+     MAIN HANDLER
+  ========================================================== */
 
   return async function handler(req, res) {
     res.setHeader(
@@ -508,7 +670,10 @@ export function createFounderCheckoutHandler({
       "application/json; charset=utf-8"
     );
 
-    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store"
+    );
 
     if (req.method !== "POST") {
       res.setHeader("Allow", "POST");
@@ -526,7 +691,13 @@ export function createFounderCheckoutHandler({
     let stage = "rate_limit";
 
     try {
-      const limit = await bounded(rateLimit(req, res));
+      /* ======================================================
+         RATE LIMIT
+      ====================================================== */
+
+      const limit = await bounded(
+        rateLimit(req, res)
+      );
 
       if (res.writableEnded) return;
 
@@ -537,7 +708,10 @@ export function createFounderCheckoutHandler({
             ? limit.retryAfter
             : 60;
 
-        res.setHeader("Retry-After", String(retryAfter));
+        res.setHeader(
+          "Retry-After",
+          String(retryAfter)
+        );
 
         throw failure(
           429,
@@ -547,13 +721,19 @@ export function createFounderCheckoutHandler({
         );
       }
 
+      /* ======================================================
+         INPUT VALIDATION
+      ====================================================== */
+
       stage = "validation";
 
       const input = bodyFor(req);
 
-      checkOrigin(req, configuredOrigin(env, false));
+      checkOrigin(
+        req,
+        configuredOrigin(env, false)
+      );
 
-      // Validate checkout fields independently of credentials.
       const validation = validateFounderCheckoutInput({
         stateCode: input.stateCode,
         idempotencyKey: input.idempotencyKey,
@@ -573,11 +753,17 @@ export function createFounderCheckoutHandler({
         idempotencyKey,
       } = validation.values;
 
-      const client = await bounded(getClient());
+      const client = await bounded(
+        getClient()
+      );
 
       if (!client || typeof client.from !== "function") {
         throw unavailable();
       }
+
+      /* ======================================================
+         AUTHENTICATION
+      ====================================================== */
 
       stage = "authentication";
 
@@ -588,9 +774,27 @@ export function createFounderCheckoutHandler({
         input.password !== undefined ||
         input.signupId !== undefined;
 
+      console.info("CARDLEO_FOUNDER_AUTH_PATH", {
+        hasCredentials,
+
+        hasEmail:
+          typeof input.email === "string" &&
+          Boolean(text(input.email)),
+
+        hasPassword:
+          typeof input.password === "string" &&
+          input.password.length > 0,
+
+        hasSignupId:
+          Boolean(input.signupId),
+
+        path:
+          hasCredentials
+            ? "pending_founder"
+            : "member_session",
+      });
+
       if (hasCredentials) {
-        // New founders have not paid and may not have
-        // an active portal session yet.
         const pending = await verifyPendingFounder(
           client,
           input
@@ -599,8 +803,9 @@ export function createFounderCheckoutHandler({
         memberId = pending.id;
 
       } else {
-        // Preserve the existing authenticated member path.
-        const member = await bounded(authenticate(req));
+        const member = await bounded(
+          authenticate(req)
+        );
 
         memberId = member?.member?.id;
 
@@ -628,6 +833,10 @@ export function createFounderCheckoutHandler({
         }
       }
 
+      /* ======================================================
+         FINANCIAL CONFIGURATION
+      ====================================================== */
+
       stage = "configuration";
 
       const config = await read(
@@ -650,12 +859,14 @@ export function createFounderCheckoutHandler({
 
       const key = text(env.STRIPE_SECRET_KEY);
 
-      const mode = /^(?:sk|rk)_(test|live)_.+$/.exec(key);
+      const mode =
+        /^(?:sk|rk)_(test|live)_.+$/.exec(key);
 
       if (
         !mode ||
         typeof config.expected_stripe_livemode !== "boolean" ||
-        (mode[1] === "live") !== config.expected_stripe_livemode
+        (mode[1] === "live") !==
+          config.expected_stripe_livemode
       ) {
         throw failure(
           503,
@@ -670,6 +881,10 @@ export function createFounderCheckoutHandler({
       );
 
       checkOrigin(req, origin);
+
+      /* ======================================================
+         VERIFY SAVED SIGNUP
+      ====================================================== */
 
       stage = "signup_verification";
 
@@ -716,7 +931,10 @@ export function createFounderCheckoutHandler({
         intent?.enrollmentState ||
         normalizeUSState(signup.state);
 
-      if (!enrollmentState || enrollmentState !== stateCode) {
+      if (
+        !enrollmentState ||
+        enrollmentState !== stateCode
+      ) {
         throw failure(
           409,
           "FOUNDER_STATE_MISMATCH",
@@ -732,11 +950,19 @@ export function createFounderCheckoutHandler({
         );
       }
 
+      /* ======================================================
+         FOUNDER PRICE
+      ====================================================== */
+
       stage = "price_verification";
 
-      const founders = await bounded(getFounders());
+      const founders = await bounded(
+        getFounders()
+      );
 
-      const price = await bounded(founders.getFounderPrice());
+      const price = await bounded(
+        founders.getFounderPrice()
+      );
 
       if (
         !/^price_[A-Za-z0-9_]+$/.test(price?.priceId || "") ||
@@ -748,7 +974,13 @@ export function createFounderCheckoutHandler({
         throw unavailable();
       }
 
-      const stripe = await bounded(getStripe(key));
+      const stripe = await bounded(
+        getStripe(key)
+      );
+
+      /* ======================================================
+         ATOMIC FOUNDER RESERVATION
+      ====================================================== */
 
       stage = "founder_reservation";
 
@@ -760,7 +992,11 @@ export function createFounderCheckoutHandler({
         })
       );
 
-      assertReservation(reservation, memberId, stateCode);
+      assertReservation(
+        reservation,
+        memberId,
+        stateCode
+      );
 
       if (reservation.status === "paid") {
         throw failure(
@@ -787,9 +1023,12 @@ export function createFounderCheckoutHandler({
         founder_state_code: stateCode,
       };
 
+      /* ======================================================
+         RESUME EXISTING STRIPE CHECKOUT
+      ====================================================== */
+
       stage = "stripe_checkout";
 
-      // Resume an existing Stripe session when available.
       if (reservation.checkoutSessionId) {
         const session = await bounded(
           stripe.checkout.sessions.retrieve(
@@ -822,7 +1061,11 @@ export function createFounderCheckoutHandler({
           );
         }
 
-        return response(res, reservation, session);
+        return response(
+          res,
+          reservation,
+          session
+        );
       }
 
       if (reservation.status !== "held") {
@@ -833,8 +1076,10 @@ export function createFounderCheckoutHandler({
         Date.parse(reservation.expiresAt) / 1000
       );
 
-      // Leave enough time for Stripe's minimum session lifetime.
-      if (expiresAt * 1000 - currentTime() < 31 * 60 * 1000) {
+      if (
+        expiresAt * 1000 - currentTime() <
+        31 * 60 * 1000
+      ) {
         throw failure(
           409,
           "FOUNDER_RESERVATION_REVIEW_REQUIRED",
@@ -842,7 +1087,10 @@ export function createFounderCheckoutHandler({
         );
       }
 
-      // Recheck the durable regular-checkout marker.
+      /* ======================================================
+         CHECK FOR REGULAR CHECKOUT
+      ====================================================== */
+
       const latestSignup = await read(
         client
           .from("signups")
@@ -885,7 +1133,10 @@ export function createFounderCheckoutHandler({
         }
       }
 
-      // One-time payment. No monthly subscription is created.
+      /* ======================================================
+         CREATE ONE-TIME STRIPE CHECKOUT
+      ====================================================== */
+
       const session = await bounded(
         stripe.checkout.sessions.create(
           {
@@ -924,6 +1175,7 @@ export function createFounderCheckoutHandler({
             cancel_url:
               `${origin}/founders.html?checkout=canceled`,
           },
+
           {
             idempotencyKey:
               `founder-checkout:${reservation.id}:v1`,
@@ -942,23 +1194,41 @@ export function createFounderCheckoutHandler({
         throw review();
       }
 
+      /* ======================================================
+         ATTACH CHECKOUT TO RESERVATION
+      ====================================================== */
+
       stage = "attach_checkout";
 
       reservation = await bounded(
         founders.attachFounderCheckout({
           memberId,
-          reservationId: reservation.id,
-          checkoutSessionId: session.id,
+
+          reservationId:
+            reservation.id,
+
+          checkoutSessionId:
+            session.id,
         })
       );
 
-      assertReservation(reservation, memberId, stateCode);
+      assertReservation(
+        reservation,
+        memberId,
+        stateCode
+      );
 
-      if (reservation.checkoutSessionId !== session.id) {
+      if (
+        reservation.checkoutSessionId !== session.id
+      ) {
         throw review();
       }
 
-      return response(res, reservation, session);
+      return response(
+        res,
+        reservation,
+        session
+      );
 
     } catch (error) {
       let safeError;
@@ -978,7 +1248,7 @@ export function createFounderCheckoutHandler({
       ) {
         safeError = failure(
           error.status,
-          error.code,
+          safeDiagnosticCode(error.code),
           error.message
         );
 
@@ -986,25 +1256,34 @@ export function createFounderCheckoutHandler({
         safeError = unavailable();
       }
 
-      // Log only diagnostic codes. Never log credentials.
-      const code =
-        typeof error?.code === "string" &&
-        /^[A-Za-z0-9_]{1,80}$/.test(error.code)
-          ? error.code
-          : safeError.code;
+      console.error(
+        "CARDLEO_FOUNDER_CHECKOUT_FAILURE",
+        {
+          stage,
 
-      console.error("CARDLEO_FOUNDER_CHECKOUT_FAILURE", {
-        stage,
-        code,
-        status: safeError.status,
-      });
+          code: safeDiagnosticCode(
+            error?.code || safeError.code
+          ),
 
-      // Unknown Stripe outcomes must not release reservations.
+          status: safeError.status,
+        }
+      );
+
+      // Never release a reservation after an unknown
+      // Stripe or database outcome.
+
       if (!res.headersSent && !res.writableEnded) {
-        return sendFailure(res, safeError);
+        return sendFailure(
+          res,
+          safeError
+        );
       }
     }
   };
 }
+
+/* ============================================================
+   VERCEL ENTRY POINT
+============================================================ */
 
 export default createFounderCheckoutHandler();

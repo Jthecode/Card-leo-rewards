@@ -1,40 +1,13 @@
 /**
- * ============================================================
- * CARD LEO REWARDS
- * FILE 149 — MEMBER SIGNUP & STAGING REGISTRATION
- * ============================================================
+ * Card Leo Rewards — File 149
+ * Path: api/signup.js
+ * Endpoint: POST /api/signup
  *
- * Path:
- * api/signup.js
+ * Regular and founder account registration.
+ * Protected staging test registration.
+ * Referral verification and signup recovery.
  *
- * Endpoint:
- * POST /api/signup
- *
- * Supports:
- * - Regular membership signup
- * - Founder membership signup
- * - Verified referral attribution
- * - Signup recovery
- * - Manual test account registration
- * - Test scenario referral assignment
- * - Field-specific validation errors
- *
- * Related files:
- * - signup.html
- * - assets/js/signup.js
- * - lib/validation.js
- * - lib/program-rules.js
- * - lib/referrals.js
- * - lib/admin-auth.js
- * - lib/testing-config.js
- * - lib/testing-members.js
- *
- * Test accounts require verified staging configuration and
- * administrator authorization.
- *
- * Membership activation requires verified payment.
- *
- * ============================================================
+ * Signup does not activate paid membership.
  */
 
 import crypto from "node:crypto";
@@ -54,9 +27,7 @@ import {
   TestingMemberError,
 } from "../lib/testing-members.js";
 
-import {
-  created,
-} from "../lib/responses.js";
+import { created } from "../lib/responses.js";
 
 import {
   validateSignupInput,
@@ -79,52 +50,25 @@ import {
   logRequestError,
 } from "../lib/logger.js";
 
-/* ============================================================
-   CONFIGURATION
-============================================================ */
+const DEFAULT_REDIRECT = "/thank-you.html";
+const DEFAULT_LOGIN_REDIRECT = "/login.html";
 
-const DEFAULT_REDIRECT =
-  "/thank-you.html";
+const TEST_SOURCE = "testing-center";
+const TEST_EMAIL_DOMAIN = "@cardleo-test.invalid";
+const FLOW_PREFIX = "cardleo_signup_v1:";
 
-const DEFAULT_LOGIN_REDIRECT =
-  "/login.html";
-
-const TEST_SOURCE =
-  "testing-center";
-
-const TEST_EMAIL_DOMAIN =
-  "@cardleo-test.invalid";
-
-const FLOW_PREFIX =
-  "cardleo_signup_v1:";
-
-const MAX_BODY_BYTES =
-  16384;
-
-const RESUME_WINDOW_MS =
-  24 * 60 * 60 * 1000;
+const MAX_BODY_BYTES = 16384;
+const RESUME_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const text = value =>
-  typeof value === "string"
-    ? value.trim()
-    : "";
-
-/* ============================================================
-   SIGNUP ERROR
-============================================================ */
+  typeof value === "string" ? value.trim() : "";
 
 class SignupError extends Error {
-  constructor(
-    status,
-    code,
-    message,
-    details = null
-  ) {
+  constructor(status, code, message, details = null) {
     super(message);
-
     this.name = "SignupError";
     this.status = status;
     this.code = code;
@@ -132,26 +76,22 @@ class SignupError extends Error {
   }
 }
 
-function failure(
-  status,
-  code,
-  message,
-  details
-) {
-  return new SignupError(
-    status,
-    code,
-    message,
-    details
-  );
+function failure(status, code, message, details) {
+  return new SignupError(status, code, message, details);
 }
 
-function unavailable() {
-  return failure(
+function unavailable(internalCode = null) {
+  const error = failure(
     503,
     "SIGNUP_UNAVAILABLE",
     "Unable to complete signup right now. Please try again."
   );
+
+  if (internalCode) {
+    error.internalCode = internalCode;
+  }
+
+  return error;
 }
 
 function conflict() {
@@ -162,15 +102,8 @@ function conflict() {
   );
 }
 
-/* ============================================================
-   PASSWORD COMPATIBILITY
-============================================================ */
-
-/*
- * Preserve compatibility with the existing member login
- * and password recovery implementation.
- */
-
+// Preserve the existing login password format.
+// A password hashing migration must also update login and recovery.
 function hashPassword(password) {
   return crypto
     .createHash("sha256")
@@ -179,13 +112,8 @@ function hashPassword(password) {
 }
 
 function equal(left, right) {
-  const a = Buffer.from(
-    String(left || "")
-  );
-
-  const b = Buffer.from(
-    String(right || "")
-  );
+  const a = Buffer.from(String(left || ""));
+  const b = Buffer.from(String(right || ""));
 
   return (
     a.length > 0 &&
@@ -194,9 +122,12 @@ function equal(left, right) {
   );
 }
 
-/* ============================================================
-   SIGNUP INTENT
-============================================================ */
+function safeDiagnosticCode(value) {
+  return typeof value === "string" &&
+    /^[A-Za-z0-9_]{1,80}$/.test(value)
+    ? value
+    : "UNEXPECTED_ERROR";
+}
 
 function parseFlow(record) {
   const notes = record?.notes;
@@ -210,35 +141,21 @@ function parseFlow(record) {
   }
 
   try {
-    const flow = JSON.parse(
-      notes.slice(FLOW_PREFIX.length)
-    );
+    const flow = JSON.parse(notes.slice(FLOW_PREFIX.length));
 
     if (
       flow.version !== 1 ||
-
-      ![
-        "pending_referral",
-        "complete",
-      ].includes(flow.status) ||
-
+      !["pending_referral", "complete"].includes(flow.status) ||
       ![
         MEMBERSHIP_TYPES.REGULAR,
         MEMBERSHIP_TYPES.FOUNDER,
       ].includes(flow.requestedMembershipType) ||
-
-      !/^[a-f0-9]{64}$/.test(
-        flow.fingerprint || ""
-      ) ||
-
+      !/^[a-f0-9]{64}$/.test(flow.fingerprint || "") ||
       (
         flow.sponsorMemberId !== null &&
         !UUID.test(flow.sponsorMemberId || "")
       ) ||
-
-      !Number.isFinite(
-        Date.parse(flow.createdAt)
-      )
+      !Number.isFinite(Date.parse(flow.createdAt))
     ) {
       return null;
     }
@@ -252,31 +169,16 @@ function parseFlow(record) {
 export function getSignupIntent(record) {
   const flow = parseFlow(record);
 
-  if (!flow) {
-    return null;
-  }
+  if (!flow) return null;
 
   return Object.freeze({
     status: flow.status,
-
-    requestedMembershipType:
-      flow.requestedMembershipType,
-
-    enrollmentState:
-      normalizeUSState(
-        flow.enrollmentState
-      ),
-
-    sponsorMemberId:
-      flow.sponsorMemberId,
-
+    requestedMembershipType: flow.requestedMembershipType,
+    enrollmentState: normalizeUSState(flow.enrollmentState),
+    sponsorMemberId: flow.sponsorMemberId,
     paymentVerified: false,
   });
 }
-
-/* ============================================================
-   REQUEST BODY
-============================================================ */
 
 function getRequestBody(req) {
   let body = req?.body;
@@ -286,10 +188,7 @@ function getRequestBody(req) {
   }
 
   if (typeof body === "string") {
-    if (
-      Buffer.byteLength(body, "utf8") >
-      MAX_BODY_BYTES
-    ) {
+    if (Buffer.byteLength(body, "utf8") > MAX_BODY_BYTES) {
       throw failure(
         413,
         "SIGNUP_BODY_TOO_LARGE",
@@ -308,11 +207,7 @@ function getRequestBody(req) {
     }
   }
 
-  if (
-    !body ||
-    typeof body !== "object" ||
-    Array.isArray(body)
-  ) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw failure(
       400,
       "INVALID_SIGNUP_BODY",
@@ -332,10 +227,7 @@ function getRequestBody(req) {
     );
   }
 
-  if (
-    Buffer.byteLength(encoded, "utf8") >
-    MAX_BODY_BYTES
-  ) {
+  if (Buffer.byteLength(encoded, "utf8") > MAX_BODY_BYTES) {
     throw failure(
       413,
       "SIGNUP_BODY_TOO_LARGE",
@@ -346,87 +238,51 @@ function getRequestBody(req) {
   return body;
 }
 
-/* ============================================================
-   SYNTHETIC MEMBER DETECTION
-============================================================ */
-
 function isSynthetic(record) {
   return (
-    text(record?.source).toLowerCase() ===
-      TEST_SOURCE ||
-
-    text(record?.email)
-      .toLowerCase()
-      .endsWith(TEST_EMAIL_DOMAIN)
+    text(record?.source).toLowerCase() === TEST_SOURCE ||
+    text(record?.email).toLowerCase().endsWith(TEST_EMAIL_DOMAIN)
   );
 }
 
-/* ============================================================
-   TESTING DEPLOYMENT DETECTION
-============================================================ */
+function originOf(value) {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return "";
+  }
+}
 
 function isTestingDeployment(env) {
-  if (
-    text(env.CARDLEO_TESTING_ENABLED) === "true"
-  ) {
+  if (text(env.CARDLEO_TESTING_ENABLED) === "true") {
     return true;
   }
 
-  const reference = text(
-    env.CARDLEO_TEST_SUPABASE_PROJECT_REF
+  const reference = text(env.CARDLEO_TEST_SUPABASE_PROJECT_REF);
+  const stageOrigin = originOf(text(env.CARDLEO_TEST_SITE_URL));
+
+  const testDatabase = reference && [
+    env.SUPABASE_URL,
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    env.VITE_SUPABASE_URL,
+  ].some(
+    value =>
+      originOf(value) === `https://${reference}.supabase.co`
   );
 
-  const stageOrigin = text(
-    env.CARDLEO_TEST_SITE_URL
-  );
+  const testSite = stageOrigin && [
+    env.CARDLEO_SITE_URL,
+    env.APP_BASE_URL,
+    env.SITE_URL,
+    env.APP_URL,
+    env.NEXT_PUBLIC_SITE_URL,
+    env.NEXT_PUBLIC_APP_URL,
+    env.VITE_SITE_URL,
+    env.URL,
+  ].some(value => originOf(value) === stageOrigin);
 
-  const origin = value => {
-    try {
-      return new URL(value).origin;
-    } catch {
-      return "";
-    }
-  };
-
-  return Boolean(
-    (
-      reference &&
-      [
-        env.SUPABASE_URL,
-        env.NEXT_PUBLIC_SUPABASE_URL,
-        env.VITE_SUPABASE_URL,
-      ].some(
-        value =>
-          origin(value) ===
-          `https://${reference}.supabase.co`
-      )
-    ) ||
-
-    (
-      stageOrigin &&
-      origin(stageOrigin) &&
-
-      [
-        env.CARDLEO_SITE_URL,
-        env.APP_BASE_URL,
-        env.SITE_URL,
-        env.APP_URL,
-        env.NEXT_PUBLIC_SITE_URL,
-        env.NEXT_PUBLIC_APP_URL,
-        env.VITE_SITE_URL,
-        env.URL,
-      ].some(
-        value =>
-          origin(value) ===
-          origin(stageOrigin)
-      )
-    )
-  );
+  return Boolean(testDatabase || testSite);
 }
-
-/* ============================================================
-   PUBLIC SIGNUP PROTECTION
-============================================================ */
 
 function requireOrdinarySignup(body, env) {
   if (isTestingDeployment(env)) {
@@ -446,10 +302,6 @@ function requireOrdinarySignup(body, env) {
   }
 }
 
-/* ============================================================
-   MANUAL TEST ACCOUNT VALIDATION
-============================================================ */
-
 function validateManualTestSignup(body) {
   const allowedFields = [
     "action",
@@ -458,11 +310,7 @@ function validateManualTestSignup(body) {
     "referralCode",
   ];
 
-  if (
-    Object.keys(body).some(
-      key => !allowedFields.includes(key)
-    )
-  ) {
+  if (Object.keys(body).some(key => !allowedFields.includes(key))) {
     throw failure(
       400,
       "INVALID_TEST_SIGNUP",
@@ -485,10 +333,7 @@ function validateManualTestSignup(body) {
     !member ||
     typeof member !== "object" ||
     Array.isArray(member) ||
-
-    Object.keys(member).some(
-      key => !allowedMemberFields.includes(key)
-    )
+    Object.keys(member).some(key => !allowedMemberFields.includes(key))
   ) {
     throw failure(
       400,
@@ -499,80 +344,42 @@ function validateManualTestSignup(body) {
 
   const errors = {};
 
-  /* ----------------------------------------------------------
-     TEST SCENARIO
-  ---------------------------------------------------------- */
-
   if (
     typeof body.scenarioId !== "string" ||
     !UUID.test(body.scenarioId)
   ) {
-    errors.scenarioId =
-      "Select an active testing scenario.";
+    errors.scenarioId = "Select an active testing scenario.";
   }
-
-  /* ----------------------------------------------------------
-     TEST MEMBER SLOT
-  ---------------------------------------------------------- */
 
   if (
     !Number.isInteger(member.slotNumber) ||
     member.slotNumber < 1 ||
     member.slotNumber > 500
   ) {
-    errors.slotNumber =
-      "Choose a slot between 1 and 500.";
+    errors.slotNumber = "Choose a slot between 1 and 500.";
   }
 
-  /* ----------------------------------------------------------
-     FIRST AND LAST NAME
-  ---------------------------------------------------------- */
-
-  for (const field of [
-    "firstName",
-    "lastName",
-  ]) {
+  for (const field of ["firstName", "lastName"]) {
     const name = text(member[field]);
 
     if (/\p{N}/u.test(name)) {
-      errors[field] =
-        "Names cannot contain numbers.";
+      errors[field] = "Names cannot contain numbers.";
     } else if (
       name.length < 2 ||
       name.length > 80 ||
       /[\x00-\x1f\x7f]/.test(name)
     ) {
-      errors[field] =
-        "Enter a name between 2 and 80 characters.";
+      errors[field] = "Enter a name between 2 and 80 characters.";
     }
   }
 
-  /* ----------------------------------------------------------
-     STATE
-  ---------------------------------------------------------- */
-
   if (!normalizeUSState(member.state)) {
-    errors.state =
-      "Select a valid US enrollment state.";
+    errors.state = "Select a valid US enrollment state.";
   }
 
-  /* ----------------------------------------------------------
-     MEMBERSHIP TYPE
-  ---------------------------------------------------------- */
-
-  if (
-    ![
-      "regular",
-      "founder",
-    ].includes(member.membershipType)
-  ) {
-    errors.membershipType =
-      "Choose regular or founder membership.";
+  if (!["regular", "founder"].includes(member.membershipType)) {
+    errors.membershipType = "Choose regular or founder membership.";
   }
-
-  /* ----------------------------------------------------------
-     PASSWORD
-  ---------------------------------------------------------- */
 
   const password = member.password;
 
@@ -589,34 +396,17 @@ function validateManualTestSignup(body) {
       "Use 16–128 characters, uppercase and lowercase letters and a number, with no spaces.";
   }
 
-  /* ----------------------------------------------------------
-     REFERRAL CODE
-  ---------------------------------------------------------- */
-
-  const referralCode =
-    normalizeReferralCode(
-      body.referralCode
-    );
+  const referralCode = normalizeReferralCode(body.referralCode);
 
   if (
     body.referralCode !== undefined &&
-
     (
       typeof body.referralCode !== "string" ||
-
-      (
-        text(body.referralCode) &&
-        !referralCode
-      )
+      (text(body.referralCode) && !referralCode)
     )
   ) {
-    errors.referralCode =
-      "Enter a valid referral code or invitation link.";
+    errors.referralCode = "Enter a valid referral code or invitation link.";
   }
-
-  /* ----------------------------------------------------------
-     RETURN FIELD ERRORS
-  ---------------------------------------------------------- */
 
   if (Object.keys(errors).length) {
     throw failure(
@@ -629,61 +419,32 @@ function validateManualTestSignup(body) {
 
   return {
     scenarioId: body.scenarioId,
-
-    members: [
-      member,
-    ],
-
-    ...(referralCode
-      ? {
-          referralCode,
-        }
-      : {}),
+    members: [member],
+    ...(referralCode ? { referralCode } : {}),
   };
 }
 
-/* ============================================================
-   STANDARD SIGNUP NORMALIZATION
-============================================================ */
-
 function normalizeSignupPayload(body) {
-  const fullName = text(
-    body.fullName ||
-    body.full_name
-  );
+  const fullName = text(body.fullName || body.full_name);
 
-  const parts = fullName
-    .split(/\s+/)
-    .filter(Boolean);
+  const parts = fullName.split(/\s+/).filter(Boolean);
 
   return {
     ...body,
-
     firstName:
       body.firstName ??
       body.first_name ??
       parts[0] ??
       "",
-
     lastName:
       body.lastName ??
       body.last_name ??
       parts.slice(1).join(" "),
-
-    source:
-      text(body.source).slice(0, 100) ||
-      "website-signup",
+    source: text(body.source).slice(0, 100) || "website-signup",
   };
 }
 
-/* ============================================================
-   SIGNUP FINGERPRINT
-============================================================ */
-
-function requestFingerprint(
-  values,
-  source
-) {
+function requestFingerprint(values, source) {
   return crypto
     .createHash("sha256")
     .update(
@@ -706,21 +467,11 @@ function requestFingerprint(
     .digest("hex");
 }
 
-/* ============================================================
-   REQUEST ORIGIN VALIDATION
-============================================================ */
-
 function allowedRequest(req, env) {
-  const origin =
-    req.headers?.origin;
+  const origin = req.headers?.origin;
+  const site = req.headers?.["sec-fetch-site"];
 
-  const site =
-    req.headers?.["sec-fetch-site"];
-
-  if (
-    Array.isArray(origin) ||
-    Array.isArray(site)
-  ) {
+  if (Array.isArray(origin) || Array.isArray(site)) {
     return false;
   }
 
@@ -733,43 +484,23 @@ function allowedRequest(req, env) {
     env.CARDLEO_SITE_URL,
     env.APP_BASE_URL,
   ]) {
-    if (!text(value)) {
-      continue;
-    }
+    if (!text(value)) continue;
 
     try {
-      allowed.add(
-        new URL(value).origin
-      );
+      allowed.add(new URL(value).origin);
     } catch {
-      throw unavailable();
+      throw unavailable("INVALID_SITE_URL");
     }
   }
 
   if (origin) {
-    return (
-      typeof origin === "string" &&
-      allowed.has(origin)
-    );
+    return typeof origin === "string" && allowed.has(origin);
   }
 
-  return (
-    !site ||
-    [
-      "same-origin",
-      "none",
-    ].includes(site)
-  );
+  return !site || ["same-origin", "none"].includes(site);
 }
 
-/* ============================================================
-   SAFE LOCAL REDIRECT
-============================================================ */
-
-function localRedirect(
-  value,
-  fallback = DEFAULT_LOGIN_REDIRECT
-) {
+function localRedirect(value, fallback = DEFAULT_LOGIN_REDIRECT) {
   const clean = text(value);
 
   if (
@@ -786,8 +517,7 @@ function localRedirect(
       "https://www.cardleorewards.com"
     );
 
-    return url.origin ===
-      "https://www.cardleorewards.com"
+    return url.origin === "https://www.cardleorewards.com"
       ? `${url.pathname}${url.search}${url.hash}`
       : fallback;
   } catch {
@@ -795,77 +525,43 @@ function localRedirect(
   }
 }
 
-/* ============================================================
-   ERROR RESPONSE
-============================================================ */
-
 function sendFailure(res, error) {
   return res.status(error.status).json({
     success: false,
     ok: false,
-
-    error:
-      error.code.toLowerCase(),
-
-    code:
-      error.code,
-
-    message:
-      error.message,
+    error: error.code.toLowerCase(),
+    code: error.code,
+    message: error.message,
 
     ...(error.details
-      ? {
-          details: error.details,
-        }
+      ? { details: error.details }
       : {}),
 
     ...(error.code === "RATE_LIMITED"
       ? {
-          retryAfter:
-            error.details?.retryAfter ??
-            null,
+          retryAfter: error.details?.retryAfter ?? null,
         }
       : {}),
   });
 }
 
-/* ============================================================
-   SIGNUP HANDLER FACTORY
-============================================================ */
-
 export function createSignupHandler({
   env = process.env,
 
   getClient = async () =>
-    (
-      await import(
-        "../lib/supabase-admin.js"
-      )
-    ).supabaseAdmin,
+    (await import("../lib/supabase-admin.js")).supabaseAdmin,
 
   resolveSponsor = async options =>
-    (
-      await import(
-        "../lib/referrals.js"
-      )
-    ).resolveReferralSponsor(options),
+    (await import("../lib/referrals.js")).resolveReferralSponsor(options),
 
   saveReferral = async options =>
-    (
-      await import(
-        "../lib/referrals.js"
-      )
-    ).linkReferral(options),
+    (await import("../lib/referrals.js")).linkReferral(options),
 
   rateLimit = signupRateLimit,
 
-  testingService =
-    createTestingMembersService({
-      authenticate:
-        createTestingAdminAuth({
-          env,
-        }),
-    }),
+  testingService = createTestingMembersService({
+    authenticate: createTestingAdminAuth({ env }),
+  }),
 
   createPortalAccount = async () => ({
     created: false,
@@ -880,29 +576,16 @@ export function createSignupHandler({
   },
 
   now = () => Date.now(),
-
-  makeId = () =>
-    crypto.randomUUID(),
-
+  makeId = () => crypto.randomUUID(),
   timeoutMs = 8000,
 } = {}) {
-  /* ----------------------------------------------------------
-     TIMEOUT CONFIGURATION
-  ---------------------------------------------------------- */
-
   if (
     !Number.isInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > 30000
   ) {
-    throw new TypeError(
-      "Invalid signup timeout."
-    );
+    throw new TypeError("Invalid signup timeout.");
   }
-
-  /* ==========================================================
-     BOUNDED ASYNC REQUEST
-  ========================================================== */
 
   async function bounded(request) {
     let timer;
@@ -913,7 +596,7 @@ export function createSignupHandler({
 
         new Promise((_, reject) => {
           timer = setTimeout(
-            () => reject(unavailable()),
+            () => reject(unavailable("REQUEST_TIMEOUT")),
             timeoutMs
           );
         }),
@@ -923,11 +606,11 @@ export function createSignupHandler({
     }
   }
 
-  /* ==========================================================
-     DATABASE QUERIES
-  ========================================================== */
-
   async function execute(query) {
+    if (!query || typeof query.abortSignal !== "function") {
+      throw unavailable("INVALID_DATABASE_CLIENT");
+    }
+
     return bounded(
       query.abortSignal(
         AbortSignal.timeout(timeoutMs)
@@ -939,72 +622,50 @@ export function createSignupHandler({
     const result = await execute(query);
 
     if (result.error) {
-      throw unavailable();
+      throw unavailable(
+        safeDiagnosticCode(result.error.code)
+      );
     }
 
     return result.data;
   }
 
-  /* ==========================================================
-     CURRENT TIME
-  ========================================================== */
-
   function currentTime() {
     const time = now();
 
     if (!Number.isFinite(time)) {
-      throw unavailable();
+      throw unavailable("INVALID_SERVER_TIME");
     }
 
     return time;
   }
 
-  /* ==========================================================
-     REDACTED LOGGING
-  ========================================================== */
-
-  function logFailure(
-    req,
-    code,
-    scope
-  ) {
+  function logFailure(req, code, scope) {
     try {
       logger.error(
         req,
         new Error(code),
-        {
-          scope,
-        }
+        { scope }
       );
     } catch {
-      // Continue if logging is unavailable.
+      // Logging failure must not interrupt signup.
     }
   }
 
-  /* ==========================================================
-     EXISTING MEMBER LOOKUP
-  ========================================================== */
-
-  async function existingByEmail(
-    client,
-    email
-  ) {
+  async function existingByEmail(client, email) {
     const matches = await read(
       client
         .from("signups")
         .select("*")
         .ilike(
           "email",
-          email.replace(
-            /[\\%_]/g,
-            "\\$&"
-          )
+          email.replace(/[\\%_]/g, "\\$&")
         )
         .limit(2)
     );
 
     if (!Array.isArray(matches)) {
-      throw unavailable();
+      throw unavailable("INVALID_LOOKUP_RESPONSE");
     }
 
     if (matches.length > 1) {
@@ -1014,59 +675,28 @@ export function createSignupHandler({
     return matches[0] || null;
   }
 
-  /* ==========================================================
-     EXISTING SIGNUP RECOVERY
-  ========================================================== */
-
-  function resumable(
-    record,
-    fingerprint,
-    password
-  ) {
-    const flow =
-      parseFlow(record);
+  function resumable(record, fingerprint, password) {
+    const flow = parseFlow(record);
 
     if (
       isSynthetic(record) ||
-
       !flow ||
-
-      !equal(
-        record.password_hash,
-        hashPassword(password)
-      ) ||
-
-      !equal(
-        flow.fingerprint,
-        fingerprint
-      )
+      !equal(record.password_hash, hashPassword(password)) ||
+      !equal(flow.fingerprint, fingerprint)
     ) {
       return null;
     }
 
-    const age =
-      currentTime() -
-      Date.parse(flow.createdAt);
+    const age = currentTime() - Date.parse(flow.createdAt);
 
-    if (
-      age < 0 ||
-      age > RESUME_WINDOW_MS
-    ) {
+    if (age < 0 || age > RESUME_WINDOW_MS) {
       return null;
     }
 
     return flow;
   }
 
-  /* ==========================================================
-     COMPLETE REFERRAL ASSIGNMENT
-  ========================================================== */
-
-  async function completeReferral(
-    client,
-    record,
-    flow
-  ) {
+  async function completeReferral(client, record, flow) {
     if (flow.status === "complete") {
       return record;
     }
@@ -1074,36 +704,27 @@ export function createSignupHandler({
     if (flow.sponsorMemberId) {
       const result = await bounded(
         saveReferral({
-          recruitedMemberId:
-            record.id,
-
-          sponsorMemberId:
-            flow.sponsorMemberId,
+          recruitedMemberId: record.id,
+          sponsorMemberId: flow.sponsorMemberId,
         })
       );
 
       if (result?.linked !== true) {
-        throw unavailable();
+        throw unavailable("REFERRAL_LINK_FAILED");
       }
     }
 
-    const notes =
-      FLOW_PREFIX +
-      JSON.stringify({
-        ...flow,
-        status: "complete",
-      });
+    const notes = FLOW_PREFIX + JSON.stringify({
+      ...flow,
+      status: "complete",
+    });
 
     const result = await execute(
       client
         .from("signups")
         .update({
           notes,
-
-          updated_at:
-            new Date(
-              currentTime()
-            ).toISOString(),
+          updated_at: new Date(currentTime()).toISOString(),
         })
         .eq("id", record.id)
         .eq("notes", record.notes)
@@ -1112,17 +733,14 @@ export function createSignupHandler({
     );
 
     if (result.error) {
-      throw unavailable();
+      throw unavailable(
+        safeDiagnosticCode(result.error.code)
+      );
     }
 
     if (result.data) {
       return result.data;
     }
-
-    /*
-     * Another matching request may have completed
-     * referral assignment while this request was running.
-     */
 
     const latest = await read(
       client
@@ -1132,67 +750,36 @@ export function createSignupHandler({
         .maybeSingle()
     );
 
-    const saved =
-      parseFlow(latest);
+    const saved = parseFlow(latest);
 
     if (
       !saved ||
       saved.status !== "complete" ||
-
-      !equal(
-        saved.fingerprint,
-        flow.fingerprint
-      )
+      !equal(saved.fingerprint, flow.fingerprint)
     ) {
-      throw unavailable();
+      throw unavailable("SIGNUP_FLOW_CONFLICT");
     }
 
     return latest;
   }
 
-  /* ==========================================================
-     MAIN API HANDLER
-  ========================================================== */
-
   return async function handler(req, res) {
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
-
-    res.setHeader(
-      "Content-Type",
-      "application/json; charset=utf-8"
-    );
-
-    res.setHeader(
-      "Vary",
-      "Authorization, Origin"
-    );
-
-    res.setHeader(
-      "X-Content-Type-Options",
-      "nosniff"
-    );
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Vary", "Authorization, Origin");
+    res.setHeader("X-Content-Type-Options", "nosniff");
 
     try {
-      logger.start(req, {
-        scope: "signup",
-      });
+      logger.start(req, { scope: "signup" });
     } catch {
-      // Continue without request logging.
+      // Logging is optional.
     }
-
-    /* ========================================================
-       REQUEST METHOD
-    ======================================================== */
 
     if (req.method !== "POST") {
       res.setHeader("Allow", "POST");
 
       return sendFailure(
         res,
-
         failure(
           405,
           "METHOD_NOT_ALLOWED",
@@ -1201,40 +788,28 @@ export function createSignupHandler({
       );
     }
 
+    let stage = "rate_limit";
+
     try {
-      /* ======================================================
-         RATE LIMIT
-      ====================================================== */
+      const limit = await bounded(rateLimit(req, res));
 
-      const limit = await bounded(
-        rateLimit(req, res)
-      );
-
-      if (res.writableEnded) {
-        return;
-      }
+      if (res.writableEnded) return;
 
       if (limit?.allowed !== true) {
         return sendFailure(
           res,
-
           failure(
             429,
             "RATE_LIMITED",
             "Too many signup attempts. Please try again later.",
-
             {
-              retryAfter:
-                limit?.retryAfter ??
-                null,
+              retryAfter: limit?.retryAfter ?? null,
             }
           )
         );
       }
 
-      /* ======================================================
-         VALIDATE REQUEST ORIGIN
-      ====================================================== */
+      stage = "request_validation";
 
       if (!allowedRequest(req, env)) {
         throw failure(
@@ -1244,46 +819,21 @@ export function createSignupHandler({
         );
       }
 
-      const rawBody =
-        getRequestBody(req);
+      const rawBody = getRequestBody(req);
 
-      /* ======================================================
-         MANUAL STAGING TEST ACCOUNT REGISTRATION
-      ====================================================== */
+      // Protected staging test account registration.
+      if (rawBody.action === "create_test_member") {
+        stage = "testing_configuration";
 
-      if (
-        rawBody.action === "create_test_member"
-      ) {
-        /*
-         * Verify the dedicated testing deployment.
-         *
-         * The testing service verifies administrator
-         * identity, permissions, database configuration,
-         * scenario ownership and member registration.
-         */
-
-        const config =
-          getTestingConfiguration(env);
-
-        const origin =
-          req.headers?.origin;
-
-        const site =
-          req.headers?.["sec-fetch-site"];
+        const config = getTestingConfiguration(env);
+        const origin = req.headers?.origin;
+        const site = req.headers?.["sec-fetch-site"];
 
         if (
-          (
-            origin !== undefined &&
-            origin !== config.siteOrigin
-          ) ||
-
+          (origin !== undefined && origin !== config.siteOrigin) ||
           (
             site !== undefined &&
-
-            ![
-              "same-origin",
-              "none",
-            ].includes(site)
+            !["same-origin", "none"].includes(site)
           )
         ) {
           throw failure(
@@ -1293,130 +843,63 @@ export function createSignupHandler({
           );
         }
 
-        /* ----------------------------------------------------
-           VALIDATE TEST SIGNUP
-        ---------------------------------------------------- */
+        const input = validateManualTestSignup(rawBody);
 
-        const input =
-          validateManualTestSignup(rawBody);
-
-        /* ----------------------------------------------------
-           CREATE SYNTHETIC MEMBER
-
-           File 150 handles verified sponsor assignment.
-        ---------------------------------------------------- */
+        stage = "testing_member_creation";
 
         const result = await bounded(
-          testingService.createMembers(
-            req,
-            input
-          )
+          testingService.createMembers(req, input)
         );
 
-        const entry =
-          result?.members?.[0];
-
-        /* ----------------------------------------------------
-           VERIFY TEST MEMBER RESULT
-        ---------------------------------------------------- */
+        const entry = result?.members?.[0];
 
         if (
           result?.simulated !== true ||
           result.count !== 1 ||
           entry?.member?.simulated !== true ||
-
-          (
-            input.referralCode &&
-            entry.referralLinked !== true
-          )
+          (input.referralCode && entry.referralLinked !== true)
         ) {
-          throw unavailable();
+          throw unavailable("INVALID_TEST_MEMBER_RESULT");
         }
-
-        /* ----------------------------------------------------
-           TEST SIGNUP RESPONSE
-        ---------------------------------------------------- */
 
         return created(
           res,
-
           {
             ...entry.member,
-
-            duplicate:
-              entry.duplicate === true,
-
+            duplicate: entry.duplicate === true,
             simulated: true,
-
             signupComplete: true,
-
             paymentVerified: false,
-
             founderSeatReserved: false,
-
-            referralLinked:
-              entry.referralLinked === true,
+            referralLinked: entry.referralLinked === true,
           },
-
           "Test account saved. Use the Testing Center to simulate payments.",
-
           {
-            redirectTo:
-              "/admin/financial-tester.html#testing-center",
+            redirectTo: "/admin/financial-tester.html#testing-center",
           }
         );
       }
 
-      /* ======================================================
-         STANDARD MEMBER REGISTRATION
-      ====================================================== */
+      // Ordinary member registration.
+      stage = "signup_validation";
 
-      requireOrdinarySignup(
-        rawBody,
-        env
+      requireOrdinarySignup(rawBody, env);
+
+      const body = normalizeSignupPayload(rawBody);
+
+      const validation = validateSignupInput(
+        body,
+        {
+          requirePassword: true,
+          requireState: true,
+        }
       );
 
-      /* ======================================================
-         NORMALIZE STANDARD SIGNUP
-      ====================================================== */
-
-      const body =
-        normalizeSignupPayload(rawBody);
-
-      /* ======================================================
-         SERVER-SIDE VALIDATION
-      ====================================================== */
-
-      const validation =
-        validateSignupInput(
-          body,
-          {
-            requirePassword: true,
-            requireState: true,
-          }
-        );
-
-      /* ------------------------------------------------------
-         SPECIFIC NAME VALIDATION
-      ------------------------------------------------------ */
-
-      for (const field of [
-        "firstName",
-        "lastName",
-      ]) {
-        if (
-          /\p{N}/u.test(
-            text(body[field])
-          )
-        ) {
-          validation.errors[field] =
-            "Names cannot contain numbers.";
+      for (const field of ["firstName", "lastName"]) {
+        if (/\p{N}/u.test(text(body[field]))) {
+          validation.errors[field] = "Names cannot contain numbers.";
         }
       }
-
-      /* ------------------------------------------------------
-         RETURN INDIVIDUAL FIELD ERRORS
-      ------------------------------------------------------ */
 
       if (
         !validation.valid ||
@@ -1424,7 +907,6 @@ export function createSignupHandler({
       ) {
         return sendFailure(
           res,
-
           failure(
             400,
             "SIGNUP_VALIDATION_FAILED",
@@ -1434,12 +916,7 @@ export function createSignupHandler({
         );
       }
 
-      const values =
-        validation.values;
-
-      /* ======================================================
-         VERIFY NORMALIZED MEMBER IDENTITY
-      ====================================================== */
+      const values = validation.values;
 
       if (
         isSynthetic({
@@ -1454,26 +931,22 @@ export function createSignupHandler({
         );
       }
 
-      /* ======================================================
-         CREATE REQUEST FINGERPRINT
-      ====================================================== */
+      const fingerprint = requestFingerprint(
+        values,
+        body.source
+      );
 
-      const fingerprint =
-        requestFingerprint(
-          values,
-          body.source
-        );
+      // Connect to the server-side Supabase client.
+      stage = "database_connection";
 
-      /* ======================================================
-         DATABASE CONNECTION
-      ====================================================== */
+      const client = await bounded(getClient());
 
-      const client =
-        await bounded(getClient());
+      if (!client || typeof client.from !== "function") {
+        throw unavailable("INVALID_DATABASE_CLIENT");
+      }
 
-      /* ======================================================
-         DUPLICATE MEMBER LOOKUP
-      ====================================================== */
+      // Check for an existing account.
+      stage = "existing_member_lookup";
 
       let record = await existingByEmail(
         client,
@@ -1483,10 +956,6 @@ export function createSignupHandler({
       let flow;
       let resumed = false;
       let inserted = false;
-
-      /* ======================================================
-         EXISTING MEMBER SIGNUP RECOVERY
-      ====================================================== */
 
       if (record) {
         flow = resumable(
@@ -1500,21 +969,21 @@ export function createSignupHandler({
         }
 
         resumed = true;
-      } else {
-        /* ====================================================
-           VERIFY REFERRAL SPONSOR
-        ==================================================== */
 
+      } else {
+        // Verify referral sponsor before creating the account.
         let sponsor = null;
 
         if (values.referralCode) {
+          stage = "referral_lookup";
+
           try {
             sponsor = await bounded(
               resolveSponsor({
-                referralCode:
-                  values.referralCode,
+                referralCode: values.referralCode,
               })
             );
+
           } catch (error) {
             if (
               [
@@ -1524,27 +993,21 @@ export function createSignupHandler({
             ) {
               throw failure(
                 400,
-
                 "INVALID_REFERRAL_CODE",
-
                 "The referral code could not be verified.",
-
                 {
-                  referralCode:
-                    "Use a valid saved referral code.",
+                  referralCode: "Use a valid saved referral code.",
                 }
               );
             }
 
-            throw unavailable();
+            throw unavailable(
+              safeDiagnosticCode(error?.code)
+            );
           }
 
-          if (
-            !UUID.test(
-              sponsor?.memberId || ""
-            )
-          ) {
-            throw unavailable();
+          if (!UUID.test(sponsor?.memberId || "")) {
+            throw unavailable("INVALID_SPONSOR_RESPONSE");
           }
 
           if (sponsor.canRecruit !== true) {
@@ -1556,135 +1019,71 @@ export function createSignupHandler({
           }
         }
 
-        /* ====================================================
-           GENERATE MEMBER IDENTIFIER
-        ==================================================== */
-
-        const signupId =
-          makeId();
+        const signupId = makeId();
 
         if (!UUID.test(signupId)) {
-          throw unavailable();
+          throw unavailable("INVALID_SIGNUP_ID");
         }
 
         const at = new Date(
           currentTime()
         ).toISOString();
 
-        /* ====================================================
-           SAVE SIGNUP INTENT
-        ==================================================== */
-
         flow = {
           version: 1,
-
-          status:
-            "pending_referral",
-
+          status: "pending_referral",
           fingerprint,
-
-          requestedMembershipType:
-            values.membershipType,
-
-          enrollmentState:
-            values.state,
-
-          referralCode:
-            values.referralCode,
-
-          sponsorMemberId:
-            sponsor?.memberId ||
-            null,
-
+          requestedMembershipType: values.membershipType,
+          enrollmentState: values.state,
+          referralCode: values.referralCode,
+          sponsorMemberId: sponsor?.memberId || null,
           createdAt: at,
         };
 
-        /* ====================================================
-           PREPARE NEW MEMBER RECORD
-        ==================================================== */
-
+        // No paid membership or founder seat is granted here.
         const payload = {
-          id:
-            signupId,
+          id: signupId,
 
-          first_name:
-            values.firstName,
-
-          last_name:
-            values.lastName,
+          first_name: values.firstName,
+          last_name: values.lastName,
 
           full_name:
             `${values.firstName} ${values.lastName}`,
 
-          email:
-            values.email,
+          email: values.email,
+          phone: values.phone || null,
+          city: values.city || null,
+          state: values.state,
 
-          phone:
-            values.phone ||
-            null,
+          referral_name: values.referralName || null,
+          interest: values.interest || null,
+          goals: values.goals || null,
 
-          city:
-            values.city ||
-            null,
+          agreed: true,
+          status: "pending",
 
-          state:
-            values.state,
+          password_hash: hashPassword(values.password),
 
-          referral_name:
-            values.referralName ||
-            null,
-
-          interest:
-            values.interest ||
-            null,
-
-          goals:
-            values.goals ||
-            null,
-
-          agreed:
-            true,
-
-          status:
-            "pending",
-
-          password_hash:
-            hashPassword(
-              values.password
-            ),
-
-          portal_login_url:
-            DEFAULT_LOGIN_REDIRECT,
-
-          portal_user_id:
-            null,
+          portal_login_url: DEFAULT_LOGIN_REDIRECT,
+          portal_user_id: null,
 
           referral_code:
             `cl-${signupId.replace(/-/g, "")}`,
 
-          source:
-            body.source,
+          source: body.source,
 
           signup_page:
-            values.membershipType ===
-              MEMBERSHIP_TYPES.FOUNDER
-                ? "founders.html"
-                : "signup.html",
+            values.membershipType === MEMBERSHIP_TYPES.FOUNDER
+              ? "founders.html"
+              : "signup.html",
 
-          notes:
-            FLOW_PREFIX +
-            JSON.stringify(flow),
+          notes: FLOW_PREFIX + JSON.stringify(flow),
 
-          created_at:
-            at,
-
-          updated_at:
-            at,
+          created_at: at,
+          updated_at: at,
         };
 
-        /* ====================================================
-           INSERT MEMBER
-        ==================================================== */
+        stage = "member_insert";
 
         const result = await execute(
           client
@@ -1694,16 +1093,11 @@ export function createSignupHandler({
             .single()
         );
 
-        /* ====================================================
-           HANDLE DATABASE ERRORS
-        ==================================================== */
-
         if (result.error) {
-          if (result.error.code === "23505") {
-            /*
-             * Recover a concurrent matching signup.
-             */
+          const dbCode = result.error.code;
 
+          if (dbCode === "23505") {
+            // Recover a matching concurrent signup safely.
             record = await existingByEmail(
               client,
               values.email
@@ -1722,39 +1116,41 @@ export function createSignupHandler({
             }
 
             resumed = true;
+
           } else if (
             [
               "42703",
               "PGRST204",
               "23514",
-            ].includes(result.error.code)
+            ].includes(dbCode)
           ) {
             throw failure(
               503,
-
               "SIGNUP_SCHEMA_UPDATE_REQUIRED",
-
-              "The signup table must support the pending account, password, referral code and signup-intent fields before registration can continue."
+              "The signup database schema requires review before registration can continue.",
+              {
+                retrySameSignup: true,
+              }
             );
+
           } else {
-            throw unavailable();
+            throw unavailable(
+              safeDiagnosticCode(dbCode)
+            );
           }
+
         } else {
           record = result.data;
           inserted = true;
         }
 
-        if (
-          !record ||
-          !UUID.test(record.id)
-        ) {
-          throw unavailable();
+        if (!record || !UUID.test(record.id)) {
+          throw unavailable("INVALID_INSERT_RESPONSE");
         }
       }
 
-      /* ======================================================
-         COMPLETE VERIFIED REFERRAL RELATIONSHIP
-      ====================================================== */
+      // Complete the verified referral relationship.
+      stage = "referral_completion";
 
       try {
         record = await completeReferral(
@@ -1762,7 +1158,15 @@ export function createSignupHandler({
           record,
           flow
         );
-      } catch {
+
+      } catch (error) {
+        console.error("CARDLEO_SIGNUP_REFERRAL_FAILURE", {
+          stage,
+          code: safeDiagnosticCode(
+            error?.internalCode || error?.code
+          ),
+        });
+
         logFailure(
           req,
           "SIGNUP_REFERRAL_SETUP_INCOMPLETE",
@@ -1771,11 +1175,8 @@ export function createSignupHandler({
 
         throw failure(
           503,
-
           "SIGNUP_REFERRAL_SETUP_INCOMPLETE",
-
-          "Your account was saved, but setup is incomplete. Retry the same signup with the same password to finish safely.",
-
+          "Your account was saved, but setup is incomplete. Retry the same signup with the same password.",
           {
             accountCreated: true,
             retrySameSignup: true,
@@ -1783,88 +1184,67 @@ export function createSignupHandler({
         );
       }
 
-      /* ======================================================
-         OPTIONAL PORTAL ACCOUNT PROVISIONING
-      ====================================================== */
-
-      let redirectTo =
-        DEFAULT_REDIRECT;
+      // Optional portal account provisioning.
+      let redirectTo = DEFAULT_REDIRECT;
 
       if (inserted) {
+        stage = "portal_provisioning";
+
         try {
           const portal = await bounded(
             createPortalAccount({
-              id:
-                record.id,
-
-              email:
-                record.email,
-
-              fullName:
-                record.full_name,
-
+              id: record.id,
+              email: record.email,
+              fullName: record.full_name,
               requestedMembershipType:
                 flow.requestedMembershipType,
             })
           );
 
           if (portal?.created === true) {
-            if (
-              !UUID.test(
-                portal.portalUserId || ""
-              )
-            ) {
-              throw unavailable();
+            if (!UUID.test(portal.portalUserId || "")) {
+              throw unavailable("INVALID_PORTAL_USER_ID");
             }
 
-            const loginUrl =
-              localRedirect(
-                portal.loginUrl
-              );
+            const loginUrl = localRedirect(
+              portal.loginUrl
+            );
 
             const updated = await execute(
               client
                 .from("signups")
                 .update({
-                  status:
-                    "invited",
-
-                  portal_user_id:
-                    portal.portalUserId,
-
-                  portal_login_url:
-                    loginUrl,
-
-                  updated_at:
-                    new Date(
-                      currentTime()
-                    ).toISOString(),
+                  status: "invited",
+                  portal_user_id: portal.portalUserId,
+                  portal_login_url: loginUrl,
+                  updated_at: new Date(
+                    currentTime()
+                  ).toISOString(),
                 })
-                .eq(
-                  "id",
-                  record.id
-                )
-                .eq(
-                  "status",
-                  "pending"
-                )
+                .eq("id", record.id)
+                .eq("status", "pending")
                 .select("*")
                 .maybeSingle()
             );
 
-            if (
-              updated.error ||
-              !updated.data
-            ) {
-              throw unavailable();
+            if (updated.error || !updated.data) {
+              throw unavailable(
+                safeDiagnosticCode(updated.error?.code)
+              );
             }
 
             record = updated.data;
-
-            redirectTo =
-              loginUrl;
+            redirectTo = loginUrl;
           }
-        } catch {
+
+        } catch (error) {
+          console.error("CARDLEO_SIGNUP_PORTAL_FAILURE", {
+            stage,
+            code: safeDiagnosticCode(
+              error?.internalCode || error?.code
+            ),
+          });
+
           logFailure(
             req,
             "SIGNUP_PORTAL_SETUP_FAILED",
@@ -1873,86 +1253,56 @@ export function createSignupHandler({
         }
       }
 
-      /* ======================================================
-         SUCCESS LOGGING
-      ====================================================== */
+      // Log success without credentials.
+      stage = "signup_response";
 
       try {
-        logger.success(
-          req,
-          {
-            scope:
-              "signup",
-
-            signupId:
-              record.id,
-
-            status:
-              record.status,
-
-            resumed,
-          }
-        );
+        logger.success(req, {
+          scope: "signup",
+          signupId: record.id,
+          status: record.status,
+          resumed,
+        });
       } catch {
-        // Signup remains valid if logging is unavailable.
+        // Logging must not interrupt the response.
       }
-
-      /* ======================================================
-         SUCCESSFUL MEMBER SIGNUP RESPONSE
-      ====================================================== */
 
       return created(
         res,
-
         {
-          id:
-            record.id,
-
-          email:
-            record.email,
+          id: record.id,
+          email: record.email,
 
           fullName:
             record.full_name ||
             `${values.firstName} ${values.lastName}`,
 
-          status:
-            record.status ||
-            "pending",
+          status: record.status || "pending",
 
-          hasPassword:
-            Boolean(record.password_hash),
+          hasPassword: Boolean(record.password_hash),
 
-          portalLoginUrl:
-            localRedirect(
-              record.portal_login_url
-            ),
+          portalLoginUrl: localRedirect(
+            record.portal_login_url
+          ),
 
-          referralCode:
-            record.referral_code ||
-            null,
+          referralCode: record.referral_code || null,
 
           requestedMembershipType:
             flow.requestedMembershipType,
 
-          enrollmentState:
-            flow.enrollmentState,
+          enrollmentState: flow.enrollmentState,
 
-          signupComplete:
-            true,
+          signupComplete: true,
 
           referralLinked:
             Boolean(flow.sponsorMemberId),
 
-          paymentVerified:
-            false,
+          paymentVerified: false,
+          founderSeatReserved: false,
 
-          founderSeatReserved:
-            false,
-
-          charges:
-            getMembershipCharges(
-              flow.requestedMembershipType
-            ),
+          charges: getMembershipCharges(
+            flow.requestedMembershipType
+          ),
 
           resumed,
         },
@@ -1963,23 +1313,27 @@ export function createSignupHandler({
           redirectTo,
         }
       );
-    } catch (error) {
-      /* ======================================================
-         CENTRALIZED ERROR HANDLING
-      ====================================================== */
 
+    } catch (error) {
       const safeError =
         error instanceof SignupError ||
-
         error instanceof TestingConfigurationError ||
-
         error instanceof TestingMemberError ||
-
         error instanceof AdminAuthError
-
           ? error
-
           : unavailable();
+
+      // Redacted diagnostics for Vercel logs.
+      // Never log passwords, tokens, request bodies or database rows.
+      const diagnosticCode = safeDiagnosticCode(
+        error?.internalCode || error?.code
+      );
+
+      console.error("CARDLEO_SIGNUP_FAILURE", {
+        stage,
+        code: diagnosticCode,
+        status: safeError.status,
+      });
 
       logFailure(
         req,
@@ -1987,10 +1341,7 @@ export function createSignupHandler({
         "signup"
       );
 
-      if (
-        !res.headersSent &&
-        !res.writableEnded
-      ) {
+      if (!res.headersSent && !res.writableEnded) {
         return sendFailure(
           res,
           safeError
@@ -2000,8 +1351,5 @@ export function createSignupHandler({
   };
 }
 
-/* ============================================================
-   DEFAULT VERCEL API EXPORT
-============================================================ */
-
+// Vercel API entry point.
 export default createSignupHandler();

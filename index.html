@@ -82,8 +82,8 @@
 
       body {
         margin: 0;
-        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-          sans-serif;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont,
+          "Segoe UI", sans-serif;
         color: var(--leo-white);
         background:
           radial-gradient(circle at 82% 8%, rgba(231, 182, 79, 0.14), transparent 28%),
@@ -118,6 +118,8 @@
         width: min(100% - 2rem, 1320px);
         margin: 0 auto;
       }
+
+      /* HEADER */
 
       .site-header {
         position: sticky;
@@ -213,11 +215,30 @@
         min-height: 46px;
         padding: 0.78rem 1.1rem;
         border-radius: 999px;
-        background: linear-gradient(135deg, #f7d98b 0%, #d89a22 50%, #8b5b0b 100%);
+        background: linear-gradient(
+          135deg,
+          #f7d98b 0%,
+          #d89a22 50%,
+          #8b5b0b 100%
+        );
         color: #080808 !important;
         box-shadow:
           0 18px 42px rgba(216, 154, 34, 0.28),
           inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      }
+
+      /* FOUNDERS SIGN UP NAVIGATION */
+
+      .site-nav .nav-founders {
+        color: var(--leo-gold-2);
+        border: 1px solid var(--leo-line);
+        border-radius: 999px;
+        padding: 0.78rem 1.1rem;
+      }
+
+      .site-nav .nav-founders:hover {
+        background: rgba(231, 182, 79, 0.12);
+        color: var(--leo-white);
       }
 
       .menu-toggle {
@@ -241,6 +262,8 @@
         background: var(--leo-white);
       }
 
+      /* BUTTONS */
+
       .btn {
         display: inline-flex;
         align-items: center;
@@ -257,7 +280,12 @@
       }
 
       .btn-primary {
-        background: linear-gradient(135deg, #f7d98b 0%, #d89a22 50%, #8b5b0b 100%);
+        background: linear-gradient(
+          135deg,
+          #f7d98b 0%,
+          #d89a22 50%,
+          #8b5b0b 100%
+        );
         color: #080808;
         box-shadow:
           0 18px 42px rgba(216, 154, 34, 0.28),
@@ -269,6 +297,8 @@
         background: rgba(255, 255, 255, 0.045);
         color: var(--leo-white);
       }
+
+      /* HERO */
 
       .hero {
         padding: 36px 0 84px;
@@ -370,7 +400,12 @@
       }
 
       .text-gradient {
-        background: linear-gradient(135deg, #ffffff 0%, #f7d98b 40%, #e7b64f 70%);
+        background: linear-gradient(
+          135deg,
+          #ffffff 0%,
+          #f7d98b 40%,
+          #e7b64f 70%
+        );
         -webkit-background-clip: text;
         background-clip: text;
         color: transparent;
@@ -403,6 +438,8 @@
         font-weight: 900;
         font-size: 0.95rem;
       }
+
+      /* HIGHLIGHTS */
 
       .info-bulletins {
         display: grid;
@@ -460,6 +497,8 @@
         color: var(--leo-muted);
         line-height: 1.55;
       }
+
+      /* ALLOWANCE CARD */
 
       .allowance-card-preview {
         position: relative;
@@ -533,6 +572,8 @@
         letter-spacing: 0.12em;
         text-transform: uppercase;
       }
+
+      /* SECTIONS */
 
       .section {
         padding: 92px 0;
@@ -668,6 +709,8 @@
         gap: 0.85rem;
       }
 
+      /* FOOTER */
+
       .site-footer {
         padding: 2rem 0;
         border-top: 1px solid rgba(231, 182, 79, 0.12);
@@ -685,6 +728,8 @@
         color: var(--leo-gold-2);
         font-weight: 900;
       }
+
+      /* TABLET AND MOBILE */
 
       @media (max-width: 980px) {
         .menu-toggle {
@@ -783,6 +828,7 @@
     <div class="site-shell">
       <header class="site-header" id="top">
         <div class="container nav-wrap">
+
           <a href="/" class="brand" aria-label="Card Leo Rewards home">
             <img
               class="brand-logo"
@@ -813,6 +859,7 @@
 
           <nav class="site-nav" id="site-nav">
             <a href="/">Home</a>
+
             <a
               href="/how-it-works.html"
               target="_blank"
@@ -820,15 +867,31 @@
             >
               How It Works
             </a>
-            <a href="/signup.html" class="nav-cta">Join Now</a>
-            <a href="/login.html">Member Login</a>
+
+            <!-- FOUNDERS SIGN UP -->
+            <a href="/founders.html" class="nav-founders">
+              Founders Sign Up
+            </a>
+
+            <a href="/signup.html" class="nav-cta">
+              Join Now
+            </a>
+
+            <a href="/login.html">
+              Member Login
+            </a>
           </nav>
+
         </div>
       </header>
 
       <main>
+
+        <!-- HERO SECTION -->
+
         <section class="hero" id="home">
           <div class="container">
+
             <div class="cover-photo-wrap cover-photo-clickable">
               <img
                 class="cover-photo"
@@ -852,7 +915,9 @@
             </div>
 
             <div class="hero-grid">
+
               <div class="hero-copy">
+
                 <div class="luxury-badge">
                   Luxury Discount Mobile App Monthly Rewards Membership
                 </div>
@@ -870,17 +935,30 @@
                 </p>
 
                 <div class="top-join-stack">
-                  <a href="/signup.html" class="btn btn-primary">Join Now</a>
-                  <a href="/login.html" class="top-login-link">Member Login</a>
+                  <a href="/signup.html" class="btn btn-primary">
+                    Join Now
+                  </a>
+
+                  <a href="/login.html" class="top-login-link">
+                    Member Login
+                  </a>
                 </div>
+
               </div>
 
-              <div class="info-bulletins" aria-label="Card Leo Rewards highlights">
+              <div
+                class="info-bulletins"
+                aria-label="Card Leo Rewards highlights"
+              >
+
                 <article class="bulletin-card">
                   <div class="bulletin-dot"></div>
+
                   <div>
                     <span>Discount Mobile App</span>
+
                     <strong>Perks Available On Your Phone</strong>
+
                     <p>
                       Members can access eligible savings, deals, and lifestyle
                       perks from a mobile-friendly member experience.
@@ -890,9 +968,12 @@
 
                 <article class="bulletin-card">
                   <div class="bulletin-dot"></div>
+
                   <div>
                     <span>Referral Rewards</span>
+
                     <strong>Member A Referred Member B</strong>
+
                     <p>
                       Earn $7 when your direct referral becomes active and
                       approved.
@@ -902,9 +983,12 @@
 
                 <article class="bulletin-card">
                   <div class="bulletin-dot"></div>
+
                   <div>
                     <span>Team Rewards</span>
+
                     <strong>Member B Referred Member C</strong>
+
                     <p>
                       Team-building examples can create a $1 reward for the
                       original referring member.
@@ -914,70 +998,125 @@
 
                 <article class="bulletin-card">
                   <div class="bulletin-dot"></div>
+
                   <div>
                     <span>Allowances</span>
-                    <strong>Dispersed On The 1st And 3rd of</strong>
+
+                    <strong>Distributed On The 1st And 3rd</strong>
+
                     <p>
-                      Eligible allowances are dispersed between the 1st and 3rd
-                      of every month.
+                      Eligible allowances are distributed between the 1st and
+                      3rd of every month.
                     </p>
                   </div>
                 </article>
+
               </div>
             </div>
           </div>
         </section>
 
+        <!-- HOW IT WORKS -->
+
         <section class="section section-dark" id="how-it-works">
           <div class="container">
+
             <div class="section-heading">
               <p class="eyebrow">How It Works</p>
+
               <h2>Simple Steps. Clear Rewards.</h2>
+
               <p>
-                No confusion. Join, activate, refer, and track everything inside your portal.
+                No confusion. Join, activate, refer, and track everything
+                inside your portal.
               </p>
             </div>
 
             <div class="how-grid no-card-animation">
+
               <article class="step-card static-card">
                 <span>Step 01</span>
+
                 <h3>Join Card Leo Rewards</h3>
+
                 <ul>
                   <li>Create your member account.</li>
-                  <li>Enter your name, email, phone number, and password.</li>
-                  <li>Add referral details if another member invited you.</li>
+
+                  <li>
+                    Enter your name, email, phone number, and password.
+                  </li>
+
+                  <li>
+                    Add referral details if another member invited you.
+                  </li>
                 </ul>
               </article>
 
               <article class="step-card static-card">
                 <span>Step 02</span>
+
                 <h3>Activate Monthly Membership</h3>
+
                 <ul>
-                  <li>Your membership is a recurring membership charged $20 per month.</li>
-                  <li>Automatic approval after payment is confirmed. Your account is approved automatically.</li>
-                  <li>Existing tiers allowances are released after Member A recruits 4 new active team members.</li>
-                  <li>Tiers stay the same or increase with active members.</li>
+                  <li>
+                    Your membership is a recurring membership charged
+                    $20 per month.
+                  </li>
+
+                  <li>
+                    Your account is approved automatically after payment
+                    is confirmed.
+                  </li>
+
+                  <li>
+                    Existing tier allowances are released after Member A
+                    recruits 4 new active team members.
+                  </li>
+
+                  <li>
+                    Tiers stay the same or increase with active members.
+                  </li>
                 </ul>
               </article>
 
               <article class="step-card static-card">
                 <span>Step 03</span>
+
                 <h3>Refer And Track Allowances</h3>
+
                 <ul>
-                  <li>Member A referred Member B earns +$7.00 after Member B is active and approved.</li>
-                  <li>Member B referred Member C creates a +$1.00 team reward example for Member A.</li>
-                  <li>Allowances dispersed on the 1st and 3rd of every month.</li>
+                  <li>
+                    Member A referred Member B earns +$7.00 after Member B
+                    is active and approved.
+                  </li>
+
+                  <li>
+                    Member B referred Member C creates a +$1.00 team reward
+                    example for Member A.
+                  </li>
+
+                  <li>
+                    Allowances are distributed between the 1st and 3rd
+                    of every month.
+                  </li>
                 </ul>
               </article>
+
             </div>
           </div>
         </section>
 
+        <!-- MEMBERSHIP -->
+
         <section class="section" id="membership">
           <div class="container membership-grid">
+
             <div class="section-copy">
+
               <p class="eyebrow">Membership</p>
+
               <h2>Allowance Card.</h2>
+
               <p>
                 Card Leo Rewards keeps the process simple so members understand
                 how to join, stay active, track referrals, and view eligible
@@ -986,16 +1125,39 @@
 
               <div class="rules-panel">
                 <ul class="rules-list">
-                  <li><strong>$20/month</strong> recurring membership.</li>
-                  <li>Recruit 4 new active team members to unlock eligible tier allowance releases.</li>
-                  <li>Referral allowances are loaded between the <strong>1st and 3rd</strong> of every month after the first 30 days.</li>
-                  <li>Access eligible benefits and discounts from your phone.</li>
+
+                  <li>
+                    <strong>$20/month</strong> recurring membership.
+                  </li>
+
+                  <li>
+                    Recruit 4 new active team members to unlock eligible tier
+                    allowance releases.
+                  </li>
+
+                  <li>
+                    Referral allowances are loaded between the
+                    <strong>1st and 3rd</strong> of every month after the
+                    first 30 days.
+                  </li>
+
+                  <li>
+                    Access eligible benefits and discounts from your phone.
+                  </li>
+
                 </ul>
               </div>
 
               <div class="hero-actions">
-                <a href="/signup.html" class="btn btn-primary">Join Now</a>
-                <a href="/login.html" class="btn btn-secondary">Member Login</a>
+
+                <a href="/signup.html" class="btn btn-primary">
+                  Join Now
+                </a>
+
+                <a href="/login.html" class="btn btn-secondary">
+                  Member Login
+                </a>
+
               </div>
             </div>
 
@@ -1003,9 +1165,15 @@
               class="allowance-card-preview"
               aria-label="Card Leo Rewards allowance card preview"
             >
+
               <div class="allowance-card-top">
-                <div class="allowance-card-logo">CL</div>
+
+                <div class="allowance-card-logo">
+                  CL
+                </div>
+
                 <div class="allowance-card-chip"></div>
+
               </div>
 
               <div class="allowance-card-middle">
@@ -1017,49 +1185,84 @@
                 <span>Allowance Card</span>
                 <span>Referral Rewards</span>
               </div>
+
             </div>
+
           </div>
         </section>
+
+        <!-- FINAL JOIN SECTION -->
 
         <section class="section section-dark">
           <div class="container">
+
             <div class="cta-panel">
               <div class="cta-actions">
-                <a href="/signup.html" class="btn btn-primary">Join Now</a>
+
+                <a href="/signup.html" class="btn btn-primary">
+                  Join Now
+                </a>
+
               </div>
             </div>
+
           </div>
         </section>
+
       </main>
+
+      <!-- FOOTER -->
 
       <footer class="site-footer">
         <div class="container footer-bottom">
-          <p>© <span data-year></span> Card Leo Rewards. All rights reserved.</p>
-          <a href="#top" class="back-to-top">Back To Top ↑</a>
+
+          <p>
+            © <span data-year></span> Card Leo Rewards. All rights reserved.
+          </p>
+
+          <a href="#top" class="back-to-top">
+            Back To Top ↑
+          </a>
+
         </div>
       </footer>
+
     </div>
+
+    <!-- NAVIGATION SCRIPT -->
 
     <script>
       (() => {
         const year = document.querySelector("[data-year]");
-        if (year) year.textContent = new Date().getFullYear();
+
+        if (year) {
+          year.textContent = new Date().getFullYear();
+        }
 
         const menuToggle = document.getElementById("menuToggle");
         const nav = document.getElementById("site-nav");
 
         menuToggle?.addEventListener("click", () => {
           const isOpen = nav.classList.toggle("is-open");
-          menuToggle.setAttribute("aria-expanded", String(isOpen));
+
+          menuToggle.setAttribute(
+            "aria-expanded",
+            String(isOpen)
+          );
         });
 
         nav?.querySelectorAll("a").forEach((link) => {
           link.addEventListener("click", () => {
             nav.classList.remove("is-open");
-            menuToggle?.setAttribute("aria-expanded", "false");
+
+            menuToggle?.setAttribute(
+              "aria-expanded",
+              "false"
+            );
           });
         });
       })();
     </script>
+
   </body>
 </html>

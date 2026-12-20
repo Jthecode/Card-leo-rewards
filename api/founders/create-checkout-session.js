@@ -1,30 +1,19 @@
 /**
- * Card Leo Rewards — File 17.
+ * Card Leo Rewards — Founder Checkout
+ * Path: api/founders/create-checkout-session.js
  *
- * POST /api/founders/create-checkout-session
+ * Supports:
+ * - Authenticated existing members
+ * - Verified pending founder signup credentials
+ * - Atomic founder reservations
+ * - One-time $1,000 Stripe Checkout
+ * - Safe checkout retries
  *
- * Body:
- * {
- *   stateCode: "FL",
- *   idempotencyKey: "stable-request-identifier"
- * }
- *
- * Requires File 5's authenticated member session.
- *
- * The browser never chooses:
- * - Member identity
- * - Amount
- * - Stripe price
- * - Founder seat
- * - Payment metadata
- * - Redirect destination
- *
- * File 6 reserves a seat atomically before a one-time
- * Stripe Checkout starts.
- *
- * File 19's verified webhook must finalize payment
- * and membership through File 6.
+ * Payment and membership activation are handled by
+ * the verified Stripe webhook and founder service.
  */
+
+import crypto from "node:crypto";
 
 import {
   PROGRAM_RULES,
@@ -46,26 +35,14 @@ import {
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const text = value =>
-  typeof value === "string"
-    ? value.trim()
-    : "";
-
 const MAX_BODY_BYTES = 4096;
 
-/* ==========================================================================
-   ERRORS
-============================================================================ */
+const text = value =>
+  typeof value === "string" ? value.trim() : "";
 
 class CheckoutError extends Error {
-  constructor(
-    status,
-    code,
-    message,
-    details = null
-  ) {
+  constructor(status, code, message, details = null) {
     super(message);
-
     this.name = "CheckoutError";
     this.status = status;
     this.code = code;
@@ -73,25 +50,15 @@ class CheckoutError extends Error {
   }
 }
 
-function failure(
-  status,
-  code,
-  message,
-  details
-) {
-  return new CheckoutError(
-    status,
-    code,
-    message,
-    details
-  );
+function failure(status, code, message, details) {
+  return new CheckoutError(status, code, message, details);
 }
 
 function unavailable() {
   return failure(
     503,
     "FOUNDER_CHECKOUT_UNAVAILABLE",
-    "Founder checkout is temporarily unavailable. Retry with the same request identifier."
+    "Founder checkout is temporarily unavailable. Retry with the same account."
   );
 }
 
@@ -99,13 +66,17 @@ function review() {
   return failure(
     409,
     "FOUNDER_CHECKOUT_REQUIRES_REVIEW",
-    "This founder checkout needs reconciliation before another payment can be started."
+    "This checkout needs review before another payment can be started."
   );
 }
 
-/* ==========================================================================
-   REQUEST BODY
-============================================================================ */
+function loginRequired() {
+  return failure(
+    401,
+    "MEMBER_LOGIN_REQUIRED",
+    "Enter the matching founder signup email and password, or sign in."
+  );
+}
 
 function bodyFor(req) {
   let body = req.body;
@@ -115,12 +86,7 @@ function bodyFor(req) {
   }
 
   if (typeof body === "string") {
-    if (
-      Buffer.byteLength(
-        body,
-        "utf8"
-      ) > MAX_BODY_BYTES
-    ) {
+    if (Buffer.byteLength(body, "utf8") > MAX_BODY_BYTES) {
       throw failure(
         413,
         "CHECKOUT_BODY_TOO_LARGE",
@@ -139,11 +105,7 @@ function bodyFor(req) {
     }
   }
 
-  if (
-    !body ||
-    typeof body !== "object" ||
-    Array.isArray(body)
-  ) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw failure(
       400,
       "INVALID_CHECKOUT_BODY",
@@ -163,12 +125,7 @@ function bodyFor(req) {
     );
   }
 
-  if (
-    Buffer.byteLength(
-      encoded,
-      "utf8"
-    ) > MAX_BODY_BYTES
-  ) {
+  if (Buffer.byteLength(encoded, "utf8") > MAX_BODY_BYTES) {
     throw failure(
       413,
       "CHECKOUT_BODY_TOO_LARGE",
@@ -179,14 +136,7 @@ function bodyFor(req) {
   return body;
 }
 
-/* ==========================================================================
-   TRUSTED ORIGIN / CHECKOUT URL
-============================================================================ */
-
-function configuredOrigin(
-  env,
-  livemode
-) {
+function configuredOrigin(env, livemode) {
   const value =
     text(env.CARDLEO_SITE_URL) ||
     text(env.APP_BASE_URL) ||
@@ -203,17 +153,10 @@ function configuredOrigin(
   const development =
     !livemode &&
     url.protocol === "http:" &&
-    [
-      "localhost",
-      "127.0.0.1",
-      "[::1]",
-    ].includes(url.hostname);
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 
   if (
-    (
-      url.protocol !== "https:" &&
-      !development
-    ) ||
+    (url.protocol !== "https:" && !development) ||
     url.username ||
     url.password
   ) {
@@ -224,11 +167,8 @@ function configuredOrigin(
 }
 
 function checkOrigin(req, origin) {
-  const value =
-    req.headers?.origin;
-
-  const site =
-    req.headers?.["sec-fetch-site"];
+  const value = req.headers?.origin;
+  const site = req.headers?.["sec-fetch-site"];
 
   const allowed = new Set([
     origin,
@@ -239,15 +179,8 @@ function checkOrigin(req, origin) {
   if (
     Array.isArray(value) ||
     Array.isArray(site) ||
-    (
-      value &&
-      !allowed.has(value)
-    ) ||
-    (
-      !value &&
-      site &&
-      !["same-origin", "none"].includes(site)
-    )
+    (value && !allowed.has(value)) ||
+    (!value && site && !["same-origin", "none"].includes(site))
   ) {
     throw failure(
       403,
@@ -270,7 +203,8 @@ function safeCheckoutUrl(value) {
     url.protocol !== "https:" ||
     url.hostname !== "checkout.stripe.com" ||
     url.username ||
-    url.password
+    url.password ||
+    url.port
   ) {
     throw review();
   }
@@ -278,72 +212,38 @@ function safeCheckoutUrl(value) {
   return url.toString();
 }
 
-/* ==========================================================================
-   HANDLER FACTORY
-============================================================================ */
-
 export function createFounderCheckoutHandler({
   env = process.env,
 
   getClient = async () =>
-    (
-      await import(
-        "../../lib/supabase-admin.js"
-      )
-    ).supabaseAdmin,
+    (await import("../../lib/supabase-admin.js")).supabaseAdmin,
 
   authenticate = async req =>
-    (
-      await import(
-        "../../lib/member-entitlements.js"
-      )
-    ).getAuthenticatedMember(req),
+    (await import("../../lib/member-entitlements.js"))
+      .getAuthenticatedMember(req),
 
   getFounders = async () =>
-    (
-      await import(
-        "../../lib/founders.js"
-      )
-    ).default,
+    (await import("../../lib/founders.js")).default,
 
   getStripe = async key => {
-    const {
-      default: Stripe,
-    } = await import("stripe");
+    const { default: Stripe } = await import("stripe");
 
     return new Stripe(key, {
-      apiVersion:
-        "2025-02-24.acacia",
-
-      timeout:
-        10000,
-
-      maxNetworkRetries:
-        0,
+      apiVersion: "2025-02-24.acacia",
+      timeout: 10000,
+      maxNetworkRetries: 0,
     });
   },
 
   rateLimit = (req, res) =>
-    applyRateLimit(
-      req,
-      res,
-      {
-        prefix:
-          "founder-checkout",
-
-        limit:
-          10,
-
-        windowMs:
-          15 * 60 * 1000,
-
-        includeMethod:
-          true,
-      }
-    ),
+    applyRateLimit(req, res, {
+      prefix: "founder-checkout",
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+      includeMethod: true,
+    }),
 
   now = () => Date.now(),
-
   timeoutMs = 12000,
 } = {}) {
   if (
@@ -351,9 +251,7 @@ export function createFounderCheckoutHandler({
     timeoutMs < 1 ||
     timeoutMs > 30000
   ) {
-    throw new TypeError(
-      "Invalid founder checkout timeout."
-    );
+    throw new TypeError("Invalid founder checkout timeout.");
   }
 
   async function bounded(request) {
@@ -362,12 +260,9 @@ export function createFounderCheckoutHandler({
     try {
       return await Promise.race([
         Promise.resolve(request),
-
         new Promise((_, reject) => {
           timer = setTimeout(
-            () => reject(
-              unavailable()
-            ),
+            () => reject(unavailable()),
             timeoutMs
           );
         }),
@@ -378,10 +273,12 @@ export function createFounderCheckoutHandler({
   }
 
   async function read(query) {
+    if (!query || typeof query.abortSignal !== "function") {
+      throw unavailable();
+    }
+
     const result = await bounded(
-      query.abortSignal(
-        AbortSignal.timeout(timeoutMs)
-      )
+      query.abortSignal(AbortSignal.timeout(timeoutMs))
     );
 
     if (result.error) {
@@ -401,6 +298,97 @@ export function createFounderCheckoutHandler({
     return value;
   }
 
+  /**
+   * Verify ownership of a newly created pending founder account.
+   *
+   * This accepts the legacy SHA-256 format used by the supplied
+   * signup handler. It does not grant portal access.
+   *
+   * Only a completed, pending founder signup is eligible.
+   */
+  async function verifyPendingFounder(client, input) {
+    const email = text(input.email).toLowerCase();
+    const password = input.password;
+
+    if (
+      !email ||
+      email.length > 254 ||
+      typeof password !== "string" ||
+      password.length < 8 ||
+      password.length > 128 ||
+      (
+        input.signupId !== undefined &&
+        !UUID.test(input.signupId || "")
+      )
+    ) {
+      throw loginRequired();
+    }
+
+    let query = client
+      .from("signups")
+      .select("*")
+      .eq("email", email);
+
+    if (input.signupId) {
+      query = query.eq("id", input.signupId);
+    }
+
+    const rows = await read(query.limit(2));
+
+    const row =
+      Array.isArray(rows) && rows.length === 1
+        ? rows[0]
+        : null;
+
+    const expected = crypto
+      .createHash("sha256")
+      .update(password)
+      .digest();
+
+    const stored =
+      typeof row?.password_hash === "string" &&
+      /^[a-f0-9]{64}$/i.test(row.password_hash)
+        ? Buffer.from(row.password_hash, "hex")
+        : Buffer.alloc(32);
+
+    const matches = crypto.timingSafeEqual(expected, stored);
+
+    const intent = row ? getSignupIntent(row) : null;
+
+    const allowed = (value, values) =>
+      value == null ||
+      values.includes(String(value).toLowerCase());
+
+    if (
+      !matches ||
+      !row ||
+      !UUID.test(row.id || "") ||
+      row.email?.toLowerCase() !== email ||
+      (input.signupId && row.id !== input.signupId) ||
+      row.status !== "pending" ||
+      intent?.status !== "complete" ||
+      intent.requestedMembershipType !== "founder" ||
+      !allowed(
+        row.payment_status,
+        ["pending", "unpaid", "none", "not_started"]
+      ) ||
+      !allowed(
+        row.membership_status,
+        ["pending", "inactive", "none", "not_started"]
+      ) ||
+      !allowed(
+        row.approval_status,
+        ["pending", "not_started"]
+      ) ||
+      text(row.stripe_subscription_id) ||
+      text(row.stripe_payment_intent_id)
+    ) {
+      throw loginRequired();
+    }
+
+    return row;
+  }
+
   function assertReservation(
     reservation,
     memberId,
@@ -408,22 +396,14 @@ export function createFounderCheckoutHandler({
   ) {
     if (
       !reservation ||
-      !UUID.test(
-        reservation.id || ""
-      ) ||
+      !UUID.test(reservation.id || "") ||
       reservation.memberId !== memberId ||
       reservation.stateCode !== stateCode ||
-      !Number.isInteger(
-        reservation.seatNumber
-      ) ||
+      !Number.isInteger(reservation.seatNumber) ||
       reservation.seatNumber < 1 ||
       reservation.seatNumber >
         PROGRAM_RULES.founder.maximumPerState ||
-      !Number.isFinite(
-        Date.parse(
-          reservation.expiresAt
-        )
-      )
+      !Number.isFinite(Date.parse(reservation.expiresAt))
     ) {
       throw review();
     }
@@ -437,9 +417,7 @@ export function createFounderCheckoutHandler({
   ) {
     if (
       !session ||
-      !/^cs_[A-Za-z0-9_]+$/.test(
-        session.id || ""
-      ) ||
+      !/^cs_[A-Za-z0-9_]+$/.test(session.id || "") ||
       session.object !== "checkout.session" ||
       session.mode !== "payment" ||
       session.livemode !== livemode ||
@@ -447,20 +425,15 @@ export function createFounderCheckoutHandler({
       session.amount_total !==
         PROGRAM_RULES.founder.purchaseCents ||
       session.subscription != null ||
-      session.client_reference_id !==
-        reservation.memberId ||
+      session.client_reference_id !== reservation.memberId ||
       Object.entries(metadata).some(
-        ([key, value]) =>
-          session.metadata?.[key] !== value
+        ([key, value]) => session.metadata?.[key] !== value
       ) ||
       (
         reservation.checkoutSessionId &&
-        session.id !==
-          reservation.checkoutSessionId
+        session.id !== reservation.checkoutSessionId
       ) ||
-      !Number.isSafeInteger(
-        session.expires_at
-      ) ||
+      !Number.isSafeInteger(session.expires_at) ||
       session.expires_at <= 0
     ) {
       throw review();
@@ -471,63 +444,28 @@ export function createFounderCheckoutHandler({
     return res.status(error.status).json({
       success: false,
       ok: false,
-
-      code:
-        error.code,
-
-      error:
-        error.code.toLowerCase(),
-
-      message:
-        error.message,
-
-      ...(
-        error.details
-          ? {
-              details:
-                error.details,
-            }
-          : {}
-      ),
+      code: error.code,
+      error: error.code.toLowerCase(),
+      message: error.message,
+      ...(error.details ? { details: error.details } : {}),
     });
   }
 
-  function response(
-    res,
-    reservation,
-    session
-  ) {
+  function response(res, reservation, session) {
     if (session.status === "complete") {
       return res.status(200).json({
         success: true,
         ok: true,
-
         data: {
-          reservationId:
-            reservation.id,
-
-          stateCode:
-            reservation.stateCode,
-
-          seatNumber:
-            reservation.seatNumber,
-
-          checkoutSessionId:
-            session.id,
-
-          checkoutStatus:
-            "complete",
-
-          url:
-            null,
-
-          paymentVerificationPending:
-            true,
-
-          membershipActivated:
-            false,
+          reservationId: reservation.id,
+          stateCode: reservation.stateCode,
+          seatNumber: reservation.seatNumber,
+          checkoutSessionId: session.id,
+          checkoutStatus: "complete",
+          url: null,
+          paymentVerificationPending: true,
+          membershipActivated: false,
         },
-
         message:
           "Checkout has completed. Membership activation requires verified payment processing.",
       });
@@ -536,8 +474,7 @@ export function createFounderCheckoutHandler({
     if (
       session.status !== "open" ||
       session.payment_status !== "unpaid" ||
-      session.expires_at * 1000 <=
-        currentTime()
+      session.expires_at * 1000 <= currentTime()
     ) {
       throw review();
     }
@@ -545,48 +482,23 @@ export function createFounderCheckoutHandler({
     return res.status(200).json({
       success: true,
       ok: true,
-
       data: {
-        reservationId:
-          reservation.id,
-
-        stateCode:
-          reservation.stateCode,
-
-        seatNumber:
-          reservation.seatNumber,
-
-        checkoutSessionId:
-          session.id,
-
-        checkoutStatus:
-          "open",
-
-        url:
-          safeCheckoutUrl(
-            session.url
-          ),
-
+        reservationId: reservation.id,
+        stateCode: reservation.stateCode,
+        seatNumber: reservation.seatNumber,
+        checkoutSessionId: session.id,
+        checkoutStatus: "open",
+        url: safeCheckoutUrl(session.url),
         expiresAt:
-          new Date(
-            session.expires_at * 1000
-          ).toISOString(),
-
+          new Date(session.expires_at * 1000).toISOString(),
         amountCents:
           PROGRAM_RULES.founder.purchaseCents,
-
-        currency:
-          PROGRAM_RULES.currency,
-
+        currency: PROGRAM_RULES.currency,
         monthlyChargeCents:
           PROGRAM_RULES.founder.monthlyCents,
-
-        membershipActivated:
-          false,
+        membershipActivated: false,
       },
-
-      message:
-        "Founder checkout is ready.",
+      message: "Founder checkout is ready.",
     });
   }
 
@@ -596,16 +508,10 @@ export function createFounderCheckoutHandler({
       "application/json; charset=utf-8"
     );
 
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
+    res.setHeader("Cache-Control", "private, no-store");
 
     if (req.method !== "POST") {
-      res.setHeader(
-        "Allow",
-        "POST"
-      );
+      res.setHeader("Allow", "POST");
 
       return sendFailure(
         res,
@@ -617,84 +523,41 @@ export function createFounderCheckoutHandler({
       );
     }
 
-    try {
-      const limit = await bounded(
-        rateLimit(req, res)
-      );
+    let stage = "rate_limit";
 
-      if (res.writableEnded) {
-        return;
-      }
+    try {
+      const limit = await bounded(rateLimit(req, res));
+
+      if (res.writableEnded) return;
 
       if (limit?.allowed !== true) {
         const retryAfter =
-          Number.isSafeInteger(
-            limit?.retryAfter
-          ) &&
+          Number.isSafeInteger(limit?.retryAfter) &&
           limit.retryAfter > 0
             ? limit.retryAfter
             : 60;
 
-        res.setHeader(
-          "Retry-After",
-          String(retryAfter)
-        );
+        res.setHeader("Retry-After", String(retryAfter));
 
         throw failure(
           429,
           "RATE_LIMITED",
           "Too many founder checkout attempts. Please try again later.",
-          {
-            retryAfter,
-          }
+          { retryAfter }
         );
       }
 
-      const member = await bounded(
-        authenticate(req)
-      );
+      stage = "validation";
 
-      const memberId =
-        member?.member?.id;
+      const input = bodyFor(req);
 
-      if (
-        !UUID.test(memberId || "")
-      ) {
-        throw failure(
-          401,
-          "MEMBER_LOGIN_REQUIRED",
-          "Sign in before opening founder checkout."
-        );
-      }
+      checkOrigin(req, configuredOrigin(env, false));
 
-      if (
-        member.entitlements
-          ?.canAccessPortal !== true
-      ) {
-        throw failure(
-          403,
-          "MEMBER_ACCOUNT_BLOCKED",
-          "This account cannot currently start checkout."
-        );
-      }
-
-      if (
-        member.entitlements
-          .isLifetimeFounder === true ||
-        member.entitlements
-          .membershipType === "founder"
-      ) {
-        throw failure(
-          409,
-          "FOUNDER_MEMBERSHIP_ALREADY_EXISTS",
-          "This account already has a founder membership record. Review its status instead of paying again."
-        );
-      }
-
-      const validation =
-        validateFounderCheckoutInput(
-          bodyFor(req)
-        );
+      // Validate checkout fields independently of credentials.
+      const validation = validateFounderCheckoutInput({
+        stateCode: input.stateCode,
+        idempotencyKey: input.idempotencyKey,
+      });
 
       if (!validation.valid) {
         throw failure(
@@ -710,15 +573,66 @@ export function createFounderCheckoutHandler({
         idempotencyKey,
       } = validation.values;
 
-      const client = await bounded(
-        getClient()
-      );
+      const client = await bounded(getClient());
+
+      if (!client || typeof client.from !== "function") {
+        throw unavailable();
+      }
+
+      stage = "authentication";
+
+      let memberId;
+
+      const hasCredentials =
+        input.email !== undefined ||
+        input.password !== undefined ||
+        input.signupId !== undefined;
+
+      if (hasCredentials) {
+        // New founders have not paid and may not have
+        // an active portal session yet.
+        const pending = await verifyPendingFounder(
+          client,
+          input
+        );
+
+        memberId = pending.id;
+
+      } else {
+        // Preserve the existing authenticated member path.
+        const member = await bounded(authenticate(req));
+
+        memberId = member?.member?.id;
+
+        if (!UUID.test(memberId || "")) {
+          throw loginRequired();
+        }
+
+        if (member.entitlements?.canAccessPortal !== true) {
+          throw failure(
+            403,
+            "MEMBER_ACCOUNT_BLOCKED",
+            "This account cannot currently start checkout."
+          );
+        }
+
+        if (
+          member.entitlements.isLifetimeFounder === true ||
+          member.entitlements.membershipType === "founder"
+        ) {
+          throw failure(
+            409,
+            "FOUNDER_MEMBERSHIP_ALREADY_EXISTS",
+            "Review your existing founder membership instead of paying again."
+          );
+        }
+      }
+
+      stage = "configuration";
 
       const config = await read(
         client
-          .from(
-            "clr_program_configuration"
-          )
+          .from("clr_program_configuration")
           .select(
             "financial_processing_enabled,expected_stripe_livemode"
           )
@@ -726,9 +640,7 @@ export function createFounderCheckoutHandler({
           .maybeSingle()
       );
 
-      if (
-        config?.financial_processing_enabled !== true
-      ) {
+      if (config?.financial_processing_enabled !== true) {
         throw failure(
           503,
           "FOUNDER_CHECKOUT_DISABLED",
@@ -736,18 +648,14 @@ export function createFounderCheckoutHandler({
         );
       }
 
-      const key =
-        text(env.STRIPE_SECRET_KEY);
+      const key = text(env.STRIPE_SECRET_KEY);
 
-      const mode =
-        /^(?:sk|rk)_(test|live)_.+$/.exec(key);
+      const mode = /^(?:sk|rk)_(test|live)_.+$/.exec(key);
 
       if (
         !mode ||
-        typeof config.expected_stripe_livemode !==
-          "boolean" ||
-        (mode[1] === "live") !==
-          config.expected_stripe_livemode
+        typeof config.expected_stripe_livemode !== "boolean" ||
+        (mode[1] === "live") !== config.expected_stripe_livemode
       ) {
         throw failure(
           503,
@@ -756,16 +664,14 @@ export function createFounderCheckoutHandler({
         );
       }
 
-      const origin =
-        configuredOrigin(
-          env,
-          config.expected_stripe_livemode
-        );
-
-      checkOrigin(
-        req,
-        origin
+      const origin = configuredOrigin(
+        env,
+        config.expected_stripe_livemode
       );
+
+      checkOrigin(req, origin);
+
+      stage = "signup_verification";
 
       const signup = await read(
         client
@@ -775,28 +681,19 @@ export function createFounderCheckoutHandler({
           .maybeSingle()
       );
 
-      if (
-        !signup ||
-        signup.id !== memberId
-      ) {
+      if (!signup || signup.id !== memberId) {
         throw unavailable();
       }
 
-      const intent =
-        getSignupIntent(signup);
+      const intent = getSignupIntent(signup);
 
       if (
         (
           typeof signup.notes === "string" &&
-          signup.notes.startsWith(
-            "cardleo_signup_v1:"
-          ) &&
+          signup.notes.startsWith("cardleo_signup_v1:") &&
           !intent
         ) ||
-        (
-          intent &&
-          intent.status !== "complete"
-        )
+        (intent && intent.status !== "complete")
       ) {
         throw failure(
           409,
@@ -805,16 +702,21 @@ export function createFounderCheckoutHandler({
         );
       }
 
+      if (
+        hasCredentials &&
+        (
+          signup.status !== "pending" ||
+          intent?.requestedMembershipType !== "founder"
+        )
+      ) {
+        throw loginRequired();
+      }
+
       const enrollmentState =
         intent?.enrollmentState ||
-        normalizeUSState(
-          signup.state
-        );
+        normalizeUSState(signup.state);
 
-      if (
-        !enrollmentState ||
-        enrollmentState !== stateCode
-      ) {
+      if (!enrollmentState || enrollmentState !== stateCode) {
         throw failure(
           409,
           "FOUNDER_STATE_MISMATCH",
@@ -822,48 +724,33 @@ export function createFounderCheckoutHandler({
         );
       }
 
-      // No automatic cancellation or overlapping billing
-      // during conversion.
-      //
-      // Existing subscription conversions need a verified
-      // upgrade workflow.
-      if (
-        text(
-          signup.stripe_subscription_id
-        )
-      ) {
+      if (text(signup.stripe_subscription_id)) {
         throw failure(
           409,
           "FOUNDER_UPGRADE_REVIEW_REQUIRED",
-          "Your existing regular subscription must be reviewed before founder checkout to prevent overlapping billing."
+          "Your existing subscription must be reviewed before founder checkout to prevent overlapping billing."
         );
       }
 
-      const founders = await bounded(
-        getFounders()
-      );
+      stage = "price_verification";
 
-      const price = await bounded(
-        founders.getFounderPrice()
-      );
+      const founders = await bounded(getFounders());
+
+      const price = await bounded(founders.getFounderPrice());
 
       if (
-        !/^price_[A-Za-z0-9_]+$/.test(
-          price?.priceId || ""
-        ) ||
+        !/^price_[A-Za-z0-9_]+$/.test(price?.priceId || "") ||
         price.amountCents !==
           PROGRAM_RULES.founder.purchaseCents ||
-        price.currency !==
-          PROGRAM_RULES.currency ||
-        price.livemode !==
-          config.expected_stripe_livemode
+        price.currency !== PROGRAM_RULES.currency ||
+        price.livemode !== config.expected_stripe_livemode
       ) {
         throw unavailable();
       }
 
-      const stripe = await bounded(
-        getStripe(key)
-      );
+      const stripe = await bounded(getStripe(key));
+
+      stage = "founder_reservation";
 
       let reservation = await bounded(
         founders.reserveFounderSpot({
@@ -873,19 +760,13 @@ export function createFounderCheckoutHandler({
         })
       );
 
-      assertReservation(
-        reservation,
-        memberId,
-        stateCode
-      );
+      assertReservation(reservation, memberId, stateCode);
 
-      if (
-        reservation.status === "paid"
-      ) {
+      if (reservation.status === "paid") {
         throw failure(
           409,
           "FOUNDER_PAYMENT_ALREADY_RECORDED",
-          "A founder payment is already recorded for this seat. Do not start another checkout."
+          "A founder payment is already recorded. Do not start another checkout."
         );
       }
 
@@ -894,30 +775,22 @@ export function createFounderCheckoutHandler({
           "held",
           "checkout_created",
           "payment_pending",
-        ].includes(
-          reservation.status
-        )
+        ].includes(reservation.status)
       ) {
         throw review();
       }
 
       const metadata = {
-        cardleo_membership_type:
-          "founder",
-
-        signup_id:
-          memberId,
-
-        founder_reservation_id:
-          reservation.id,
-
-        founder_state_code:
-          stateCode,
+        cardleo_membership_type: "founder",
+        signup_id: memberId,
+        founder_reservation_id: reservation.id,
+        founder_state_code: stateCode,
       };
 
-      if (
-        reservation.checkoutSessionId
-      ) {
+      stage = "stripe_checkout";
+
+      // Resume an existing Stripe session when available.
+      if (reservation.checkoutSessionId) {
         const session = await bounded(
           stripe.checkout.sessions.retrieve(
             reservation.checkoutSessionId
@@ -938,59 +811,38 @@ export function createFounderCheckoutHandler({
           await bounded(
             founders.releaseExpiredFounderReservation({
               memberId,
-
-              reservationId:
-                reservation.id,
+              reservationId: reservation.id,
             })
           );
 
           throw failure(
             409,
             "FOUNDER_CHECKOUT_EXPIRED",
-            "The unpaid checkout has expired. Start a new request with a new request identifier."
+            "The unpaid checkout expired. You may retry with the same account."
           );
         }
 
-        return response(
-          res,
-          reservation,
-          session
-        );
+        return response(res, reservation, session);
       }
 
-      if (
-        reservation.status !== "held"
-      ) {
+      if (reservation.status !== "held") {
         throw review();
       }
 
       const expiresAt = Math.floor(
-        Date.parse(
-          reservation.expiresAt
-        ) / 1000
+        Date.parse(reservation.expiresAt) / 1000
       );
 
-      // Stripe requires at least 30 minutes for a new
-      // session. Keep a margin.
-      //
-      // Never free an unattached seat merely because
-      // creation timed out.
-      if (
-        expiresAt * 1000 -
-          currentTime() <
-        31 * 60 * 1000
-      ) {
+      // Leave enough time for Stripe's minimum session lifetime.
+      if (expiresAt * 1000 - currentTime() < 31 * 60 * 1000) {
         throw failure(
           409,
           "FOUNDER_RESERVATION_REVIEW_REQUIRED",
-          "This reservation is too close to expiry to safely start a new checkout. Its prior payment attempt must be reconciled."
+          "This reservation is too close to expiry. Its payment attempt must be reviewed."
         );
       }
 
-      // Re-read the durable regular-checkout marker after reserving
-      // the founder seat and before creating a Stripe Checkout.
-      // A pending regular checkout must be reconciled first so the
-      // same member cannot start overlapping regular/founder purchases.
+      // Recheck the durable regular-checkout marker.
       const latestSignup = await read(
         client
           .from("signups")
@@ -999,7 +851,11 @@ export function createFounderCheckoutHandler({
           .maybeSingle()
       );
 
-      const latestNotes = latestSignup?.notes;
+      if (!latestSignup) {
+        throw unavailable();
+      }
+
+      const latestNotes = latestSignup.notes;
 
       for (const prefix of [
         "cardleo_signup_v1:",
@@ -1012,7 +868,9 @@ export function createFounderCheckoutHandler({
           let document;
 
           try {
-            document = JSON.parse(latestNotes.slice(prefix.length));
+            document = JSON.parse(
+              latestNotes.slice(prefix.length)
+            );
           } catch {
             throw review();
           }
@@ -1027,33 +885,26 @@ export function createFounderCheckoutHandler({
         }
       }
 
+      // One-time payment. No monthly subscription is created.
       const session = await bounded(
         stripe.checkout.sessions.create(
           {
-            mode:
-              "payment",
+            mode: "payment",
 
-            customer_creation:
-              "always",
+            customer_creation: "always",
 
-            payment_method_types:
-              ["card"],
+            payment_method_types: ["card"],
 
-            client_reference_id:
-              memberId,
+            client_reference_id: memberId,
 
             line_items: [
               {
-                price:
-                  price.priceId,
-
-                quantity:
-                  1,
+                price: price.priceId,
+                quantity: 1,
               },
             ],
 
-            allow_promotion_codes:
-              false,
+            allow_promotion_codes: false,
 
             automatic_tax: {
               enabled: false,
@@ -1065,8 +916,7 @@ export function createFounderCheckoutHandler({
               metadata,
             },
 
-            expires_at:
-              expiresAt,
+            expires_at: expiresAt,
 
             success_url:
               `${origin}/founders.html?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
@@ -1088,62 +938,40 @@ export function createFounderCheckoutHandler({
         config.expected_stripe_livemode
       );
 
-      if (
-        session.expires_at !== expiresAt
-      ) {
+      if (session.expires_at !== expiresAt) {
         throw review();
       }
 
-      // Attach retrieves Stripe again in File 6.
-      //
-      // If this write fails, a retry uses the same
-      // reservation/provider key. Never create a replacement.
+      stage = "attach_checkout";
+
       reservation = await bounded(
         founders.attachFounderCheckout({
           memberId,
-
-          reservationId:
-            reservation.id,
-
-          checkoutSessionId:
-            session.id,
+          reservationId: reservation.id,
+          checkoutSessionId: session.id,
         })
       );
 
-      assertReservation(
-        reservation,
-        memberId,
-        stateCode
-      );
+      assertReservation(reservation, memberId, stateCode);
 
-      if (
-        reservation.checkoutSessionId !==
-        session.id
-      ) {
+      if (reservation.checkoutSessionId !== session.id) {
         throw review();
       }
 
-      return response(
-        res,
-        reservation,
-        session
-      );
+      return response(res, reservation, session);
+
     } catch (error) {
       let safeError;
 
-      if (
-        error instanceof CheckoutError
-      ) {
+      if (error instanceof CheckoutError) {
         safeError = error;
+
       } else if (
         error?.name === "MemberAccessError" &&
         [401, 403].includes(error.status)
       ) {
-        safeError = failure(
-          error.status,
-          "MEMBER_LOGIN_REQUIRED",
-          "Sign in with an eligible account before opening founder checkout."
-        );
+        safeError = loginRequired();
+
       } else if (
         error?.name === "FoundersError" &&
         [400, 404, 409, 503].includes(error.status)
@@ -1153,24 +981,27 @@ export function createFounderCheckoutHandler({
           error.code,
           error.message
         );
+
       } else {
-        safeError =
-          unavailable();
+        safeError = unavailable();
       }
 
-      // Do not log raw Stripe objects, API keys,
-      // session cookies or database errors.
-      //
-      // Do not release the reservation after
-      // an unknown provider outcome.
-      if (
-        !res.headersSent &&
-        !res.writableEnded
-      ) {
-        return sendFailure(
-          res,
-          safeError
-        );
+      // Log only diagnostic codes. Never log credentials.
+      const code =
+        typeof error?.code === "string" &&
+        /^[A-Za-z0-9_]{1,80}$/.test(error.code)
+          ? error.code
+          : safeError.code;
+
+      console.error("CARDLEO_FOUNDER_CHECKOUT_FAILURE", {
+        stage,
+        code,
+        status: safeError.status,
+      });
+
+      // Unknown Stripe outcomes must not release reservations.
+      if (!res.headersSent && !res.writableEnded) {
+        return sendFailure(res, safeError);
       }
     }
   };

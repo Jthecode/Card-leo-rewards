@@ -1,4 +1,20 @@
 // api/access/sso.js
+//
+// Card Leo Rewards — Access Perks SSO
+//
+// GET:
+// - Authenticate the Card Leo member.
+// - Verify membership eligibility.
+// - Require confirmed Access enrollment.
+// - Redirect to the configured Access SSO URL.
+//
+// Enrollment controls:
+// - Preview synchronization using GET.
+// - Explicitly request OPEN using POST when eligible.
+// - Never bypass provider confirmation.
+// - Never automatically repeat an unresolved import.
+//
+// Server-side only.
 
 import crypto from "node:crypto";
 
@@ -14,7 +30,6 @@ import {
 
 const BENEFITS_URL = "/portal/benefits.html";
 const LOGIN_URL = "/login.html";
-
 const MAX_REDIRECT_URL_LENGTH = 2048;
 
 const BLOCKED = new Set([
@@ -43,10 +58,6 @@ const SNAPSHOT_FIELDS = [
   "member_customer_identifier",
 ];
 
-// ============================================================
-// UTILITIES
-// ============================================================
-
 function normalizeString(value) {
   return typeof value === "string" ||
     typeof value === "number"
@@ -67,20 +78,30 @@ function getCustomerIdentifier(member) {
     member?.member_customer_identifier
   );
 
+  const key = normalizeString(
+    member?.access_member_key
+  );
+
   if (saved && customer && saved !== customer) {
     return "";
   }
 
-  return saved || customer;
+  const identifier = saved || customer;
+
+  if (key && identifier && key !== identifier) {
+    return "";
+  }
+
+  return identifier;
 }
 
 function validCustomerIdentifier(value) {
-  const id = normalizeString(value);
+  const identifier = normalizeString(value);
 
-  return Boolean(id) &&
-    id.length <= 256 &&
-    ![".", ".."].includes(id) &&
-    !/[\s\x00-\x1f\x7f]/.test(id);
+  return Boolean(identifier) &&
+    identifier.length <= 256 &&
+    ![".", ".."].includes(identifier) &&
+    !/[\s\x00-\x1f\x7f]/.test(identifier);
 }
 
 function escapeHtml(value) {
@@ -91,10 +112,6 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 }
-
-// ============================================================
-// RESPONSE FORMAT
-// ============================================================
 
 function wantsJsonResponse(req) {
   const accept = normalizeString(
@@ -121,22 +138,51 @@ function sendJson(res, status, payload) {
   return res.end(JSON.stringify(payload));
 }
 
-// ============================================================
-// ENROLLMENT STATUS CHECK
-// ============================================================
+/* ============================================================
+   ENROLLMENT CONTROLS
+============================================================ */
 
 function enrollmentControls() {
-  const button =
-    document.getElementById("checkAccess");
+  const checkButton = document.getElementById("checkAccess");
+  const activateButton = document.getElementById("activateAccess");
+  const feedback = document.getElementById("accessFeedback");
 
-  const feedback =
-    document.getElementById("accessFeedback");
+  if (!checkButton || !activateButton || !feedback) {
+    return;
+  }
 
-  button.addEventListener("click", async () => {
-    button.disabled = true;
+  let busy = false;
+  let canActivate = false;
 
-    feedback.textContent =
-      "Checking enrollment status…";
+  function setBusy(value) {
+    busy = value;
+    checkButton.disabled = value;
+    activateButton.disabled = value || !canActivate;
+  }
+
+  function showMessage(message) {
+    feedback.textContent = message;
+  }
+
+  async function readResponse(response) {
+    const contentType =
+      response.headers.get("content-type") || "";
+
+    if (!contentType.includes("application/json")) {
+      throw new Error("Unexpected server response.");
+    }
+
+    return response.json();
+  }
+
+  async function checkEnrollment() {
+    if (busy) return;
+
+    canActivate = false;
+    activateButton.hidden = true;
+
+    setBusy(true);
+    showMessage("Checking enrollment status…");
 
     try {
       const response = await fetch(
@@ -145,7 +191,6 @@ function enrollmentControls() {
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
-
           headers: {
             Accept: "application/json",
           },
@@ -153,22 +198,24 @@ function enrollmentControls() {
       );
 
       if (response.status === 401) {
-        feedback.textContent =
-          "Your session expired. Please sign in again.";
-
+        showMessage("Your session expired. Please sign in again.");
         return;
       }
 
-      const data = await response.json();
+      const data = await readResponse(response);
 
-      if (
-        !response.ok ||
-        data.desired_access_status !== "OPEN"
-      ) {
-        feedback.textContent =
-          data.message ||
-          "Membership could not be verified.";
+      if (!response.ok) {
+        showMessage(
+          data.message || "Unable to verify enrollment."
+        );
+        return;
+      }
 
+      if (data.desired_access_status !== "OPEN") {
+        showMessage(
+          "Your membership is not currently eligible for Access Perks. " +
+          "Contact Card Leo support if you believe this is incorrect."
+        );
         return;
       }
 
@@ -180,52 +227,140 @@ function enrollmentControls() {
         data.access?.perks_ready === true &&
         status === "OPEN"
       ) {
-        window.location.replace(
-          "/api/access/sso"
-        );
+        showMessage("Opening Access Perks…");
 
+        window.location.replace("/api/access/sso");
         return;
       }
-
-      // Avoid duplicate AMT imports while an existing
-      // enrollment is awaiting provider confirmation.
 
       if (
-        [
-          "SYNC_PENDING",
-          "PENDING",
-          "SUSPEND",
-          "SUSPENDED",
-          "CLOSED",
-          "INACTIVE",
-          "DISABLED",
-          "OPEN",
-        ].includes(status)
+        data.access?.reconciliation_required === true ||
+        status === "SYNC_PENDING"
       ) {
-        feedback.textContent =
-          "Provider confirmation is still required. " +
-          "Contact Card Leo support if this continues.";
-
+        showMessage(
+          "A previous Access request is awaiting confirmation. " +
+          "Contact Card Leo support before submitting another request."
+        );
         return;
       }
 
-      feedback.textContent =
-        "Enrollment is not confirmed. " +
-        "Contact Card Leo support to reconcile the member record.";
+      if (
+        data.configuration?.valid !== true ||
+        data.configuration?.enabled !== true
+      ) {
+        showMessage(
+          "Access enrollment is currently unavailable. " +
+          "Please contact Card Leo support."
+        );
+        return;
+      }
+
+      // A fresh, eligible account can explicitly request OPEN.
+      // The server independently checks eligibility and sync locks.
+      canActivate = true;
+      activateButton.hidden = false;
+
+      showMessage(
+        "Your Card Leo membership is eligible. " +
+        "Select Activate Access Perks to request enrollment."
+      );
 
     } catch {
-      feedback.textContent =
-        "Unable to check enrollment. Please try again later.";
-
+      showMessage(
+        "Unable to check enrollment. Please try again later."
+      );
     } finally {
-      button.disabled = false;
+      setBusy(false);
     }
-  });
+  }
+
+  async function activateEnrollment() {
+    if (busy || !canActivate) return;
+
+    canActivate = false;
+    activateButton.hidden = true;
+
+    setBusy(true);
+    showMessage("Requesting Access Perks enrollment…");
+
+    try {
+      const response = await fetch(
+        "/api/access/sync-member",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+
+          body: JSON.stringify({
+            action: "open",
+          }),
+        }
+      );
+
+      if (response.status === 401) {
+        showMessage("Your session expired. Please sign in again.");
+        return;
+      }
+
+      const data = await readResponse(response);
+
+      const complete = response.ok && (
+        data.code === "ACCESS_SYNC_COMPLETE" ||
+        data.code === "ACCESS_ALREADY_SYNCED"
+      );
+
+      if (complete) {
+        showMessage("Checking Access confirmation…");
+
+        // The SSO route independently checks the saved record.
+        window.location.replace("/api/access/sso");
+        return;
+      }
+
+      if (
+        response.status === 202 ||
+        data.code === "ACCESS_AMT_IMPORT_PENDING" ||
+        data.code === "ACCESS_SYNC_PENDING_REVIEW" ||
+        data.code === "ACCESS_SYNC_REVIEW_REQUIRED"
+      ) {
+        showMessage(
+          "Access confirmation is pending. " +
+          "Contact Card Leo support before submitting another request."
+        );
+        return;
+      }
+
+      showMessage(
+        data.message ||
+        "Enrollment could not be completed. Contact Card Leo support."
+      );
+
+    } catch {
+      showMessage(
+        "The enrollment result could not be verified. " +
+        "Contact support before retrying."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  checkButton.addEventListener("click", checkEnrollment);
+
+  activateButton.addEventListener(
+    "click",
+    activateEnrollment
+  );
 }
 
-// ============================================================
-// ERROR PAGE
-// ============================================================
+/* ============================================================
+   ERROR PAGE
+============================================================ */
 
 function sendError(
   req,
@@ -253,140 +388,158 @@ function sendError(
     "text/html; charset=utf-8"
   );
 
-  const target = status === 401
-    ? LOGIN_URL
-    : BENEFITS_URL;
+  const target =
+    status === 401 ? LOGIN_URL : BENEFITS_URL;
 
-  const controls =
+  const showControls =
     code === "ACCESS_MEMBER_NOT_OPEN" ||
-    code === "ACCESS_PERKS_NOT_READY";
+    code === "ACCESS_PERKS_NOT_READY" ||
+    code === "ACCESS_MEMBER_SUSPENDED";
 
-  const button = controls
-    ? '<p><button id="checkAccess" type="button">' +
-      'Check enrollment status</button></p>' +
+  const controls = showControls
+    ? `
+      <div class="controls">
+        <button id="checkAccess" type="button">
+          Check enrollment status
+        </button>
 
-      '<p id="accessFeedback" role="status" ' +
-      'aria-live="polite"></p>' +
+        <button
+          id="activateAccess"
+          type="button"
+          hidden
+          disabled
+        >
+          Activate Access Perks
+        </button>
+      </div>
 
-      "<script>(" +
-      enrollmentControls.toString() +
-      ")();</script>"
+      <p
+        id="accessFeedback"
+        role="status"
+        aria-live="polite"
+      ></p>
 
+      <script>
+        (${enrollmentControls.toString()})();
+      </script>
+    `
     : "";
 
-  return res.end(
+  return res.end(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+  <meta name="robots" content="noindex,nofollow">
+  <title>Access Perks | Card Leo</title>
 
-    '<!doctype html>' +
+  <style>
+    * {
+      box-sizing: border-box;
+    }
 
-    '<html lang="en">' +
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #080808;
+      color: #f8f3e7;
+      font-family: system-ui, Arial, sans-serif;
+    }
 
-    '<head>' +
+    main {
+      width: min(800px, 100%);
+      padding: clamp(24px, 5vw, 40px);
+      border: 1px solid #594b2e;
+      border-radius: 28px;
+      background: #101010;
+    }
 
-    '<meta charset="utf-8">' +
+    h1 {
+      color: #f7d98b;
+      margin: 0 0 24px;
+      font-size: clamp(30px, 5vw, 40px);
+    }
 
-    '<meta name="viewport" ' +
-    'content="width=device-width, initial-scale=1">' +
+    p {
+      line-height: 1.7;
+    }
 
-    '<meta name="robots" content="noindex,nofollow">' +
+    button,
+    a {
+      display: inline-block;
+      border: 0;
+      border-radius: 999px;
+      background: #edc66a;
+      color: #080808;
+      padding: 15px 26px;
+      font: inherit;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+    }
 
-    '<title>Access Perks | Card Leo</title>' +
+    button[hidden] {
+      display: none;
+    }
 
-    '<style>' +
+    button:disabled {
+      opacity: .6;
+      cursor: wait;
+    }
 
-    'body{' +
-      'margin:0;' +
-      'min-height:100vh;' +
-      'display:grid;' +
-      'place-items:center;' +
-      'padding:24px;' +
-      'box-sizing:border-box;' +
-      'background:#080808;' +
-      'color:#f8f3e7;' +
-      'font-family:system-ui,Arial,sans-serif' +
-    '}' +
+    button:focus-visible,
+    a:focus-visible {
+      outline: 3px solid #fff;
+      outline-offset: 4px;
+    }
 
-    'main{' +
-      'box-sizing:border-box;' +
-      'width:min(640px,100%);' +
-      'padding:32px;' +
-      'border:1px solid #594b2e;' +
-      'border-radius:24px;' +
-      'background:#101010' +
-    '}' +
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 22px 0;
+    }
 
-    'h1{' +
-      'color:#f7d98b;' +
-      'margin-top:0' +
-    '}' +
+    .reference {
+      color: #aaa;
+      font-size: 13px;
+    }
 
-    'p{line-height:1.7}' +
+    #accessFeedback {
+      color: #f7d98b;
+    }
+  </style>
+</head>
 
-    'button,a{' +
-      'display:inline-block;' +
-      'border:0;' +
-      'border-radius:999px;' +
-      'background:#edc66a;' +
-      'color:#080808;' +
-      'padding:13px 24px;' +
-      'font:inherit;' +
-      'font-weight:800;' +
-      'text-decoration:none;' +
-      'cursor:pointer' +
-    '}' +
+<body>
+  <main>
+    <h1>Access Perks</h1>
 
-    'button:disabled{' +
-      'opacity:.6;' +
-      'cursor:wait' +
-    '}' +
+    <p>${escapeHtml(message)}</p>
 
-    '.reference{' +
-      'color:#aaa;' +
-      'font-size:13px' +
-    '}' +
+    <p class="reference">
+      Reference: ${escapeHtml(code)}
+    </p>
 
-    '#accessFeedback{' +
-      'color:#f7d98b' +
-    '}' +
+    ${controls}
 
-    '</style>' +
-
-    '</head>' +
-
-    '<body>' +
-
-    '<main>' +
-
-    '<h1>Access Perks</h1>' +
-
-    '<p>' +
-      escapeHtml(message) +
-    '</p>' +
-
-    '<p class="reference">Reference: ' +
-      escapeHtml(code) +
-    '</p>' +
-
-    button +
-
-    '<a href="' + target + '">' +
-
-    (status === 401
-      ? "Sign in"
-      : "Back to benefits") +
-
-    '</a>' +
-
-    '</main>' +
-
-    '</body>' +
-
-    '</html>'
-  );
+    <a href="${target}">
+      ${status === 401 ? "Sign in" : "Back to benefits"}
+    </a>
+  </main>
+</body>
+</html>`);
 }
 
-// ============================================================
-// ACCESS SSO CONFIGURATION
-// ============================================================
+/* ============================================================
+   SSO CONFIGURATION
+============================================================ */
 
 function getAccessDealsSsoUrl() {
   return getEnv("ACCESS_DEALS_SSO_URL") ||
@@ -401,8 +554,7 @@ function validateSsoConfiguration() {
   const programKey =
     getProgramCustomerIdentifier();
 
-  const ssoUrl =
-    getAccessDealsSsoUrl();
+  const ssoUrl = getAccessDealsSsoUrl();
 
   let validUrl = false;
 
@@ -414,7 +566,9 @@ function validateSsoConfiguration() {
       !url.username &&
       !url.password;
 
-  } catch {}
+  } catch {
+    validUrl = false;
+  }
 
   return {
     valid: Boolean(
@@ -429,9 +583,12 @@ function validateSsoConfiguration() {
   };
 }
 
-// ============================================================
-// EXISTING ACCESS CVT FORMAT
-// ============================================================
+/* ============================================================
+   EXISTING ACCESS CVT FORMAT
+============================================================ */
+
+// Preserve the existing format pending confirmation from Access.
+// Access must confirm the required SSO signing contract.
 
 function normalizeAccessSsoKey(value) {
   return normalizeString(value).toUpperCase();
@@ -449,9 +606,7 @@ function buildCvtSource({
   ].map(normalizeAccessSsoKey);
 
   if (parts.some(part => !part)) {
-    throw new Error(
-      "Missing Access SSO identifier."
-    );
+    throw new Error("Missing Access SSO identifier.");
   }
 
   return parts.join("-");
@@ -460,16 +615,9 @@ function buildCvtSource({
 function generateAccessCvt(options) {
   return crypto
     .createHash("sha256")
-    .update(
-      buildCvtSource(options),
-      "utf8"
-    )
+    .update(buildCvtSource(options), "utf8")
     .digest("hex");
 }
-
-// ============================================================
-// ACCESS LAUNCH URL
-// ============================================================
 
 function buildAccessLaunchUrl({
   ssoUrl,
@@ -482,166 +630,102 @@ function buildAccessLaunchUrl({
     url.username ||
     url.password
   ) {
-    throw new Error(
-      "Invalid Access SSO URL."
-    );
+    throw new Error("Invalid Access SSO URL.");
   }
 
   url.searchParams.set("cvt", cvt);
 
-  if (
-    url.toString().length >
-    MAX_REDIRECT_URL_LENGTH
-  ) {
-    throw new Error(
-      "Access SSO URL is too long."
-    );
+  if (url.toString().length > MAX_REDIRECT_URL_LENGTH) {
+    throw new Error("Access SSO URL is too long.");
   }
 
   return url.toString();
 }
 
-// ============================================================
-// ACCESS PERKS SSO HANDLER
-// ============================================================
+/* ============================================================
+   SSO HANDLER
+============================================================ */
 
 export function createAccessSsoHandler({
-  authenticate =
-    getAuthenticatedMember,
+  authenticate = getAuthenticatedMember,
 
   getClient = async () =>
-    (
-      await import(
-        "../../lib/supabase-admin.js"
-      )
-    ).supabaseAdmin,
+    (await import("../../lib/supabase-admin.js"))
+      .supabaseAdmin,
 
-  getConfiguration =
-    validateSsoConfiguration,
-
+  getConfiguration = validateSsoConfiguration,
 } = {}) {
-
   return async function handler(req, res) {
-
-    // ========================================================
-    // PRIVATE RESPONSE HEADERS
-    // ========================================================
-
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
-
-    res.setHeader(
-      "Vary",
-      "Cookie, Authorization"
-    );
-
-    res.setHeader(
-      "Referrer-Policy",
-      "no-referrer"
-    );
-
-    res.setHeader(
-      "X-Content-Type-Options",
-      "nosniff"
-    );
-
-    // ========================================================
-    // REQUEST METHOD
-    // ========================================================
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Vary", "Cookie, Authorization");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Content-Type-Options", "nosniff");
 
     if (req.method !== "GET") {
       res.setHeader("Allow", "GET");
 
       return sendError(
-        req,
-        res,
-        405,
+        req, res, 405,
         "METHOD_NOT_ALLOWED",
         "Use GET to open Access Perks."
       );
     }
 
     try {
+      /* ======================================================
+         AUTHENTICATE CARD LEO MEMBER
+      ====================================================== */
 
-      // ======================================================
-      // AUTHENTICATE CARD LEO MEMBER
-      // ======================================================
+      const context = await authenticate(req);
 
-      const context =
-        await authenticate(req);
-
-      const identity =
-        context?.member;
-
-      const e =
-        context?.entitlements;
+      const identity = context?.member;
+      const e = context?.entitlements;
 
       if (
         !identity?.id ||
-
         !e ||
-
-        !["regular", "founder"].includes(
-          e.membershipType
-        ) ||
-
+        !["regular", "founder"].includes(e.membershipType) ||
         [
           "canAccessPortal",
           "canUseBenefits",
           "membershipActive",
           "isLifetimeFounder",
-        ].some(
-          key =>
-            typeof e[key] !== "boolean"
-        )
+        ].some(key => typeof e[key] !== "boolean")
       ) {
         return sendError(
-          req,
-          res,
-          503,
+          req, res, 503,
           "MEMBER_ACCESS_UNAVAILABLE",
           "Unable to verify your membership."
         );
       }
 
-      // ======================================================
-      // VERIFY CARD LEO ELIGIBILITY
-      // ======================================================
+      /* ======================================================
+         VERIFY MEMBERSHIP ELIGIBILITY
+      ====================================================== */
 
       if (
         !e.canAccessPortal ||
-
         !e.canUseBenefits ||
-
         !e.membershipActive ||
-
         (
           e.membershipType === "founder" &&
           !e.isLifetimeFounder
         )
       ) {
         return sendError(
-          req,
-          res,
-          403,
+          req, res, 403,
           "CARDLEO_MEMBERSHIP_NOT_ELIGIBLE",
           "Your Card Leo membership must be active before opening Access Perks."
         );
       }
 
-      // ======================================================
-      // LOAD CURRENT MEMBER RECORD
-      // ======================================================
+      /* ======================================================
+         LOAD CURRENT MEMBER RECORD
+      ====================================================== */
 
-      const client =
-        await getClient();
+      const client = await getClient();
 
-      const {
-        data: member,
-        error,
-      } = await client
+      const { data: member, error } = await client
         .from("signups")
         .select("*")
         .eq("id", identity.id)
@@ -653,257 +737,194 @@ export function createAccessSsoHandler({
         member.id !== identity.id
       ) {
         return sendError(
-          req,
-          res,
-          503,
+          req, res, 503,
           "MEMBER_ACCESS_UNAVAILABLE",
           "Unable to retrieve your Access membership."
         );
       }
 
-      // ======================================================
-      // VERIFY MEMBERSHIP SNAPSHOT
-      // ======================================================
+      /* ======================================================
+         VERIFY SNAPSHOT
+      ====================================================== */
 
-      if (
-        SNAPSHOT_FIELDS.some(
-          key =>
-            normalizeString(
-              member[key]
-            ).toLowerCase() !==
+      const snapshotChanged = SNAPSHOT_FIELDS.some(
+        key => {
+          const actual = normalizeString(member[key]);
+          const expected = normalizeString(identity[key]);
 
-            normalizeString(
-              identity[key]
-            ).toLowerCase()
-        )
-      ) {
+          // Identifiers are case-sensitive.
+          if (
+            key === "access_member_identifier" ||
+            key === "member_customer_identifier"
+          ) {
+            return actual !== expected;
+          }
+
+          return actual.toLowerCase() !==
+            expected.toLowerCase();
+        }
+      );
+
+      if (snapshotChanged) {
         return sendError(
-          req,
-          res,
-          503,
+          req, res, 503,
           "MEMBER_SNAPSHOT_CHANGED",
           "Your membership changed. Please try again."
         );
       }
 
-      // ======================================================
-      // ACCESS MEMBER STATUS
-      // ======================================================
+      /* ======================================================
+         VERIFY ACCESS STATUS
+      ====================================================== */
 
       const status = normalizeString(
         member.access_member_status
       ).toUpperCase();
 
-      // ======================================================
-      // ENFORCE SUSPENSIONS
-      // ======================================================
+      const accountStatus = normalizeString(
+        member.account_status
+      ).toUpperCase();
 
-      if (
-        BLOCKED.has(status) ||
-
-        BLOCKED.has(
-          normalizeString(
-            member.account_status
-          ).toUpperCase()
-        )
-      ) {
+      // Card Leo account blocks must always be enforced.
+      if (BLOCKED.has(accountStatus)) {
         return sendError(
-          req,
-          res,
-          403,
+          req, res, 403,
           "ACCESS_MEMBER_SUSPENDED",
-          "Your Access membership is suspended or inactive. Contact Card Leo support."
+          "Your Card Leo account is restricted. Contact Card Leo support."
         );
       }
 
-      // ======================================================
-      // PERMANENT MEMBER IDENTIFIER
-      // ======================================================
-
-      const memberKey =
-        getCustomerIdentifier(member);
-
-      // ======================================================
-      // CONFIRMED ENROLLMENT
-      // ======================================================
-
+      /*
+       * A previously suspended Access record may belong to
+       * a currently eligible Card Leo member.
+       *
+       * The enrollment controls can request an authorized
+       * OPEN through the synchronization endpoint.
+       * No local status is changed here.
+       */
       if (
-        status !== normalizeString(
-          OPEN_STATUS
-        ).toUpperCase() ||
-
-        member.access_perks_ready !== true
+        status !== normalizeString(OPEN_STATUS).toUpperCase() ||
+        member.access_perks_ready !== true ||
+        normalizeString(member.access_sync_error)
       ) {
         return sendError(
-          req,
-          res,
-          403,
+          req, res, 403,
           "ACCESS_MEMBER_NOT_OPEN",
-
-          "Access Perks enrollment is awaiting confirmation or reconciliation. Check status or contact support.",
-
+          "Your Access Perks enrollment needs confirmation. Check enrollment status to continue.",
           {
-            accessMemberStatus:
-              status || "NOT_SYNCED",
+            accessMemberStatus: status || "NOT_SYNCED",
           }
         );
       }
 
-      // ======================================================
-      // VALIDATE MEMBER IDENTITY
-      // ======================================================
+      /* ======================================================
+         VALIDATE PERMANENT MEMBER IDENTITY
+      ====================================================== */
 
-      if (
-        !validCustomerIdentifier(memberKey)
-      ) {
+      const memberKey = getCustomerIdentifier(member);
+
+      if (!validCustomerIdentifier(memberKey)) {
         return sendError(
-          req,
-          res,
-          403,
+          req, res, 403,
           "ACCESS_MEMBER_IDENTIFIER_MISSING",
-
           "Your Access member identifier is missing or inconsistent. Contact Card Leo support."
         );
       }
 
-      // ======================================================
-      // VALIDATE SSO CONFIGURATION
-      // ======================================================
+      /* ======================================================
+         VALIDATE SSO CONFIGURATION
+      ====================================================== */
 
-      const config =
-        getConfiguration();
+      const config = await getConfiguration();
 
-      if (!config.valid) {
+      if (!config?.valid) {
         return sendError(
-          req,
-          res,
-          503,
+          req, res, 503,
           "ACCESS_SSO_NOT_CONFIGURED",
-
           "Card Leo Access Perks SSO is not fully configured."
         );
       }
 
-      // ======================================================
-      // GENERATE ACCESS CVT
-      // ======================================================
+      /* ======================================================
+         GENERATE EXISTING ACCESS CVT
+      ====================================================== */
 
       const cvt = generateAccessCvt({
-        organizationKey:
-          config.organizationKey,
-
-        programKey:
-          config.programKey,
-
+        organizationKey: config.organizationKey,
+        programKey: config.programKey,
         memberKey,
       });
 
-      // ======================================================
-      // BUILD LAUNCH URL
-      // ======================================================
+      const launchUrl = buildAccessLaunchUrl({
+        ssoUrl: config.ssoUrl,
+        cvt,
+      });
 
-      const launchUrl =
-        buildAccessLaunchUrl({
-          ssoUrl: config.ssoUrl,
-          cvt,
+      /* ======================================================
+         JSON RESPONSE
+      ====================================================== */
+
+      if (wantsJsonResponse(req)) {
+        return sendJson(res, 200, {
+          success: true,
+          ok: true,
+          authenticated: true,
+          ready: true,
+
+          provider: "access-development",
+          product: "access-perks",
+
+          access: {
+            memberIdentifier: memberKey,
+            status,
+            perksReady: true,
+          },
+
+          launchUrl,
+          redirect: launchUrl,
         });
-
-      // ======================================================
-      // JSON RESPONSE
-      // ======================================================
-
-      if (
-        wantsJsonResponse(req)
-      ) {
-        return sendJson(
-          res,
-          200,
-          {
-            success: true,
-            ok: true,
-            authenticated: true,
-            ready: true,
-
-            provider:
-              "access-development",
-
-            product:
-              "access-perks",
-
-            access: {
-              memberIdentifier:
-                memberKey,
-
-              status,
-
-              perksReady: true,
-            },
-
-            launchUrl,
-
-            redirect:
-              launchUrl,
-          }
-        );
       }
 
-      // ======================================================
-      // REDIRECT TO ACCESS PERKS
-      // ======================================================
+      /* ======================================================
+         REDIRECT TO ACCESS PERKS
+      ====================================================== */
 
       res.statusCode = 302;
-
-      res.setHeader(
-        "Location",
-        launchUrl
-      );
+      res.setHeader("Location", launchUrl);
 
       return res.end();
 
     } catch (error) {
-
-      // ======================================================
-      // EXPIRED CARD LEO SESSION
-      // ======================================================
-
-      if (
-        error?.status === 401
-      ) {
+      if (error?.status === 401) {
         return sendError(
-          req,
-          res,
-          401,
+          req, res, 401,
           "MEMBER_LOGIN_REQUIRED",
-
           "Please sign in before opening Access Perks."
         );
       }
 
-      // ======================================================
-      // SERVER ERROR
-      // ======================================================
+      if (error?.status === 403) {
+        return sendError(
+          req, res, 403,
+          "ACCESS_SYNC_FORBIDDEN",
+          "Your account is not authorized to open Access Perks."
+        );
+      }
+
+      console.error("ACCESS_SSO_FAILED", {
+        code: "ACCESS_SSO_FAILED",
+      });
 
       return sendError(
-        req,
-        res,
-        503,
+        req, res, 503,
         "ACCESS_SSO_FAILED",
-
         "Card Leo could not open Access Perks right now."
       );
     }
   };
 }
 
-// ============================================================
-// DEFAULT EXPORT
-// ============================================================
-
 export default createAccessSsoHandler();
-
-// ============================================================
-// HELPER EXPORTS
-// ============================================================
 
 export {
   normalizeAccessSsoKey,

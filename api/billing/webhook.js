@@ -1,30 +1,26 @@
 /**
- * File 19 — Card Leo Rewards Stripe billing webhook.
+ * Card Leo Rewards
+ * Path: api/billing/webhook.js
  *
- * Snapshot events; Stripe API 2025-02-24.acacia (Stripe 17).
+ * Stripe billing webhook.
  *
- * File 7 / SQL own:
- * - Payment deduplication
- * - Monthly allocations
- * - Referral awards
- * - Recruitment bonus milestones
+ * Responsibilities
+ * - Verify Stripe webhook signatures
+ * - Verify Stripe environment
+ * - Record payments through payment-ledger
+ * - Confirm Founder purchases through founders service
+ * - Recalculate verified membership status
+ * - Coordinate Access enrollment
+ * - Preserve pending Access imports for reconciliation
  *
- * $25 enrollment: no rewards.
- * Each paid $20 period: $10 company / $7 direct / $1 override / $2 pool.
+ * Access provisioning is separate from payment confirmation.
  *
- * Founder purchase:
- * File 6 verifies $1,000 and its reserved state seat.
- *
- * Access membership:
- * Persist the permanent customer identifier and a confirmed provider member key.
- * Coordinate imports with the authenticated Access synchronization endpoint.
- * Membership payment and provider confirmation are recorded separately.
- *
- * No payouts, refunds, team deletion, signup creation,
- * or email matching happen here.
- *
- * Configure File 20 as an alias of this handler,
- * not a second implementation.
+ * Never:
+ * - Activate membership from a browser redirect
+ * - Mark Access OPEN without provider confirmation
+ * - Retry an ambiguous Access import automatically
+ * - Create duplicate reward allocations
+ * - Match members by email
  */
 
 export const config = {
@@ -48,16 +44,13 @@ const subId = object =>
     object?.parent?.subscription_details?.subscription
   );
 
-const ACCESS_IN_PROGRESS =
-  "ACCESS_SYNC_IN_PROGRESS";
-
-const ACCESS_PENDING =
-  "ACCESS_AMT_IMPORT_PENDING";
-
 const memberKey = value =>
   typeof value === "number"
     ? text(String(value))
     : text(value);
+
+const ACCESS_IN_PROGRESS = "ACCESS_SYNC_IN_PROGRESS";
+const ACCESS_PENDING = "ACCESS_AMT_IMPORT_PENDING";
 
 const BLOCKED = new Set([
   "blocked",
@@ -99,6 +92,21 @@ const EVENTS = new Set([
   "charge.dispute.created",
   "charge.dispute.updated",
   "charge.dispute.closed",
+]);
+
+/*
+ * Only these Access errors can be treated as a
+ * separate provisioning issue after billing succeeds.
+ *
+ * The synchronization routine must have already
+ * saved its lock or failure state before returning
+ * these codes.
+ */
+const DEFERRED_ACCESS_ERRORS = new Set([
+  "ACCESS_SYNC_PENDING_REVIEW",
+  "ACCESS_SYNC_RETRY_REQUIRED",
+  "ACCESS_MEMBER_KEY_STORAGE_REQUIRED",
+  "ACCESS_MEMBER_KEY_MISMATCH",
 ]);
 
 class WebhookError extends Error {
@@ -149,6 +157,10 @@ function memberReferences(object) {
   ].filter(value => value != null && value !== "");
 }
 
+/* ============================================================
+   RAW STRIPE REQUEST BODY
+============================================================ */
+
 async function rawBody(req, max = 1048576) {
   const supplied = req.rawBody ?? req.body;
 
@@ -170,7 +182,6 @@ async function rawBody(req, max = 1048576) {
     return buffer;
   }
 
-  // Parsed objects cannot be reconstructed for signature verification.
   if (supplied != null) {
     throw new WebhookError(
       400,
@@ -200,6 +211,10 @@ async function rawBody(req, max = 1048576) {
 
   return Buffer.concat(chunks);
 }
+
+/* ============================================================
+   WEBHOOK SERVICE
+============================================================ */
 
 export function createBillingWebhookHandler({
   env = process.env,
@@ -331,12 +346,15 @@ export function createBillingWebhookHandler({
     return references.length > 0;
   }
 
+  /* ==========================================================
+     CONDITIONAL MEMBER UPDATE
+  ========================================================== */
+
   async function compareAndSave(
     client,
     row,
     fields
   ) {
-    // Monotonic version, even when two requests share a millisecond.
     const previous = Date.parse(row.updated_at);
 
     const stamp = new Date(
@@ -391,6 +409,10 @@ export function createBillingWebhookHandler({
     return saved;
   }
 
+  /* ==========================================================
+     STRIPE ACCOUNT OWNERSHIP
+  ========================================================== */
+
   async function resolveOwner(
     client,
     stripe,
@@ -442,15 +464,18 @@ export function createBillingWebhookHandler({
       }
 
       if (
-        id(subscription.customer) !==
-        customer?.id
+        id(subscription.customer) !== customer?.id
       ) {
         throw review();
       }
     }
 
     if (customer) {
-      assertObject(customer, "customer", live);
+      assertObject(
+        customer,
+        "customer",
+        live
+      );
 
       if (customer.deleted) {
         throw review();
@@ -472,9 +497,7 @@ export function createBillingWebhookHandler({
     ].flatMap(memberReferences);
 
     if (
-      references.some(
-        value => !UUID.test(value)
-      ) ||
+      references.some(value => !UUID.test(value)) ||
       new Set(references).size > 1
     ) {
       throw review();
@@ -529,7 +552,6 @@ export function createBillingWebhookHandler({
       throw review();
     }
 
-    // Multiple local accounts may never share one provider customer.
     const owners = await read(
       client
         .from("signups")
@@ -553,14 +575,11 @@ export function createBillingWebhookHandler({
     if (
       subscription &&
       row.stripe_subscription_id &&
-      row.stripe_subscription_id !==
-        subscription.id
+      row.stripe_subscription_id !== subscription.id
     ) {
       throw review();
     }
 
-    // Save verified linkage before ledger checks.
-    // This does not activate membership.
     if (
       !row.stripe_customer_id ||
       (
@@ -587,6 +606,10 @@ export function createBillingWebhookHandler({
     return row;
   }
 
+  /* ==========================================================
+     ACCESS ENROLLMENT
+  ========================================================== */
+
   async function reconcileAccess(
     client,
     row,
@@ -598,8 +621,7 @@ export function createBillingWebhookHandler({
 
     if (
       context?.member?.id !== row.id ||
-      typeof context.entitlements
-        ?.canUseBenefits !== "boolean"
+      typeof context.entitlements?.canUseBenefits !== "boolean"
     ) {
       throw review();
     }
@@ -622,29 +644,41 @@ export function createBillingWebhookHandler({
       throw retry("ACCESS_MEMBER_IDENTIFIER_REQUIRED");
     }
 
-    // Coordinate with the manual sync route and earlier webhook attempts.
-    // An import with an unknown outcome must be reconciled by the provider.
+    /*
+     * An earlier import may have reached Access.
+     * Preserve the pending state until the provider
+     * has reconciled the original request.
+     */
     if (
       [ACCESS_IN_PROGRESS, ACCESS_PENDING].includes(
         text(row.access_sync_error)
       ) ||
-      text(row.access_member_status).toUpperCase() === "SYNC_PENDING"
+      text(row.access_member_status).toUpperCase() ===
+        "SYNC_PENDING"
     ) {
       throw retry("ACCESS_SYNC_PENDING_REVIEW");
     }
 
-    // A replay of the same settled membership does not submit a second import.
+    /*
+     * Do not submit the same confirmed state twice.
+     */
     if (
-      text(row.access_member_status).toUpperCase() === desired &&
+      text(row.access_member_status).toUpperCase() ===
+        desired &&
       row.access_perks_ready === (desired === "OPEN") &&
       text(row.access_member_identifier) === identifier &&
-      Number.isFinite(Date.parse(row.access_synced_at)) &&
+      Number.isFinite(
+        Date.parse(row.access_synced_at)
+      ) &&
       !row.access_sync_error
     ) {
       return desired;
     }
 
-    // Persist the identifier and claim synchronization before contacting Access.
+    /*
+     * Acquire a conditional database lock before
+     * sending an Access request.
+     */
     const locked = await compareAndSave(
       client,
       row,
@@ -660,15 +694,30 @@ export function createBillingWebhookHandler({
     try {
       const result = await bounded(
         desired === "OPEN"
-          ? access.syncMemberToAccessAmt(locked, {
-              timeoutMs: Math.max(1, timeoutMs - 100),
-            })
-          : access.suspendMemberInAccessAmt(locked, {
-              timeoutMs: Math.max(1, timeoutMs - 100),
-            })
+          ? access.syncMemberToAccessAmt(
+              locked,
+              {
+                timeoutMs: Math.max(
+                  1,
+                  timeoutMs - 100
+                ),
+              }
+            )
+          : access.suspendMemberInAccessAmt(
+              locked,
+              {
+                timeoutMs: Math.max(
+                  1,
+                  timeoutMs - 100
+                ),
+              }
+            )
       );
 
-      // An accepted-but-pending import is not confirmation.
+      /*
+       * HTTP success alone cannot establish
+       * that Access completed the import.
+       */
       snapshot = access.buildAccessMemberSnapshot(
         locked,
         result
@@ -679,20 +728,39 @@ export function createBillingWebhookHandler({
       if (
         snapshot.access_member_identifier !== identifier ||
         snapshot.access_member_status !== desired ||
-        snapshot.access_perks_ready !== (desired === "OPEN") ||
-        !Number.isFinite(Date.parse(snapshot.access_synced_at))
+        snapshot.access_perks_ready !==
+          (desired === "OPEN") ||
+        !Number.isFinite(
+          Date.parse(snapshot.access_synced_at)
+        )
       ) {
         throw retry("ACCESS_AMT_RESULT_INVALID");
       }
 
-      const returnedKey = memberKey(snapshot.access_member_key);
-      const existingKey = memberKey(locked.access_member_key);
+      const returnedKey = memberKey(
+        snapshot.access_member_key
+      );
+
+      const existingKey = memberKey(
+        locked.access_member_key
+      );
 
       if (
         returnedKey &&
         !Object.hasOwn(locked, "access_member_key")
       ) {
-        throw retry("ACCESS_MEMBER_KEY_STORAGE_REQUIRED");
+        throw retry(
+          "ACCESS_MEMBER_KEY_STORAGE_REQUIRED"
+        );
+      }
+
+      if (
+        returnedKey &&
+        returnedKey !== identifier
+      ) {
+        throw retry(
+          "ACCESS_MEMBER_KEY_MISMATCH"
+        );
       }
 
       if (
@@ -700,27 +768,40 @@ export function createBillingWebhookHandler({
         existingKey &&
         returnedKey !== existingKey
       ) {
-        throw retry("ACCESS_MEMBER_KEY_MISMATCH");
+        throw retry(
+          "ACCESS_MEMBER_KEY_MISMATCH"
+        );
       }
 
-      // Check the current eligibility again before saving an OPEN confirmation.
+      /*
+       * Recheck membership before recording
+       * a provider-confirmed OPEN state.
+       */
       const latest = await bounded(
         getEntitlements(locked.id)
       );
 
       if (
         latest?.member?.id !== locked.id ||
-        typeof latest.entitlements?.canUseBenefits !== "boolean" ||
-        (!forceReview &&
-          (latest.entitlements.canUseBenefits ? "OPEN" : "SUSPEND") !== desired)
+        typeof latest.entitlements?.canUseBenefits !==
+          "boolean" ||
+        (
+          !forceReview &&
+          (
+            latest.entitlements.canUseBenefits
+              ? "OPEN"
+              : "SUSPEND"
+          ) !== desired
+        )
       ) {
-        throw retry("ACCESS_SYNC_REVIEW_REQUIRED");
+        throw retry(
+          "ACCESS_SYNC_REVIEW_REQUIRED"
+        );
       }
     } catch (error) {
-      // Known provider rejections and pre-submission configuration/validation
-      // errors can be retried. Ambiguous outcomes must not be resubmitted.
       const code = text(error?.code);
       const httpStatus = error?.status;
+
       const rejected =
         code === "ACCESS_AMT_REQUEST_FAILED" &&
         Number.isInteger(httpStatus) &&
@@ -748,16 +829,24 @@ export function createBillingWebhookHandler({
         !providerConfirmed &&
         (rejected || preSubmissionFailure);
 
-      const failureCode =
-        rejected
-          ? `ACCESS_AMT_REQUEST_FAILED (HTTP ${httpStatus})`
-          : preSubmissionFailure
-            ? code
-            : ACCESS_PENDING;
+      const failureCode = rejected
+        ? `ACCESS_AMT_REQUEST_FAILED (HTTP ${httpStatus})`
+        : preSubmissionFailure
+          ? code
+          : ACCESS_PENDING;
 
       const preserveSuspended =
-        text(locked.access_member_status).toUpperCase() === "SUSPEND";
+        text(
+          locked.access_member_status
+        ).toUpperCase() === "SUSPEND";
 
+      /*
+       * Save the unresolved Access state before
+       * reporting a deferred synchronization.
+       *
+       * A failed database write still fails
+       * the Stripe webhook.
+       */
       await compareAndSave(
         client,
         locked,
@@ -772,7 +861,9 @@ export function createBillingWebhookHandler({
                 : "sync_pending",
 
           access_sync_error:
-            canRetry ? failureCode : ACCESS_PENDING,
+            canRetry
+              ? failureCode
+              : ACCESS_PENDING,
         }
       );
 
@@ -790,9 +881,9 @@ export function createBillingWebhookHandler({
       );
     }
 
-    // The member key is only stored if the provider actually returned it.
-    // Omitting the key preserves a previously stored provider-issued value.
-    const returnedKey = memberKey(snapshot.access_member_key);
+    const returnedKey = memberKey(
+      snapshot.access_member_key
+    );
 
     await compareAndSave(
       client,
@@ -802,7 +893,9 @@ export function createBillingWebhookHandler({
           snapshot.access_member_identifier,
 
         ...(returnedKey
-          ? { access_member_key: returnedKey }
+          ? {
+              access_member_key: returnedKey,
+            }
           : {}),
 
         access_member_status:
@@ -814,7 +907,10 @@ export function createBillingWebhookHandler({
         access_synced_at:
           snapshot.access_synced_at,
 
-        ...(Object.hasOwn(locked, "access_suspended_at")
+        ...(Object.hasOwn(
+          locked,
+          "access_suspended_at"
+        )
           ? {
               access_suspended_at:
                 desired === "SUSPEND"
@@ -829,6 +925,10 @@ export function createBillingWebhookHandler({
 
     return desired;
   }
+
+  /* ==========================================================
+     CURRENT VERIFIED MEMBERSHIP
+  ========================================================== */
 
   async function currentMembership(
     client,
@@ -852,22 +952,23 @@ export function createBillingWebhookHandler({
       row.status,
       row.account_status,
       row.approval_status,
-    ].some(
-      value =>
-        BLOCKED.has(
-          text(value).toLowerCase()
-        )
+    ].some(value =>
+      BLOCKED.has(
+        text(value).toLowerCase()
+      )
     );
 
+    /*
+     * Founders require the verified lifetime
+     * purchase and paid reservation.
+     */
     if (
-      context.entitlements.membershipType ===
-      "founder"
+      context.entitlements.membershipType === "founder"
     ) {
       return {
         active:
           !blocked &&
-          context.entitlements
-            .isLifetimeFounder === true,
+          context.entitlements.isLifetimeFounder === true,
 
         founder: true,
 
@@ -940,8 +1041,6 @@ export function createBillingWebhookHandler({
       throw review();
     }
 
-    // Ambiguous parallel subscriptions require reconciliation.
-    // This handler never cancels subscriptions automatically.
     const subscriptions = await bounded(
       stripe.subscriptions.list({
         customer: row.stripe_customer_id,
@@ -993,20 +1092,20 @@ export function createBillingWebhookHandler({
       !Number.isSafeInteger(
         subscription.current_period_start
       ) ||
-      subscription.current_period_start *
-        1000 > time()
+      subscription.current_period_start * 1000 >
+        time()
     ) {
       throw review();
     }
 
-    // Catch-up payments must clear earlier unpaid invoices.
-    // Referral teams remain intact while the account is overdue.
-    for (
-      const invoiceStatus of [
-        "open",
-        "uncollectible",
-      ]
-    ) {
+    /*
+     * Check outstanding invoices before
+     * granting regular membership.
+     */
+    for (const invoiceStatus of [
+      "open",
+      "uncollectible",
+    ]) {
       const overdue = await bounded(
         stripe.invoices.list({
           customer:
@@ -1033,8 +1132,7 @@ export function createBillingWebhookHandler({
               !Number.isSafeInteger(
                 invoice.period_start
               ) ||
-              invoice.period_start *
-                1000 <= time()
+              invoice.period_start * 1000 <= time()
             )
         )
       ) {
@@ -1091,6 +1189,10 @@ export function createBillingWebhookHandler({
     };
   }
 
+  /* ==========================================================
+     SAVE BILLING STATE AND RECONCILE ACCESS
+  ========================================================== */
+
   async function refreshMember(
     client,
     stripe,
@@ -1121,11 +1223,10 @@ export function createBillingWebhookHandler({
       row.status,
       row.account_status,
       row.approval_status,
-    ].some(
-      value =>
-        BLOCKED.has(
-          text(value).toLowerCase()
-        )
+    ].some(value =>
+      BLOCKED.has(
+        text(value).toLowerCase()
+      )
     );
 
     const patch = {
@@ -1147,7 +1248,6 @@ export function createBillingWebhookHandler({
           ? "active"
           : "inactive",
 
-      // Clear readiness immediately when access is denied.
       ...(!state.active
         ? {
             access_perks_ready: false,
@@ -1155,23 +1255,97 @@ export function createBillingWebhookHandler({
         : {}),
     };
 
-    // Avoid changing the row version on identical Stripe retries while another
-    // synchronization owns the member lock.
-    const saved = Object.entries(patch).some(
+    const changed = Object.entries(patch).some(
       ([key, value]) => row[key] !== value
-    )
-      ? await compareAndSave(client, row, patch)
+    );
+
+    const saved = changed
+      ? await compareAndSave(
+          client,
+          row,
+          patch
+        )
       : row;
 
-    const accessStatus =
-      await reconcileAccess(
+    /*
+     * Billing has now been verified and saved.
+     *
+     * A recorded Access import awaiting provider
+     * confirmation should not repeatedly replay
+     * the entire Stripe payment event.
+     *
+     * Database failures and unrelated errors still
+     * propagate and cause Stripe to retry.
+     */
+    let accessStatus;
+
+    try {
+      accessStatus = await reconcileAccess(
         client,
         saved,
         forceReview
       );
+    } catch (error) {
+      const code = text(error?.code);
+
+      if (!DEFERRED_ACCESS_ERRORS.has(code)) {
+        throw error;
+      }
+
+      /*
+       * Confirm the unresolved state was persisted.
+       * Never acknowledge an unrecorded failure.
+       */
+      const latest = await load(
+        client,
+        owner
+      );
+
+      const pendingState =
+        latest.access_perks_ready === false &&
+        (
+          [
+            "sync_pending",
+            "sync_failed",
+            "SUSPEND",
+          ].includes(
+            text(latest.access_member_status)
+          ) ||
+          text(
+            latest.access_member_status
+          ).toUpperCase() === "SUSPEND"
+        ) &&
+        Boolean(
+          text(latest.access_sync_error)
+        );
+
+      if (!pendingState) {
+        throw retry(
+          "ACCESS_SYNC_STATE_NOT_SAVED"
+        );
+      }
+
+      accessStatus =
+        code === "ACCESS_SYNC_RETRY_REQUIRED"
+          ? "RETRY_REQUIRED"
+          : "REVIEW_REQUIRED";
+
+      /*
+       * Log only operational information.
+       * Never log tokens or member credentials.
+       */
+      console.warn(
+        "CARDLEO_ACCESS_RECONCILIATION_REQUIRED",
+        {
+          code,
+          accessStatus,
+        }
+      );
+    }
 
     return {
-      membershipActive: state.active,
+      membershipActive:
+        state.active,
 
       membershipType:
         state.founder
@@ -1181,6 +1355,10 @@ export function createBillingWebhookHandler({
       accessStatus,
     };
   }
+
+  /* ==========================================================
+     RETRIEVE CURRENT STRIPE OBJECT
+  ========================================================== */
 
   async function freshObject(
     stripe,
@@ -1258,6 +1436,10 @@ export function createBillingWebhookHandler({
     return result;
   }
 
+  /* ==========================================================
+     PROCESS STRIPE EVENT
+  ========================================================== */
+
   async function processEvent(
     client,
     stripe,
@@ -1312,8 +1494,7 @@ export function createBillingWebhookHandler({
     if (!row) {
       return {
         ignored: true,
-        reason:
-          "NO_LINKED_CARDLEO_MEMBER",
+        reason: "NO_LINKED_CARDLEO_MEMBER",
       };
     }
 
@@ -1323,13 +1504,16 @@ export function createBillingWebhookHandler({
 
     let paymentResult = null;
 
+    /* ========================================================
+       FOUNDER AND REGULAR CHECKOUT
+    ======================================================== */
+
     if (
       object.object === "checkout.session"
     ) {
       const founder =
         object.metadata
-          ?.cardleo_membership_type ===
-        "founder";
+          ?.cardleo_membership_type === "founder";
 
       if (founder) {
         const founders = await bounded(
@@ -1351,7 +1535,6 @@ export function createBillingWebhookHandler({
           object.status === "complete" &&
           object.payment_status === "paid"
         ) {
-          // Expiration/failure events cannot establish paid time.
           if (
             ![
               "checkout.session.completed",
@@ -1365,8 +1548,10 @@ export function createBillingWebhookHandler({
             founders.confirmFounderPayment({
               memberId: row.id,
               reservationId,
+
               checkoutSessionId:
                 object.id,
+
               stripeEventId:
                 event.id,
             })
@@ -1399,7 +1584,6 @@ export function createBillingWebhookHandler({
           object.status !== "complete" ||
           object.payment_status !== "paid"
         ) {
-          // Abandoning checkout does not cancel membership.
           return {
             pending: true,
             reason:
@@ -1410,6 +1594,7 @@ export function createBillingWebhookHandler({
         paymentResult = await bounded(
           ledger.recordPaidCheckoutSession({
             memberId: row.id,
+
             checkoutSessionId:
               object.id,
           })
@@ -1417,11 +1602,16 @@ export function createBillingWebhookHandler({
       } else {
         return {
           ignored: true,
-          reason:
-            "UNRELATED_CHECKOUT_MODE",
+          reason: "UNRELATED_CHECKOUT_MODE",
         };
       }
-    } else if (
+    }
+
+    /* ========================================================
+       PAID INVOICES
+    ======================================================== */
+
+    else if (
       object.object === "invoice"
     ) {
       if (
@@ -1434,7 +1624,13 @@ export function createBillingWebhookHandler({
           })
         );
       }
-    } else if (
+    }
+
+    /* ========================================================
+       REFUNDS
+    ======================================================== */
+
+    else if (
       object.object === "charge"
     ) {
       paymentResult = await bounded(
@@ -1443,7 +1639,13 @@ export function createBillingWebhookHandler({
           chargeId: object.id,
         })
       );
-    } else if (
+    }
+
+    /* ========================================================
+       DISPUTES
+    ======================================================== */
+
+    else if (
       object.object === "dispute"
     ) {
       paymentResult = await bounded(
@@ -1454,8 +1656,10 @@ export function createBillingWebhookHandler({
       );
     }
 
-    // No separate legacy growth-pool or bonus inserts.
-    // SQL already handles both transactionally.
+    /*
+     * The payment ledger owns transactional
+     * payment deduplication and reward allocations.
+     */
     const membership = await refreshMember(
       client,
       stripe,
@@ -1481,6 +1685,10 @@ export function createBillingWebhookHandler({
         paymentResult?.duplicate === true,
     };
   }
+
+  /* ==========================================================
+     VERCEL WEBHOOK HANDLER
+  ========================================================== */
 
   return async function handler(
     req,
@@ -1617,8 +1825,7 @@ export function createBillingWebhookHandler({
       );
 
       if (
-        configuration
-          ?.expected_stripe_livemode !== live
+        configuration?.expected_stripe_livemode !== live
       ) {
         throw retry(
           "STRIPE_MODE_MISMATCH"
@@ -1626,8 +1833,7 @@ export function createBillingWebhookHandler({
       }
 
       if (
-        configuration
-          .financial_processing_enabled !== true
+        configuration.financial_processing_enabled !== true
       ) {
         throw retry(
           "FINANCIAL_PROCESSING_DISABLED"
@@ -1653,20 +1859,29 @@ export function createBillingWebhookHandler({
           ? error
           : retry();
 
-      // Failed work is not acknowledged as processed.
-      // Stripe retries replay the transactional ledger safely.
-      return send(safe.status, {
-        received: false,
-        success: false,
-        ok: false,
+      console.error(
+        "CARDLEO_BILLING_WEBHOOK_FAILURE",
+        {
+          code: safe.code,
+          status: safe.status,
+        }
+      );
 
-        code: safe.code,
+      return send(
+        safe.status,
+        {
+          received: false,
+          success: false,
+          ok: false,
 
-        message:
-          safe.status < 500
-            ? "Webhook request could not be verified."
-            : "Webhook processing needs retry or administrative reconciliation.",
-      });
+          code: safe.code,
+
+          message:
+            safe.status < 500
+              ? "Webhook request could not be verified."
+              : "Webhook processing needs retry or administrative reconciliation.",
+        }
+      );
     }
   };
 }

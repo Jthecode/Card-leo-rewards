@@ -71,7 +71,8 @@
       outline-offset: 3px;
     }
 
-    [hidden] {
+    [hidden],
+    .founder-status-prompt-hidden {
       display: none !important;
     }
 
@@ -136,6 +137,7 @@
       border: 1px solid var(--line);
       border-radius: 22px;
       padding: 28px;
+      min-width: 0;
     }
 
     .field-grid {
@@ -157,7 +159,7 @@
       font-weight: 650;
     }
 
-    input:not([type="checkbox"]),
+    input:not([type="checkbox"]):not([type="hidden"]),
     select {
       width: 100%;
       min-width: 0;
@@ -344,7 +346,8 @@
       if (notice) {
         notice.hidden = false;
         notice.className = 'notice error';
-        notice.textContent = 'Unable to load founder checkout. Please refresh the page.';
+        notice.textContent =
+          'Unable to load founder checkout. Please refresh the page.';
       }
     "
   ></script>
@@ -471,6 +474,7 @@
                 </div>
 
                 <div class="field">
+
                   <label for="founder-email">
                     Email address
                   </label>
@@ -483,11 +487,13 @@
                     maxlength="254"
                     required
                   />
+
                 </div>
 
                 <div class="field-grid">
 
                   <div class="field">
+
                     <label for="founder-phone">
                       Phone <span class="fine">(optional)</span>
                     </label>
@@ -499,9 +505,11 @@
                       autocomplete="tel"
                       maxlength="30"
                     />
+
                   </div>
 
                   <div class="field">
+
                     <label for="founder-city">
                       City <span class="fine">(optional)</span>
                     </label>
@@ -512,6 +520,7 @@
                       autocomplete="address-level2"
                       maxlength="100"
                     />
+
                   </div>
 
                 </div>
@@ -525,6 +534,7 @@
                 <div class="field-grid">
 
                   <div class="field">
+
                     <label for="founder-password">
                       Password
                     </label>
@@ -539,9 +549,11 @@
                       aria-describedby="founder-password-help"
                       required
                     />
+
                   </div>
 
                   <div class="field">
+
                     <label for="founder-confirm-password">
                       Confirm password
                     </label>
@@ -555,6 +567,7 @@
                       maxlength="128"
                       required
                     />
+
                   </div>
 
                 </div>
@@ -573,6 +586,7 @@
                 <legend>Referral</legend>
 
                 <div class="field">
+
                   <label for="founder-referral-code">
                     Referral code <span class="fine">(optional)</span>
                   </label>
@@ -585,6 +599,7 @@
                     autocapitalize="none"
                     aria-describedby="founder-referral-help"
                   />
+
                 </div>
 
                 <p
@@ -600,6 +615,7 @@
 
             <p class="fine login-link">
               Already have an account?
+
               <a
                 id="founder-login-link"
                 href="/login.html?next=%2Ffounders.html"
@@ -616,6 +632,7 @@
             id="founder-member-panel"
             hidden
           >
+
             <h2>Continue with your account</h2>
 
             <p id="founder-member-name"></p>
@@ -633,6 +650,7 @@
             <a href="/portal/billing.html">
               Review membership billing
             </a>
+
           </div>
 
           <!-- CONFIRMED FOUNDER -->
@@ -642,6 +660,7 @@
             class="notice success"
             hidden
           >
+
             <h2>Founder membership confirmed</h2>
 
             <p id="founder-confirmed-details"></p>
@@ -652,6 +671,7 @@
             >
               Open member portal
             </a>
+
           </div>
 
         </section>
@@ -676,6 +696,7 @@
               aria-describedby="founder-state-help"
               required
             >
+
               <option value="" selected disabled>
                 Select your state
               </option>
@@ -730,6 +751,7 @@
               <option value="WV">West Virginia</option>
               <option value="WI">Wisconsin</option>
               <option value="WY">Wyoming</option>
+
             </select>
 
             <p
@@ -767,17 +789,17 @@
             <div class="stats">
 
               <div class="stat">
-                <strong id="founder-paid-count">—</strong>
+                <strong id="founder-paid-count">-</strong>
                 <span>Paid founders</span>
               </div>
 
               <div class="stat">
-                <strong id="founder-reserved-count">—</strong>
+                <strong id="founder-reserved-count">-</strong>
                 <span>Reserved</span>
               </div>
 
               <div class="stat">
-                <strong id="founder-available-count">—</strong>
+                <strong id="founder-available-count">-</strong>
                 <span>Available</span>
               </div>
 
@@ -828,6 +850,7 @@
 
             <span>
               I agree to the
+
               <a
                 href="/terms.html"
                 target="_blank"
@@ -835,7 +858,9 @@
               >
                 Terms
               </a>
+
               and
+
               <a
                 href="/privacy.html"
                 target="_blank"
@@ -863,7 +888,9 @@
             <span>
               I understand that the $1,000 founder payment
               is one-time and non-refundable under the offer terms.
+
               My enrollment state is permanent.
+
               Founder pool payouts and referral earnings
               are not guaranteed.
             </span>
@@ -905,5 +932,57 @@
     </section>
 
   </main>
+
+  <!-- HIDE THE OPTIONAL MEMBER STATUS PROMPT -->
+
+  <script>
+    (() => {
+      "use strict";
+
+      const normalize = value =>
+        (value || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase();
+
+      const promptText =
+        "sign in, then return to check your verified membership status.";
+
+      const selector =
+        "button, a, [role='button'], .notice, " +
+        "[role='status'], [role='alert']";
+
+      function updatePrompts() {
+        document.querySelectorAll(selector).forEach(element => {
+          const text = normalize(element.textContent);
+
+          const isControl = element.matches(
+            "button, a, [role='button']"
+          );
+
+          const suppress =
+            (isControl && text === "check member status") ||
+            text === promptText;
+
+          element.classList.toggle(
+            "founder-status-prompt-hidden",
+            suppress
+          );
+        });
+      }
+
+      updatePrompts();
+
+      const observer = new MutationObserver(updatePrompts);
+
+      observer.observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true
+      });
+
+    })();
+  </script>
+
 </body>
 </html>

@@ -5,7 +5,7 @@
  * Supports:
  * - Verified pending founder accounts
  * - Authenticated existing members
- * - Founder seat reservations
+ * - Atomic founder reservations
  * - One-time $1,000 Stripe Checkout
  * - Safe checkout retries
  * - Redacted authentication diagnostics
@@ -218,6 +218,10 @@ function checkOrigin(req, origin) {
   }
 }
 
+/* ============================================================
+   STRIPE URL VALIDATION
+============================================================ */
+
 function safeCheckoutUrl(value) {
   let url;
 
@@ -296,6 +300,7 @@ export function createFounderCheckoutHandler({
     try {
       return await Promise.race([
         Promise.resolve(request),
+
         new Promise((_, reject) => {
           timer = setTimeout(
             () => reject(unavailable()),
@@ -308,13 +313,19 @@ export function createFounderCheckoutHandler({
     }
   }
 
+  /* ==========================================================
+     DATABASE HELPERS
+  ========================================================== */
+
   async function read(query) {
     if (!query || typeof query.abortSignal !== "function") {
       throw unavailable();
     }
 
     const result = await bounded(
-      query.abortSignal(AbortSignal.timeout(timeoutMs))
+      query.abortSignal(
+        AbortSignal.timeout(timeoutMs)
+      )
     );
 
     if (result.error) {
@@ -340,6 +351,14 @@ export function createFounderCheckoutHandler({
 
   /* ==========================================================
      PENDING FOUNDER AUTHENTICATION
+
+     FIX:
+     Supabase uses membership_status = "payment_pending"
+     for newly created founder accounts.
+
+     This status is accepted only alongside successful
+     credential verification and the other pending
+     founder checks below.
   ========================================================== */
 
   async function verifyPendingFounder(client, input) {
@@ -366,13 +385,16 @@ export function createFounderCheckoutHandler({
       !validPasswordInput ||
       !validSignupId
     ) {
-      console.warn("CARDLEO_PENDING_FOUNDER_CHECK_FAILED", {
-        failedChecks: [
-          ...(!validEmailInput ? ["validEmailInput"] : []),
-          ...(!validPasswordInput ? ["validPasswordInput"] : []),
-          ...(!validSignupId ? ["validSignupId"] : []),
-        ],
-      });
+      console.warn(
+        "CARDLEO_PENDING_FOUNDER_CHECK_FAILED",
+        {
+          failedChecks: [
+            ...(!validEmailInput ? ["validEmailInput"] : []),
+            ...(!validPasswordInput ? ["validPasswordInput"] : []),
+            ...(!validSignupId ? ["validSignupId"] : []),
+          ],
+        }
+      );
 
       throw loginRequired();
     }
@@ -394,9 +416,6 @@ export function createFounderCheckoutHandler({
         : null;
 
     // Compatibility with the supplied signup password format.
-    // A future password-hash migration must update login,
-    // signup, recovery and this verification together.
-
     const expected = crypto
       .createHash("sha256")
       .update(password)
@@ -410,17 +429,22 @@ export function createFounderCheckoutHandler({
       ? Buffer.from(row.password_hash, "hex")
       : Buffer.alloc(32);
 
-    const matches =
-      crypto.timingSafeEqual(expected, stored);
+    const matches = crypto.timingSafeEqual(
+      expected,
+      stored
+    );
 
-    const intent = row ? getSignupIntent(row) : null;
+    const intent = row
+      ? getSignupIntent(row)
+      : null;
 
     const allowed = (value, values) =>
       value == null ||
       values.includes(String(value).toLowerCase());
 
     const checks = {
-      accountFound: Boolean(row),
+      accountFound:
+        Boolean(row),
 
       validMemberId:
         UUID.test(row?.id || ""),
@@ -434,7 +458,9 @@ export function createFounderCheckoutHandler({
       passwordHashFormatValid,
 
       passwordMatches:
-        Boolean(row) && passwordHashFormatValid && matches,
+        Boolean(row) &&
+        passwordHashFormatValid &&
+        matches,
 
       accountPending:
         row?.status === "pending",
@@ -447,17 +473,33 @@ export function createFounderCheckoutHandler({
 
       paymentStatusAllowed: allowed(
         row?.payment_status,
-        ["pending", "unpaid", "none", "not_started"]
+        [
+          "pending",
+          "unpaid",
+          "none",
+          "not_started",
+        ]
       ),
 
+      // UPDATED: payment_pending is a valid unpaid
+      // founder signup status.
       membershipStatusAllowed: allowed(
         row?.membership_status,
-        ["pending", "inactive", "none", "not_started"]
+        [
+          "pending",
+          "payment_pending",
+          "inactive",
+          "none",
+          "not_started",
+        ]
       ),
 
       approvalStatusAllowed: allowed(
         row?.approval_status,
-        ["pending", "not_started"]
+        [
+          "pending",
+          "not_started",
+        ]
       ),
 
       noSubscription:
@@ -472,15 +514,13 @@ export function createFounderCheckoutHandler({
       .map(([name]) => name);
 
     if (failedChecks.length > 0) {
-      // Private server diagnostics only.
-      // Status values are included only after password verification.
-      // Never log emails, passwords, hashes or request bodies.
-
       const verifiedPassword =
         Boolean(row) &&
         passwordHashFormatValid &&
         matches;
 
+      // Log only diagnostic information.
+      // Never log passwords, hashes or request bodies.
       console.warn(
         "CARDLEO_PENDING_FOUNDER_CHECK_FAILED",
         {
@@ -584,7 +624,7 @@ export function createFounderCheckoutHandler({
   }
 
   /* ==========================================================
-     RESPONSES
+     API RESPONSES
   ========================================================== */
 
   function sendFailure(res, error) {
@@ -594,7 +634,10 @@ export function createFounderCheckoutHandler({
       code: error.code,
       error: error.code.toLowerCase(),
       message: error.message,
-      ...(error.details ? { details: error.details } : {}),
+
+      ...(error.details
+        ? { details: error.details }
+        : {}),
     });
   }
 
@@ -661,7 +704,7 @@ export function createFounderCheckoutHandler({
   }
 
   /* ==========================================================
-     MAIN HANDLER
+     MAIN REQUEST HANDLER
   ========================================================== */
 
   return async function handler(req, res) {
@@ -795,6 +838,7 @@ export function createFounderCheckoutHandler({
       });
 
       if (hasCredentials) {
+        // Verify the pending signup directly.
         const pending = await verifyPendingFounder(
           client,
           input
@@ -803,6 +847,7 @@ export function createFounderCheckoutHandler({
         memberId = pending.id;
 
       } else {
+        // Existing authenticated member path.
         const member = await bounded(
           authenticate(req)
         );
@@ -921,7 +966,11 @@ export function createFounderCheckoutHandler({
         hasCredentials &&
         (
           signup.status !== "pending" ||
-          intent?.requestedMembershipType !== "founder"
+          intent?.requestedMembershipType !== "founder" ||
+          !["pending", "payment_pending", "inactive", "none", "not_started"]
+            .includes(
+              String(signup.membership_status || "").toLowerCase()
+            ) && signup.membership_status != null
         )
       ) {
         throw loginRequired();
@@ -1002,7 +1051,7 @@ export function createFounderCheckoutHandler({
         throw failure(
           409,
           "FOUNDER_PAYMENT_ALREADY_RECORDED",
-          "A founder payment is already recorded. Do not start another checkout."
+          "A founder payment is already recorded. Do not start another payment."
         );
       }
 
@@ -1203,12 +1252,8 @@ export function createFounderCheckoutHandler({
       reservation = await bounded(
         founders.attachFounderCheckout({
           memberId,
-
-          reservationId:
-            reservation.id,
-
-          checkoutSessionId:
-            session.id,
+          reservationId: reservation.id,
+          checkoutSessionId: session.id,
         })
       );
 
@@ -1218,9 +1263,7 @@ export function createFounderCheckoutHandler({
         stateCode
       );
 
-      if (
-        reservation.checkoutSessionId !== session.id
-      ) {
+      if (reservation.checkoutSessionId !== session.id) {
         throw review();
       }
 

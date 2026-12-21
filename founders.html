@@ -2,19 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-
-  <meta
-    name="viewport"
-    content="width=device-width, initial-scale=1.0"
-  />
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#080807" />
 
   <title>Founder Signup | Card Leo Rewards</title>
 
   <meta
     name="description"
-    content="Complete all Required Spaces and continue to Secure Checkout."
+    content="Create your Card Leo Rewards founder account and continue to secure checkout."
   />
 
   <link
@@ -29,6 +24,7 @@
       --bg: #080807;
       --panel: #141410;
       --input: #0a0a08;
+
       --text: #faf6ea;
       --muted: #c2beaf;
 
@@ -98,8 +94,22 @@
       padding: 48px 0;
     }
 
+    /* ==========================================
+       PAGE HEADER
+    ========================================== */
+
     .page-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+
       margin-bottom: 24px;
+    }
+
+    .page-heading .button {
+      flex-shrink: 0;
     }
 
     .brand {
@@ -138,6 +148,10 @@
       font-size: .85rem;
     }
 
+    /* ==========================================
+       PAGE LAYOUT
+    ========================================== */
+
     .join-grid {
       display: grid;
 
@@ -165,6 +179,10 @@
       padding: 28px;
     }
 
+    /* ==========================================
+       FORM FIELDS
+    ========================================== */
+
     .field-grid {
       display: grid;
 
@@ -177,7 +195,6 @@
 
     .field {
       display: grid;
-
       gap: 7px;
 
       margin-bottom: 16px;
@@ -212,29 +229,27 @@
 
     fieldset {
       border: 0;
-
       padding: 0;
       margin: 0 0 20px;
-
       min-width: 0;
     }
 
     legend {
       color: var(--gold);
-
       margin-bottom: 16px;
-
       font-weight: 750;
     }
 
+    /* ==========================================
+       BUTTONS
+    ========================================== */
+
     .button {
       display: inline-flex;
-
       justify-content: center;
       align-items: center;
 
       min-height: 49px;
-
       padding: 12px 18px;
 
       border: 1px solid var(--gold);
@@ -254,12 +269,19 @@
       text-align: center;
 
       cursor: pointer;
+
+      transition:
+        filter .2s ease,
+        border-color .2s ease;
+    }
+
+    .button:hover:not(:disabled) {
+      filter: brightness(1.08);
     }
 
     .button.secondary {
       background: transparent;
       color: var(--text);
-
       border-color: var(--line);
     }
 
@@ -271,6 +293,10 @@
       opacity: .55;
       cursor: not-allowed;
     }
+
+    /* ==========================================
+       NOTICES
+    ========================================== */
 
     .notice {
       border: 1px solid #6a5b32;
@@ -287,24 +313,23 @@
     .notice.error {
       color: var(--red);
       background: #241414;
-
       border-color: #8a4b4b;
     }
 
     .notice.success {
       color: var(--green);
-
       border-color: #3e6c4b;
     }
 
+    /* ==========================================
+       FOUNDER AVAILABILITY
+    ========================================== */
+
     .stats {
       display: grid;
-
-      grid-template-columns:
-        repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
 
       gap: 10px;
-
       margin: 16px 0;
     }
 
@@ -319,19 +344,19 @@
 
     .stat strong {
       display: block;
-
       color: var(--gold);
-
       font-size: 1.45rem;
     }
 
     .stat span {
       display: block;
-
       font-size: .73rem;
-
       color: var(--muted);
     }
+
+    /* ==========================================
+       FOUNDER PRICE
+    ========================================== */
 
     .price {
       color: var(--gold);
@@ -351,17 +376,19 @@
       margin: 22px 0;
     }
 
+    /* ==========================================
+       AGREEMENTS
+    ========================================== */
+
     .check {
       display: flex;
       align-items: flex-start;
-
       gap: 10px;
 
       margin: 15px 0;
 
       font-size: .85rem;
       color: var(--muted);
-
       font-weight: 400;
     }
 
@@ -376,9 +403,9 @@
       margin-top: 4px;
     }
 
-    .login-link {
-      margin-top: 20px;
-    }
+    /* ==========================================
+       TABLET
+    ========================================== */
 
     @media (max-width: 820px) {
       .join-grid {
@@ -389,6 +416,10 @@
         padding: 28px 0;
       }
     }
+
+    /* ==========================================
+       MOBILE
+    ========================================== */
 
     @media (max-width: 480px) {
       .page {
@@ -410,6 +441,17 @@
       .stat {
         padding: 10px 4px;
       }
+
+      .page-heading {
+        align-items: flex-start;
+        gap: 12px;
+      }
+
+      .page-heading .button {
+        min-height: 42px;
+        padding: 9px 14px;
+        font-size: .9rem;
+      }
     }
   </style>
 
@@ -417,16 +459,11 @@
     src="/assets/js/founders.js"
     defer
     onerror="
-      var notice =
-        document.getElementById(
-          'founder-startup-notice'
-        );
+      var notice = document.getElementById('founder-startup-notice');
 
       if (notice) {
         notice.hidden = false;
-
         notice.className = 'notice error';
-
         notice.textContent =
           'Unable to load founder checkout. Please refresh the page.';
       }
@@ -438,19 +475,31 @@
 
   <main id="main" class="page">
 
-    <!-- PAGE HEADER -->
+    <!-- ========================================
+         HEADER WITH FOUNDER SIGN IN
+    ========================================= -->
 
     <header class="page-heading">
 
-      <p class="brand">
-        CARD LEO REWARDS
-      </p>
+      <div>
+        <p class="brand">CARD LEO REWARDS</p>
 
-      <h1>
-        Founder Signup
-      </h1>
+        <h1>Founder Signup</h1>
+      </div>
+
+      <a
+        id="founder-login-link"
+        class="button"
+        href="/login.html?next=%2Ffounders.html"
+      >
+        Founder Sign In
+      </a>
 
     </header>
+
+    <!-- ========================================
+         FOUNDER SIGNUP
+    ========================================= -->
 
     <section
       id="join"
@@ -473,7 +522,7 @@
         Loading founder checkout…
       </div>
 
-      <!-- SUCCESS MESSAGE -->
+      <!-- GENERAL MESSAGE -->
 
       <div
         id="founder-message"
@@ -504,17 +553,15 @@
 
       <div class="join-grid">
 
-        <!-- ================================= -->
-        <!-- FOUNDER ACCOUNT FORM -->
-        <!-- ================================= -->
+        <!-- ====================================
+             FOUNDER ACCOUNT FORM
+        ===================================== -->
 
         <section class="card">
 
           <div id="founder-registration-panel">
 
-            <h2>
-              Create your founder account
-            </h2>
+            <h2>Create your founder account</h2>
 
             <p class="fine">
               Current members upgrading to Founder
@@ -542,15 +589,13 @@
                 to continue to secure checkout.
               </p>
 
-              <!-- ================================= -->
-              <!-- PERSONAL INFORMATION -->
-              <!-- ================================= -->
+              <!-- ============================
+                   PERSONAL INFORMATION
+              ============================= -->
 
               <fieldset>
 
-                <legend>
-                  Personal information
-                </legend>
+                <legend>Personal information</legend>
 
                 <div class="field-grid">
 
@@ -590,8 +635,6 @@
 
                 </div>
 
-                <!-- EMAIL -->
-
                 <div class="field">
 
                   <label for="founder-email">
@@ -608,8 +651,6 @@
                   />
 
                 </div>
-
-                <!-- REQUIRED PHONE AND CITY -->
 
                 <div class="field-grid">
 
@@ -651,23 +692,17 @@
 
               </fieldset>
 
-              <!-- ================================= -->
-              <!-- RESIDENTIAL ADDRESS -->
-              <!-- ================================= -->
+              <!-- ============================
+                   RESIDENTIAL ADDRESS
+              ============================= -->
 
               <fieldset>
 
-                <legend>
-                  Residential address
-                </legend>
-
-                <!-- STREET ADDRESS -->
+                <legend>Residential address</legend>
 
                 <div class="field">
 
-                  <label
-                    for="founder-address-line1"
-                  >
+                  <label for="founder-address-line1">
                     Street address
                   </label>
 
@@ -682,19 +717,11 @@
 
                 </div>
 
-                <!-- APARTMENT -->
-
                 <div class="field">
 
-                  <label
-                    for="founder-address-line2"
-                  >
+                  <label for="founder-address-line2">
                     Apartment, suite, etc.
-
-                    <span class="fine">
-                      (optional)
-                    </span>
-
+                    <span class="fine">(optional)</span>
                   </label>
 
                   <input
@@ -707,13 +734,9 @@
 
                 </div>
 
-                <!-- ZIP CODE -->
-
                 <div class="field">
 
-                  <label
-                    for="founder-postal-code"
-                  >
+                  <label for="founder-postal-code">
                     ZIP code
                   </label>
 
@@ -738,15 +761,13 @@
 
               </fieldset>
 
-              <!-- ================================= -->
-              <!-- ACCOUNT SECURITY -->
-              <!-- ================================= -->
+              <!-- ============================
+                   ACCOUNT SECURITY
+              ============================= -->
 
               <fieldset>
 
-                <legend>
-                  Account security
-                </legend>
+                <legend>Account security</legend>
 
                 <div class="field-grid">
 
@@ -771,9 +792,7 @@
 
                   <div class="field">
 
-                    <label
-                      for="founder-confirm-password"
-                    >
+                    <label for="founder-confirm-password">
                       Confirm password
                     </label>
 
@@ -801,27 +820,19 @@
 
               </fieldset>
 
-              <!-- ================================= -->
-              <!-- REFERRAL -->
-              <!-- ================================= -->
+              <!-- ============================
+                   REFERRAL
+              ============================= -->
 
               <fieldset>
 
-                <legend>
-                  Referral
-                </legend>
+                <legend>Referral</legend>
 
                 <div class="field">
 
-                  <label
-                    for="founder-referral-code"
-                  >
+                  <label for="founder-referral-code">
                     Referral code
-
-                    <span class="fine">
-                      (optional)
-                    </span>
-
+                    <span class="fine">(optional)</span>
                   </label>
 
                   <input
@@ -840,43 +851,33 @@
                   id="founder-referral-help"
                   class="fine"
                 >
-                  Enter your sponsor's referral
-                  code if you were invited. If no Referral Code Moe Willams will be your Sponsor.
+                  Enter your sponsor's referral code
+                  if you were invited. If no referral code
+                  is provided, Moe Willams will be
+                  your sponsor.
                 </p>
 
               </fieldset>
 
             </form>
 
-            <!-- LOGIN LINK -->
-
-            <p class="fine login-link">
-
-              Already have an account?
-
-              <a
-                id="founder-login-link"
-                href="/login.html?next=%2Ffounders.html"
-              >
-                Sign in
-              </a>
-
-            </p>
+            <!--
+              Founder Sign In is now located
+              at the top of the page.
+            -->
 
           </div>
 
-          <!-- ================================= -->
-          <!-- EXISTING MEMBER PANEL -->
-          <!-- ================================= -->
+          <!-- ====================================
+               EXISTING MEMBER
+          ===================================== -->
 
           <div
             id="founder-member-panel"
             hidden
           >
 
-            <h2>
-              Continue with your account
-            </h2>
+            <h2>Continue with your account</h2>
 
             <p id="founder-member-name"></p>
 
@@ -896,9 +897,9 @@
 
           </div>
 
-          <!-- ================================= -->
-          <!-- CONFIRMED FOUNDER -->
-          <!-- ================================= -->
+          <!-- ====================================
+               CONFIRMED FOUNDER
+          ===================================== -->
 
           <div
             id="founder-confirmed-panel"
@@ -906,13 +907,9 @@
             hidden
           >
 
-            <h2>
-              Founder membership confirmed
-            </h2>
+            <h2>Founder membership confirmed</h2>
 
-            <p
-              id="founder-confirmed-details"
-            ></p>
+            <p id="founder-confirmed-details"></p>
 
             <a
               class="button"
@@ -925,17 +922,17 @@
 
         </section>
 
-        <!-- ================================= -->
-        <!-- FOUNDER CHECKOUT -->
-        <!-- ================================= -->
+        <!-- ====================================
+             FOUNDER CHECKOUT
+        ===================================== -->
 
         <aside class="card">
 
-          <h2>
-            Founder checkout
-          </h2>
+          <h2>Founder checkout</h2>
 
-          <!-- REQUIRED STATE -->
+          <!-- ============================
+               STATE SELECTION
+          ============================= -->
 
           <div class="field">
 
@@ -952,11 +949,7 @@
               required
             >
 
-              <option
-                value=""
-                selected
-                disabled
-              >
+              <option value="" selected disabled>
                 Select your state
               </option>
 
@@ -1022,7 +1015,9 @@
 
           </div>
 
-          <!-- AVAILABILITY BUTTON -->
+          <!-- ============================
+               CHECK AVAILABILITY
+          ============================= -->
 
           <button
             id="founder-check-availability"
@@ -1032,8 +1027,6 @@
           >
             Check availability
           </button>
-
-          <!-- AVAILABILITY INFORMATION -->
 
           <div
             id="founder-availability"
@@ -1053,43 +1046,31 @@
 
               <div class="stat">
 
-                <strong
-                  id="founder-paid-count"
-                >
+                <strong id="founder-paid-count">
                   -
                 </strong>
 
-                <span>
-                  Paid founders
-                </span>
+                <span>Paid founders</span>
 
               </div>
 
               <div class="stat">
 
-                <strong
-                  id="founder-reserved-count"
-                >
+                <strong id="founder-reserved-count">
                   -
                 </strong>
 
-                <span>
-                  Reserved
-                </span>
+                <span>Reserved</span>
 
               </div>
 
               <div class="stat">
 
-                <strong
-                  id="founder-available-count"
-                >
+                <strong id="founder-available-count">
                   -
                 </strong>
 
-                <span>
-                  Available
-                </span>
+                <span>Available</span>
 
               </div>
 
@@ -1104,13 +1085,14 @@
 
           <p class="fine">
             Maximum 100 paid founders per state.
-
             Availability can change before checkout.
           </p>
 
           <hr class="divider" />
 
-          <!-- FOUNDER PRICE -->
+          <!-- ============================
+               FOUNDER PRICE
+          ============================= -->
 
           <p class="fine">
             One-time founder membership
@@ -1125,13 +1107,15 @@
           </p>
 
           <p class="fine">
-            No $25 enrollment fee
-            or $20 monthly membership charge.
+            No $25 enrollment fee or
+            $20 monthly membership charge.
           </p>
 
           <hr class="divider" />
 
-          <!-- TERMS AGREEMENT -->
+          <!-- ============================
+               TERMS AGREEMENT
+          ============================= -->
 
           <label
             class="check"
@@ -1172,7 +1156,9 @@
 
           </label>
 
-          <!-- PURCHASE AGREEMENT -->
+          <!-- ============================
+               PURCHASE AGREEMENT
+          ============================= -->
 
           <label
             class="check"
@@ -1189,10 +1175,9 @@
 
             <span>
 
-              I understand that the $1,000
-              founder payment is one-time
-              and non-refundable under
-              the offer terms.
+              I understand that the $1,000 founder
+              payment is one-time and non-refundable
+              under the offer terms.
 
               My enrollment state is permanent.
 
@@ -1203,7 +1188,9 @@
 
           </label>
 
-          <!-- CREATE ACCOUNT -->
+          <!-- ============================
+               CREATE ACCOUNT
+          ============================= -->
 
           <button
             id="founder-submit"
@@ -1215,7 +1202,9 @@
             Create account &amp; continue
           </button>
 
-          <!-- STRIPE CHECKOUT -->
+          <!-- ============================
+               STRIPE CHECKOUT
+          ============================= -->
 
           <button
             id="founder-checkout"
@@ -1231,8 +1220,8 @@
             class="fine"
             style="margin-top: 14px;"
           >
-            Payment details are entered
-            securely on Stripe.
+            Payment details are entered securely
+            on Stripe.
 
             Your founder place is confirmed
             after verified payment.
@@ -1246,9 +1235,9 @@
 
   </main>
 
-  <!-- ================================= -->
-  <!-- HIDE OPTIONAL STATUS AND RESUME -->
-  <!-- ================================= -->
+  <!-- ========================================
+       OPTIONAL STATUS AND RESUME PROMPTS
+  ========================================= -->
 
   <script>
     (() => {
@@ -1268,63 +1257,45 @@
         ".notice, [role='status'], [role='alert']";
 
       function updatePrompts() {
+        document.querySelectorAll(selector).forEach(element => {
+          const text = normalize(element.textContent);
 
-        document
-          .querySelectorAll(selector)
-          .forEach(element => {
+          const isControl = element.matches(
+            "button, a, [role='button']"
+          );
 
-            const text =
-              normalize(element.textContent);
+          const isMemberStatus =
+            text === "check member status";
 
-            const isControl =
-              element.matches(
-                "button, a, [role='button']"
-              );
+          const isResumeButton =
+            /^already created a founder account\??\s*resume$/.test(text);
 
-            const isMemberStatus =
-              text === "check member status";
+          const isStatusPrompt =
+            text === promptText;
 
-            const isResumeButton =
-              /^already created a founder account\??\s*resume$/
-                .test(text);
+          const suppress =
+            (
+              isControl &&
+              (isMemberStatus || isResumeButton)
+            ) ||
+            isStatusPrompt;
 
-            const isStatusPrompt =
-              text === promptText;
-
-            const suppress =
-              (
-                isControl &&
-                (
-                  isMemberStatus ||
-                  isResumeButton
-                )
-              ) ||
-              isStatusPrompt;
-
-            element.classList.toggle(
-              "founder-status-prompt-hidden",
-              suppress
-            );
-
-          });
-
+          element.classList.toggle(
+            "founder-status-prompt-hidden",
+            suppress
+          );
+        });
       }
 
       updatePrompts();
 
-      const observer =
-        new MutationObserver(
-          updatePrompts
-        );
+      const observer = new MutationObserver(updatePrompts);
 
-      observer.observe(
-        document.body,
-        {
-          childList: true,
-          characterData: true,
-          subtree: true
-        }
-      );
+      observer.observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true
+      });
 
     })();
   </script>

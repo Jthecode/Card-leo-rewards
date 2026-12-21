@@ -88,28 +88,16 @@
       display: none !important;
     }
 
+    /* PAGE LAYOUT */
+
     .page {
       width: min(1100px, calc(100% - 40px));
       margin: 0 auto;
       padding: 48px 0;
     }
 
-    /* ==========================================
-       PAGE HEADER
-    ========================================== */
-
     .page-heading {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-
       margin-bottom: 24px;
-    }
-
-    .page-heading .button {
-      flex-shrink: 0;
     }
 
     .brand {
@@ -124,9 +112,7 @@
       font-size: clamp(2rem, 5vw, 3rem);
       line-height: 1.12;
       letter-spacing: -.045em;
-
       margin: 0 0 10px;
-
       color: #f7d98b;
     }
 
@@ -147,10 +133,6 @@
       color: var(--muted);
       font-size: .85rem;
     }
-
-    /* ==========================================
-       PAGE LAYOUT
-    ========================================== */
 
     .join-grid {
       display: grid;
@@ -179,9 +161,7 @@
       padding: 28px;
     }
 
-    /* ==========================================
-       FORM FIELDS
-    ========================================== */
+    /* FORM FIELDS */
 
     .field-grid {
       display: grid;
@@ -196,9 +176,7 @@
     .field {
       display: grid;
       gap: 7px;
-
       margin-bottom: 16px;
-
       min-width: 0;
     }
 
@@ -240,9 +218,7 @@
       font-weight: 750;
     }
 
-    /* ==========================================
-       BUTTONS
-    ========================================== */
+    /* BUTTONS */
 
     .button {
       display: inline-flex;
@@ -263,11 +239,9 @@
         );
 
       color: #151006;
-
       font-weight: 800;
       text-decoration: none;
       text-align: center;
-
       cursor: pointer;
 
       transition:
@@ -294,9 +268,7 @@
       cursor: not-allowed;
     }
 
-    /* ==========================================
-       NOTICES
-    ========================================== */
+    /* NOTICES */
 
     .notice {
       border: 1px solid #6a5b32;
@@ -321,9 +293,7 @@
       border-color: #3e6c4b;
     }
 
-    /* ==========================================
-       FOUNDER AVAILABILITY
-    ========================================== */
+    /* FOUNDER AVAILABILITY */
 
     .stats {
       display: grid;
@@ -338,7 +308,6 @@
       border-radius: 12px;
 
       padding: 12px 6px;
-
       text-align: center;
     }
 
@@ -354,16 +323,13 @@
       color: var(--muted);
     }
 
-    /* ==========================================
-       FOUNDER PRICE
-    ========================================== */
+    /* FOUNDER PRICE */
 
     .price {
       color: var(--gold);
 
       font-size: 2.2rem;
       font-weight: 850;
-
       letter-spacing: -.05em;
 
       margin: 0;
@@ -372,13 +338,10 @@
     .divider {
       border: 0;
       border-top: 1px solid var(--line);
-
       margin: 22px 0;
     }
 
-    /* ==========================================
-       AGREEMENTS
-    ========================================== */
+    /* AGREEMENTS */
 
     .check {
       display: flex;
@@ -399,13 +362,10 @@
       height: 19px;
 
       flex: 0 0 auto;
-
       margin-top: 4px;
     }
 
-    /* ==========================================
-       TABLET
-    ========================================== */
+    /* TABLET */
 
     @media (max-width: 820px) {
       .join-grid {
@@ -417,9 +377,7 @@
       }
     }
 
-    /* ==========================================
-       MOBILE
-    ========================================== */
+    /* MOBILE */
 
     @media (max-width: 480px) {
       .page {
@@ -440,17 +398,6 @@
 
       .stat {
         padding: 10px 4px;
-      }
-
-      .page-heading {
-        align-items: flex-start;
-        gap: 12px;
-      }
-
-      .page-heading .button {
-        min-height: 42px;
-        padding: 9px 14px;
-        font-size: .9rem;
       }
     }
   </style>
@@ -475,36 +422,14 @@
 
   <main id="main" class="page">
 
-    <!-- ========================================
-         HEADER WITH FOUNDER SIGN IN
-    ========================================= -->
+    <!-- HEADER WITHOUT SIGN-IN BUTTON -->
 
     <header class="page-heading">
-
-      <div>
-        <p class="brand">CARD LEO REWARDS</p>
-
-        <h1>Founder Signup</h1>
-      </div>
-
-      <a
-        id="founder-login-link"
-        class="button"
-        href="/login.html?next=%2Ffounders.html"
-      >
-        Founder Sign In
-      </a>
-
+      <p class="brand">CARD LEO REWARDS</p>
+      <h1>Founder Signup</h1>
     </header>
 
-    <!-- ========================================
-         FOUNDER SIGNUP
-    ========================================= -->
-
-    <section
-      id="join"
-      aria-label="Founder signup"
-    >
+    <section id="join" aria-label="Founder signup">
 
       <noscript>
         <div class="notice error">
@@ -553,9 +478,7 @@
 
       <div class="join-grid">
 
-        <!-- ====================================
-             FOUNDER ACCOUNT FORM
-        ===================================== -->
+        <!-- FOUNDER ACCOUNT FORM -->
 
         <section class="card">
 
@@ -564,8 +487,8 @@
             <h2>Create your founder account</h2>
 
             <p class="fine">
-              Current members upgrading to Founder
-              use current existing login information.
+              Complete your information to continue
+              to secure founder checkout.
             </p>
 
             <form
@@ -585,13 +508,11 @@
                 id="founder-signup-help"
                 class="fine"
               >
-                Complete the required Spaces
-                and continue to secure checkout.
+                Complete the required fields
+                to continue to secure checkout.
               </p>
 
-              <!-- ============================
-                   PERSONAL INFORMATION
-              ============================= -->
+              <!-- PERSONAL INFORMATION -->
 
               <fieldset>
 
@@ -692,9 +613,7 @@
 
               </fieldset>
 
-              <!-- ============================
-                   RESIDENTIAL ADDRESS
-              ============================= -->
+              <!-- RESIDENTIAL ADDRESS -->
 
               <fieldset>
 
@@ -761,9 +680,7 @@
 
               </fieldset>
 
-              <!-- ============================
-                   ACCOUNT SECURITY
-              ============================= -->
+              <!-- ACCOUNT SECURITY -->
 
               <fieldset>
 
@@ -820,9 +737,7 @@
 
               </fieldset>
 
-              <!-- ============================
-                   REFERRAL
-              ============================= -->
+              <!-- REFERRAL -->
 
               <fieldset>
 
@@ -861,16 +776,11 @@
 
             </form>
 
-            <!--
-              Founder Sign In is now located
-              at the top of the page.
-            -->
+            <!-- NO SIGN-IN LINK -->
 
           </div>
 
-          <!-- ====================================
-               EXISTING MEMBER
-          ===================================== -->
+          <!-- EXISTING MEMBER PANEL -->
 
           <div
             id="founder-member-panel"
@@ -897,9 +807,7 @@
 
           </div>
 
-          <!-- ====================================
-               CONFIRMED FOUNDER
-          ===================================== -->
+          <!-- CONFIRMED FOUNDER -->
 
           <div
             id="founder-confirmed-panel"
@@ -922,17 +830,13 @@
 
         </section>
 
-        <!-- ====================================
-             FOUNDER CHECKOUT
-        ===================================== -->
+        <!-- FOUNDER CHECKOUT -->
 
         <aside class="card">
 
           <h2>Founder checkout</h2>
 
-          <!-- ============================
-               STATE SELECTION
-          ============================= -->
+          <!-- STATE SELECTION -->
 
           <div class="field">
 
@@ -1015,9 +919,7 @@
 
           </div>
 
-          <!-- ============================
-               CHECK AVAILABILITY
-          ============================= -->
+          <!-- CHECK AVAILABILITY -->
 
           <button
             id="founder-check-availability"
@@ -1090,9 +992,7 @@
 
           <hr class="divider" />
 
-          <!-- ============================
-               FOUNDER PRICE
-          ============================= -->
+          <!-- FOUNDER PRICE -->
 
           <p class="fine">
             One-time founder membership
@@ -1113,9 +1013,7 @@
 
           <hr class="divider" />
 
-          <!-- ============================
-               TERMS AGREEMENT
-          ============================= -->
+          <!-- TERMS AGREEMENT -->
 
           <label
             class="check"
@@ -1156,9 +1054,7 @@
 
           </label>
 
-          <!-- ============================
-               PURCHASE AGREEMENT
-          ============================= -->
+          <!-- PURCHASE AGREEMENT -->
 
           <label
             class="check"
@@ -1188,9 +1084,7 @@
 
           </label>
 
-          <!-- ============================
-               CREATE ACCOUNT
-          ============================= -->
+          <!-- CREATE ACCOUNT -->
 
           <button
             id="founder-submit"
@@ -1202,9 +1096,7 @@
             Create account &amp; continue
           </button>
 
-          <!-- ============================
-               STRIPE CHECKOUT
-          ============================= -->
+          <!-- STRIPE CHECKOUT -->
 
           <button
             id="founder-checkout"
@@ -1221,9 +1113,7 @@
             style="margin-top: 14px;"
           >
             Payment details are entered securely
-            on Stripe.
-
-            Your founder place is confirmed
+            on Stripe. Your founder place is confirmed
             after verified payment.
           </p>
 
@@ -1235,9 +1125,7 @@
 
   </main>
 
-  <!-- ========================================
-       OPTIONAL STATUS AND RESUME PROMPTS
-  ========================================= -->
+  <!-- HIDE OPTIONAL STATUS AND RESUME PROMPTS -->
 
   <script>
     (() => {
@@ -1257,7 +1145,9 @@
         ".notice, [role='status'], [role='alert']";
 
       function updatePrompts() {
+
         document.querySelectorAll(selector).forEach(element => {
+
           const text = normalize(element.textContent);
 
           const isControl = element.matches(
@@ -1268,7 +1158,8 @@
             text === "check member status";
 
           const isResumeButton =
-            /^already created a founder account\??\s*resume$/.test(text);
+            /^already created a founder account\??\s*resume$/
+              .test(text);
 
           const isStatusPrompt =
             text === promptText;
@@ -1276,7 +1167,10 @@
           const suppress =
             (
               isControl &&
-              (isMemberStatus || isResumeButton)
+              (
+                isMemberStatus ||
+                isResumeButton
+              )
             ) ||
             isStatusPrompt;
 
@@ -1284,12 +1178,16 @@
             "founder-status-prompt-hidden",
             suppress
           );
+
         });
+
       }
 
       updatePrompts();
 
-      const observer = new MutationObserver(updatePrompts);
+      const observer = new MutationObserver(
+        updatePrompts
+      );
 
       observer.observe(document.body, {
         childList: true,

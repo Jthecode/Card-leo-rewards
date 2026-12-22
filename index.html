@@ -1,79 +1,90 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="UTF-8">
 
   <meta
     name="viewport"
     content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-  />
+  >
 
-  <title>Card Leo Rewards | Discount Mobile App & Monthly Rewards Membership</title>
+  <title>
+    Card Leo Rewards | Discount Mobile App & Monthly Rewards Membership
+  </title>
 
   <meta
     name="description"
-    content="Card Leo Rewards gives members mobile lifestyle discounts, referral rewards, allowance tracking, monthly rewards, and a private member portal."
-  />
+    content="Explore Card Leo Rewards membership, mobile discounts, referral rewards, team building bonuses, quarterly Founder Pool payouts and lifetime Founder memberships."
+  >
 
-  <meta
-    name="keywords"
-    content="Card Leo Rewards, discount mobile app, monthly rewards membership, referral rewards, allowance card, lifestyle savings, member portal, founders program"
-  />
+  <meta name="theme-color" content="#030303">
+  <meta name="robots" content="index, follow">
 
-  <meta name="theme-color" content="#030303" />
-  <meta name="robots" content="index, follow" />
+  <link
+    rel="canonical"
+    href="https://www.cardleorewards.com/"
+  >
 
-  <link rel="canonical" href="https://www.cardleorewards.com/" />
-  <link rel="manifest" href="/site.webmanifest" />
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="/style.css">
 
-  <!-- Open Graph -->
+  <link
+    rel="icon"
+    type="image/png"
+    href="/assets/cardleo-logo.png"
+  >
 
-  <meta property="og:title" content="Card Leo Rewards" />
+  <!-- OPEN GRAPH -->
+
+  <meta property="og:title" content="Card Leo Rewards">
 
   <meta
     property="og:description"
-    content="Mobile discounts, referral rewards, allowance tracking, monthly rewards, and private member access."
-  />
+    content="Mobile discounts, referral rewards, team building bonuses and lifetime Founder memberships."
+  >
 
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Card Leo Rewards" />
-  <meta property="og:url" content="https://www.cardleorewards.com/" />
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Card Leo Rewards">
+
+  <meta
+    property="og:url"
+    content="https://www.cardleorewards.com/"
+  >
 
   <meta
     property="og:image"
     content="https://www.cardleorewards.com/assets/cardleo-cover.jpg"
-  />
+  >
 
-  <!-- Twitter -->
+  <!-- TWITTER -->
 
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Card Leo Rewards" />
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Card Leo Rewards">
 
   <meta
     name="twitter:description"
-    content="Mobile discounts, referral rewards, allowance tracking, monthly rewards, and private member access."
-  />
+    content="Explore Card Leo Rewards membership, discounts, referral rewards and Founder benefits."
+  >
 
   <meta
     name="twitter:image"
     content="https://www.cardleorewards.com/assets/cardleo-cover.jpg"
-  />
+  >
 
-  <!-- Fonts -->
+  <!-- FONTS -->
 
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
 
   <link
     rel="preconnect"
     href="https://fonts.gstatic.com"
     crossorigin
-  />
+  >
 
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
     rel="stylesheet"
-  />
+  >
 
   <style>
     /* ==========================================
@@ -83,20 +94,22 @@
     :root {
       --leo-black: #030303;
       --leo-black-2: #080808;
-      --leo-panel: rgba(12, 12, 12, 0.88);
+      --leo-panel: #141413;
       --leo-line: rgba(231, 182, 79, 0.24);
 
       --leo-gold: #e7b64f;
-      --leo-gold-2: #f7d98b;
-      --leo-gold-3: #a66f10;
+      --leo-gold-light: #f7d98b;
+      --leo-gold-dark: #a66f10;
 
       --leo-white: #f8f3e7;
-      --leo-muted: rgba(248, 243, 231, 0.7);
-      --leo-muted-2: rgba(248, 243, 231, 0.52);
+      --leo-muted: rgba(248, 243, 231, 0.75);
 
-      --leo-green: #48f06b;
       --leo-shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
     }
+
+    /* ==========================================
+       GLOBAL RESET
+    ========================================== */
 
     * {
       box-sizing: border-box;
@@ -144,8 +157,8 @@
     }
 
     img {
-      max-width: 100%;
       display: block;
+      max-width: 100%;
     }
 
     button {
@@ -154,13 +167,12 @@
 
     a:focus-visible,
     button:focus-visible {
-      outline: 3px solid var(--leo-gold-2);
+      outline: 3px solid var(--leo-gold-light);
       outline-offset: 4px;
     }
 
     .site-shell {
       min-height: 100vh;
-      overflow: hidden;
 
       background:
         linear-gradient(
@@ -178,12 +190,12 @@
     }
 
     .container {
-      width: min(100% - 2rem, 1320px);
+      width: min(calc(100% - 2rem), 1320px);
       margin: 0 auto;
     }
 
     /* ==========================================
-       HEADER AND NAVIGATION
+       HEADER AND OFFICIAL LOGO
     ========================================== */
 
     .site-header {
@@ -191,10 +203,11 @@
       top: 0;
       z-index: 100;
 
-      background: rgba(0, 0, 0, 0.86);
-      border-bottom: 1px solid rgba(231, 182, 79, 0.18);
+      background: rgba(0, 0, 0, 0.9);
+      border-bottom: 1px solid var(--leo-line);
 
       backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
     }
 
     .nav-wrap {
@@ -211,62 +224,47 @@
       display: inline-flex;
       align-items: center;
       gap: 0.85rem;
-    }
-
-    .brand-logo,
-    .brand-fallback {
-      width: 54px;
-      height: 54px;
-
-      border-radius: 16px;
-      border: 1px solid rgba(231, 182, 79, 0.35);
-
-      background:
-        radial-gradient(
-          circle at top,
-          rgba(247, 217, 139, 0.28),
-          transparent 48%
-        ),
-        linear-gradient(145deg, #0b0b0b, #000);
-
-      box-shadow: 0 0 26px rgba(231, 182, 79, 0.18);
+      flex-shrink: 0;
     }
 
     .brand-logo {
+      width: 76px;
+      height: 62px;
+
       object-fit: contain;
-      padding: 0.35rem;
-    }
+      flex-shrink: 0;
 
-    .brand-fallback {
-      display: none;
-      place-items: center;
-
-      color: var(--leo-gold-2);
-      font-weight: 900;
-      letter-spacing: 0.08em;
+      border-radius: 10px;
     }
 
     .brand-copy {
       display: flex;
       flex-direction: column;
-      line-height: 1.08;
+      line-height: 1.1;
     }
 
     .brand-title {
       color: var(--leo-white);
+      font-size: 1.1rem;
       font-weight: 900;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.03em;
     }
 
     .brand-subtitle {
-      margin-top: 0.2rem;
+      margin-top: 0.3rem;
 
       color: var(--leo-gold);
+
       font-size: 0.72rem;
       font-weight: 900;
+
       letter-spacing: 0.15em;
       text-transform: uppercase;
     }
+
+    /* ==========================================
+       NAVIGATION
+    ========================================== */
 
     .site-nav {
       display: flex;
@@ -275,38 +273,20 @@
     }
 
     .site-nav a {
-      color: rgba(248, 243, 231, 0.75);
+      color: var(--leo-muted);
+
       font-weight: 800;
       font-size: 0.95rem;
-      transition: color 0.22s ease;
+
+      transition: color 0.2s ease;
     }
 
     .site-nav a:hover {
-      color: var(--leo-gold-2);
-    }
-
-    .site-nav .nav-cta {
-      min-height: 46px;
-      padding: 0.78rem 1.1rem;
-
-      border-radius: 999px;
-
-      background: linear-gradient(
-        135deg,
-        #f7d98b 0%,
-        #d89a22 50%,
-        #8b5b0b 100%
-      );
-
-      color: #080808;
-
-      box-shadow:
-        0 18px 42px rgba(216, 154, 34, 0.28),
-        inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      color: var(--leo-gold-light);
     }
 
     .site-nav .nav-founders {
-      color: var(--leo-gold-2);
+      color: var(--leo-gold-light);
 
       border: 1px solid var(--leo-line);
       border-radius: 999px;
@@ -316,7 +296,35 @@
 
     .site-nav .nav-founders:hover {
       background: rgba(231, 182, 79, 0.12);
-      color: var(--leo-white);
+    }
+
+    .site-nav .nav-cta {
+      min-height: 46px;
+
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+
+      padding: 0.78rem 1.1rem;
+      border-radius: 999px;
+
+      background: linear-gradient(
+        135deg,
+        #f7d98b,
+        #d89a22 50%,
+        #8b5b0b
+      );
+
+      color: #080808;
+
+      box-shadow:
+        0 18px 42px rgba(216, 154, 34, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .site-nav .nav-cta:hover {
+      color: #080808;
+      filter: brightness(1.08);
     }
 
     /* ==========================================
@@ -329,7 +337,9 @@
       width: 48px;
       height: 48px;
 
-      border: 1px solid rgba(231, 182, 79, 0.2);
+      flex-shrink: 0;
+
+      border: 1px solid var(--leo-line);
       border-radius: 14px;
 
       background: rgba(255, 255, 255, 0.04);
@@ -338,7 +348,7 @@
       justify-content: center;
       flex-direction: column;
 
-      gap: 0.25rem;
+      gap: 4px;
       cursor: pointer;
     }
 
@@ -365,14 +375,12 @@
       border-radius: 999px;
 
       font-weight: 900;
-      transition: none !important;
-    }
-
-    .btn:hover {
-      transform: none !important;
+      text-align: center;
     }
 
     .btn-primary {
+      color: #080808;
+
       background: linear-gradient(
         135deg,
         #f7d98b 0%,
@@ -380,17 +388,23 @@
         #8b5b0b 100%
       );
 
-      color: #080808;
-
       box-shadow:
         0 18px 42px rgba(216, 154, 34, 0.28),
         inset 0 1px 0 rgba(255, 255, 255, 0.45);
     }
 
+    .btn-primary:hover {
+      filter: brightness(1.08);
+    }
+
     .btn-secondary {
-      border: 1px solid rgba(231, 182, 79, 0.28);
+      border: 1px solid var(--leo-line);
       background: rgba(255, 255, 255, 0.045);
       color: var(--leo-white);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(231, 182, 79, 0.12);
     }
 
     /* ==========================================
@@ -403,25 +417,22 @@
 
     .cover-photo-wrap {
       width: 100%;
+
       margin-bottom: 2.4rem;
 
       border-radius: 34px;
       overflow: hidden;
 
-      border: 1px solid rgba(231, 182, 79, 0.26);
-
+      border: 1px solid var(--leo-line);
       background: #050505;
+
       box-shadow: var(--leo-shadow);
     }
 
     .cover-photo {
       width: 100%;
       height: auto;
-
-      max-height: none;
-
       object-fit: contain;
-      object-position: center;
     }
 
     .cover-photo-clickable {
@@ -458,7 +469,9 @@
     .hero-grid {
       display: grid;
 
-      grid-template-columns: 1.05fr 0.95fr;
+      grid-template-columns:
+        minmax(0, 1.05fr)
+        minmax(0, 0.95fr);
 
       gap: 2rem;
       align-items: center;
@@ -467,14 +480,15 @@
     .luxury-badge {
       display: inline-flex;
       align-items: center;
-
       gap: 0.55rem;
+
       width: fit-content;
+      max-width: 100%;
 
       padding: 0.72rem 1rem;
 
       border-radius: 999px;
-      border: 1px solid rgba(231, 182, 79, 0.38);
+      border: 1px solid var(--leo-line);
 
       background:
         radial-gradient(
@@ -484,10 +498,11 @@
         ),
         rgba(255, 255, 255, 0.04);
 
-      color: var(--leo-gold-2);
+      color: var(--leo-gold-light);
 
       font-size: 0.76rem;
       font-weight: 900;
+
       letter-spacing: 0.13em;
       text-transform: uppercase;
     }
@@ -498,6 +513,8 @@
       width: 0.58rem;
       height: 0.58rem;
 
+      flex-shrink: 0;
+
       border-radius: 999px;
       background: currentColor;
 
@@ -507,12 +524,15 @@
     .hero h1 {
       margin: 1rem 0;
 
-      font-family: "Playfair Display", Georgia, serif;
+      font-family:
+        "Playfair Display",
+        Georgia,
+        serif;
 
       color: var(--leo-white);
 
       font-size: clamp(3rem, 7vw, 5.75rem);
-      line-height: 0.95;
+      line-height: 0.98;
       letter-spacing: -0.06em;
 
       text-shadow: 0 18px 55px rgba(0, 0, 0, 0.6);
@@ -561,14 +581,14 @@
     .top-login-link {
       text-align: center;
 
-      color: var(--leo-gold-2);
+      color: var(--leo-gold-light);
 
       font-weight: 900;
       font-size: 0.95rem;
     }
 
     /* ==========================================
-       HOMEPAGE HIGHLIGHTS
+       HOMEPAGE HIGHLIGHT BOXES
     ========================================== */
 
     .info-bulletins {
@@ -578,7 +598,9 @@
 
     .bulletin-card {
       display: grid;
-      grid-template-columns: auto 1fr;
+
+      grid-template-columns:
+        auto minmax(0, 1fr);
 
       gap: 0.9rem;
       align-items: start;
@@ -586,7 +608,7 @@
       padding: 1rem;
 
       border-radius: 18px;
-      border: 1px solid rgba(231, 182, 79, 0.18);
+      border: 1px solid var(--leo-line);
 
       background:
         radial-gradient(
@@ -597,14 +619,6 @@
         rgba(255, 255, 255, 0.035);
 
       box-shadow: 0 16px 44px rgba(0, 0, 0, 0.32);
-
-      transition: none !important;
-      transform: none !important;
-    }
-
-    .bulletin-card:hover {
-      transform: none !important;
-      filter: none !important;
     }
 
     .bulletin-dot {
@@ -614,18 +628,19 @@
       margin-top: 0.45rem;
 
       border-radius: 999px;
-      background: var(--leo-gold-2);
+      background: var(--leo-gold-light);
 
       box-shadow: 0 0 18px rgba(247, 217, 139, 0.45);
     }
 
-    .bulletin-card span {
+    .bulletin-label {
       display: block;
 
       color: var(--leo-gold);
 
       font-size: 0.76rem;
       font-weight: 900;
+
       letter-spacing: 0.12em;
       text-transform: uppercase;
     }
@@ -646,8 +661,21 @@
       line-height: 1.55;
     }
 
+    .bulletin-card .payout-detail {
+      margin-top: 10px;
+      padding-top: 10px;
+
+      border-top: 1px solid var(--leo-line);
+
+      color: var(--leo-gold-light);
+
+      font-size: 0.9rem;
+      font-weight: 700;
+      line-height: 1.6;
+    }
+
     /* ==========================================
-       PREMIUM FOUNDERS PROGRAM
+       FOUNDERS PROGRAM
     ========================================== */
 
     .founder-feature {
@@ -659,7 +687,7 @@
         #101010 65%
       );
 
-      color: #fff7e6;
+      color: var(--leo-white);
     }
 
     .founder-feature-inner {
@@ -671,18 +699,39 @@
       background: rgba(20, 20, 18, 0.85);
     }
 
-    .founder-feature .founder-label {
-      color: #e9c474;
+    .founder-label {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
 
-      font-weight: 700;
+      gap: 8px;
+
+      color: #e9c474;
+      font-weight: 800;
+
       letter-spacing: 0.12em;
       text-transform: uppercase;
+    }
+
+    /* Official logo stays beside the Founders label */
+
+    .founder-label-logo {
+      display: inline-block;
+
+      width: 56px;
+      height: 42px;
+
+      object-fit: contain;
+      border-radius: 5px;
     }
 
     .founder-feature h2 {
       color: #f5d789;
 
-      font-family: "Playfair Display", Georgia, serif;
+      font-family:
+        "Playfair Display",
+        Georgia,
+        serif;
 
       font-size: clamp(32px, 5vw, 54px);
       line-height: 1.1;
@@ -695,16 +744,19 @@
       line-height: 1.65;
     }
 
-    .founder-feature .founder-grid {
+    .founder-grid {
       display: grid;
 
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns:
+        repeat(3, minmax(0, 1fr));
 
       gap: 16px;
       margin: 28px 0;
     }
 
-    .founder-feature .founder-card {
+    .founder-card {
+      min-width: 0;
+
       border: 1px solid #51452e;
       border-radius: 16px;
 
@@ -712,15 +764,22 @@
       background: #191814;
     }
 
-    .founder-feature .founder-card strong {
+    .founder-card strong {
       display: block;
 
       color: #f1ce79;
 
       font-size: clamp(22px, 3vw, 30px);
+      line-height: 1.25;
+
+      overflow-wrap: break-word;
     }
 
-    .founder-feature .founder-link {
+    .founder-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    .founder-link {
       display: inline-block;
 
       background: #eac471;
@@ -730,25 +789,129 @@
 
       border-radius: 999px;
       padding: 15px 26px;
-
-      text-decoration: none;
     }
 
-    .founder-feature .founder-link:hover {
+    .founder-link:hover {
       background: #f7da94;
     }
 
-    .founder-feature .founder-link:focus-visible {
-      outline: 3px solid white;
-      outline-offset: 4px;
-    }
-
-    .founder-feature .founder-note {
+    .founder-note {
       font-size: 0.9rem;
     }
 
     /* ==========================================
-       ALLOWANCE CARD
+       GENERAL SECTIONS
+    ========================================== */
+
+    .section {
+      padding: 92px 0;
+    }
+
+    .section-dark {
+      border-top: 1px solid var(--leo-line);
+      border-bottom: 1px solid var(--leo-line);
+
+      background:
+        radial-gradient(
+          circle at 80% 20%,
+          rgba(231, 182, 79, 0.08),
+          transparent 32%
+        ),
+        linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.025),
+          rgba(255, 255, 255, 0.015)
+        );
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+
+      margin: 0 0 1rem;
+
+      color: var(--leo-gold);
+
+      font-size: 0.78rem;
+      font-weight: 900;
+
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    .section-copy h2 {
+      margin: 0;
+
+      font-family:
+        "Playfair Display",
+        Georgia,
+        serif;
+
+      font-size: clamp(2rem, 4vw, 3.4rem);
+      line-height: 1.02;
+      letter-spacing: -0.045em;
+    }
+
+    .section-copy p {
+      color: var(--leo-muted);
+      line-height: 1.7;
+    }
+
+    /* ==========================================
+       MEMBERSHIP INFORMATION
+    ========================================== */
+
+    .membership-grid {
+      display: grid;
+
+      grid-template-columns:
+        minmax(0, 1fr)
+        minmax(0, 1fr);
+
+      gap: 2rem;
+      align-items: center;
+    }
+
+    .rules-panel {
+      padding: 1.3rem;
+
+      border-radius: 24px;
+      border: 1px solid var(--leo-line);
+
+      background:
+        radial-gradient(
+          circle at top right,
+          rgba(231, 182, 79, 0.12),
+          transparent 34%
+        ),
+        rgba(255, 255, 255, 0.04);
+
+      box-shadow: var(--leo-shadow);
+    }
+
+    .rules-list {
+      margin: 0.65rem 0 0;
+      padding-left: 1.2rem;
+
+      color: var(--leo-muted);
+      line-height: 1.65;
+    }
+
+    .rules-list li {
+      margin: 0.65rem 0;
+    }
+
+    .rules-list li::marker {
+      color: var(--leo-gold);
+    }
+
+    .rules-list strong {
+      color: var(--leo-gold-light);
+    }
+
+    /* ==========================================
+       ALLOWANCE CARD PREVIEW
     ========================================== */
 
     .allowance-card-preview {
@@ -774,7 +937,7 @@
           #000
         );
 
-      border: 1px solid rgba(231, 182, 79, 0.28);
+      border: 1px solid var(--leo-line);
 
       box-shadow:
         0 28px 70px rgba(0, 0, 0, 0.5),
@@ -797,18 +960,20 @@
       display: grid;
       place-items: center;
 
-      width: 66px;
-      height: 66px;
+      width: 90px;
+      height: 70px;
 
-      border-radius: 22px;
-      border: 1px solid rgba(231, 182, 79, 0.35);
+      border-radius: 16px;
+      border: 1px solid var(--leo-line);
 
       background: rgba(255, 255, 255, 0.05);
+      overflow: hidden;
+    }
 
-      color: var(--leo-gold-2);
-
-      font-weight: 900;
-      letter-spacing: 0.08em;
+    .allowance-card-logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
 
     .allowance-card-chip {
@@ -844,7 +1009,6 @@
 
     .allowance-card-middle p {
       margin: 0.5rem 0 0;
-
       color: var(--leo-muted);
     }
 
@@ -855,172 +1019,9 @@
 
       font-size: 0.82rem;
       font-weight: 900;
+
       letter-spacing: 0.12em;
       text-transform: uppercase;
-    }
-
-    /* ==========================================
-       GENERAL SECTIONS
-    ========================================== */
-
-    .section {
-      padding: 92px 0;
-    }
-
-    .section-dark {
-      border-top: 1px solid rgba(231, 182, 79, 0.11);
-      border-bottom: 1px solid rgba(231, 182, 79, 0.11);
-
-      background:
-        radial-gradient(
-          circle at 80% 20%,
-          rgba(231, 182, 79, 0.08),
-          transparent 32%
-        ),
-        linear-gradient(
-          180deg,
-          rgba(255, 255, 255, 0.025),
-          rgba(255, 255, 255, 0.015)
-        );
-    }
-
-    .section-heading {
-      max-width: 720px;
-
-      margin: 0 auto 2.8rem;
-
-      text-align: center;
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-
-      gap: 0.65rem;
-      margin: 0 0 1rem;
-
-      color: var(--leo-gold);
-
-      font-size: 0.78rem;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
-      font-weight: 900;
-    }
-
-    .section-heading h2,
-    .section-copy h2,
-    .cta-panel h2 {
-      margin: 0;
-
-      font-family: "Playfair Display", Georgia, serif;
-
-      font-size: clamp(2rem, 4vw, 3.4rem);
-      line-height: 1.02;
-      letter-spacing: -0.045em;
-    }
-
-    .section-heading p,
-    .section-copy p,
-    .cta-panel p {
-      color: var(--leo-muted);
-      line-height: 1.7;
-    }
-
-    /* ==========================================
-       HOW IT WORKS
-    ========================================== */
-
-    .how-grid {
-      display: grid;
-
-      grid-template-columns: repeat(3, 1fr);
-
-      gap: 1rem;
-    }
-
-    .step-card {
-      padding: 1.25rem;
-
-      border-radius: 22px;
-      border: 1px solid rgba(231, 182, 79, 0.18);
-
-      background:
-        radial-gradient(
-          circle at top right,
-          rgba(231, 182, 79, 0.1),
-          transparent 34%
-        ),
-        rgba(255, 255, 255, 0.035);
-
-      transition: none !important;
-      transform: none !important;
-    }
-
-    .step-card:hover {
-      transform: none !important;
-      filter: none !important;
-    }
-
-    .step-card span {
-      display: inline-flex;
-
-      margin-bottom: 0.75rem;
-
-      color: var(--leo-gold);
-
-      font-size: 0.78rem;
-      font-weight: 900;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-    }
-
-    .step-card h3 {
-      margin: 0 0 0.45rem;
-      color: var(--leo-white);
-    }
-
-    .step-card ul,
-    .rules-list {
-      margin: 0.65rem 0 0;
-      padding-left: 1.2rem;
-
-      color: var(--leo-muted);
-      line-height: 1.65;
-    }
-
-    .step-card li,
-    .rules-list li {
-      margin: 0.45rem 0;
-    }
-
-    /* ==========================================
-       MEMBERSHIP
-    ========================================== */
-
-    .membership-grid {
-      display: grid;
-
-      grid-template-columns: 1fr 1fr;
-
-      gap: 2rem;
-      align-items: center;
-    }
-
-    .rules-panel {
-      padding: 1.3rem;
-
-      border-radius: 24px;
-      border: 1px solid rgba(231, 182, 79, 0.22);
-
-      background:
-        radial-gradient(
-          circle at top right,
-          rgba(231, 182, 79, 0.12),
-          transparent 34%
-        ),
-        rgba(255, 255, 255, 0.04);
-
-      box-shadow: var(--leo-shadow);
     }
 
     /* ==========================================
@@ -1033,7 +1034,7 @@
       border-radius: 32px;
       text-align: center;
 
-      border: 1px solid rgba(231, 182, 79, 0.22);
+      border: 1px solid var(--leo-line);
 
       background:
         radial-gradient(
@@ -1065,8 +1066,7 @@
     .site-footer {
       padding: 2rem 0;
 
-      border-top: 1px solid rgba(231, 182, 79, 0.12);
-
+      border-top: 1px solid var(--leo-line);
       color: var(--leo-muted);
     }
 
@@ -1078,8 +1078,25 @@
       gap: 1rem;
     }
 
+    .footer-bottom p {
+      line-height: 1.7;
+    }
+
+    .footer-brand-logo {
+      display: inline-block;
+
+      width: 45px;
+      height: 34px;
+
+      object-fit: contain;
+      vertical-align: middle;
+
+      margin: 0 5px;
+      border-radius: 5px;
+    }
+
     .back-to-top {
-      color: var(--leo-gold-2);
+      color: var(--leo-gold-light);
       font-weight: 900;
     }
 
@@ -1087,7 +1104,7 @@
        TABLET RESPONSIVE
     ========================================== */
 
-    @media (max-width: 980px) {
+    @media (max-width: 1050px) {
       .menu-toggle {
         display: inline-flex;
       }
@@ -1100,15 +1117,14 @@
         right: 1rem;
 
         display: grid;
-
         gap: 0.85rem;
+
         padding: 1rem;
 
         border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.2);
+        border: 1px solid var(--leo-line);
 
-        background: rgba(0, 0, 0, 0.96);
-
+        background: rgba(0, 0, 0, 0.98);
         box-shadow: var(--leo-shadow);
 
         opacity: 0;
@@ -1116,7 +1132,6 @@
         pointer-events: none;
 
         transform: translateY(-8px);
-
         transition: 0.22s ease;
       }
 
@@ -1128,27 +1143,35 @@
         transform: translateY(0);
       }
 
-      .hero-grid,
-      .membership-grid {
-        grid-template-columns: 1fr;
+      .site-nav a {
+        padding: 0.75rem;
       }
 
-      .how-grid {
+      .hero-grid,
+      .membership-grid {
         grid-template-columns: 1fr;
       }
     }
 
     /* ==========================================
-       FOUNDER MOBILE RESPONSIVE
+       FOUNDERS MOBILE
     ========================================== */
 
-    @media (max-width: 700px) {
+    @media (max-width: 800px) {
       .founder-feature {
         padding: 44px 0;
       }
 
-      .founder-feature .founder-grid {
+      .founder-grid {
         grid-template-columns: 1fr;
+      }
+
+      .founder-card {
+        padding: 20px;
+      }
+
+      .founder-card strong {
+        font-size: 1.4rem;
       }
     }
 
@@ -1158,25 +1181,32 @@
 
     @media (max-width: 640px) {
       .container {
-        width: min(100% - 1.2rem, 1320px);
+        width: calc(100% - 1.2rem);
+      }
+
+      .brand-logo {
+        width: 55px;
+        height: 44px;
+      }
+
+      .brand {
+        gap: 0.55rem;
+      }
+
+      .brand-title {
+        font-size: 0.88rem;
       }
 
       .brand-subtitle {
         display: none;
       }
 
-      .brand-logo,
-      .brand-fallback {
-        width: 46px;
-        height: 46px;
-      }
-
       .nav-wrap {
-        min-height: 78px;
+        min-height: 72px;
       }
 
       .hero {
-        padding-top: 24px;
+        padding: 24px 0 48px;
       }
 
       .cover-photo-wrap {
@@ -1193,10 +1223,7 @@
         flex-direction: column;
       }
 
-      .btn {
-        width: 100%;
-      }
-
+      .btn,
       .top-join-stack {
         width: 100%;
       }
@@ -1207,10 +1234,56 @@
         align-items: flex-start;
       }
 
-      .founder-feature .founder-link {
+      .founder-link {
         display: block;
         text-align: center;
         width: 100%;
+      }
+
+      .founder-feature-inner {
+        padding: 22px 18px;
+      }
+
+      .founder-feature h2 {
+        font-size: clamp(28px, 8vw, 38px);
+      }
+
+      .section {
+        padding: 58px 0;
+      }
+
+      .bulletin-card {
+        padding: 16px;
+      }
+
+      .bulletin-card p {
+        font-size: 0.95rem;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .brand-logo {
+        width: 46px;
+        height: 38px;
+      }
+
+      .brand-title {
+        font-size: 0.85rem;
+      }
+
+      .menu-toggle {
+        width: 42px;
+        height: 42px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      .site-nav {
+        transition: none;
       }
     }
   </style>
@@ -1220,13 +1293,15 @@
 
   <div class="site-shell">
 
-    <!-- ======================================
+    <!-- ========================================
          HEADER AND NAVIGATION
-    ======================================= -->
+    ========================================= -->
 
     <header class="site-header" id="top">
 
       <div class="container nav-wrap">
+
+        <!-- OFFICIAL HEADER LOGO -->
 
         <a
           href="/"
@@ -1237,13 +1312,8 @@
           <img
             class="brand-logo"
             src="/assets/cardleo-logo.png"
-            alt="Card Leo Rewards Logo"
-            onerror="this.style.display='none';this.nextElementSibling.style.display='grid';"
-          />
-
-          <div class="brand-fallback">
-            CL
-          </div>
+            alt=""
+          >
 
           <div class="brand-copy">
 
@@ -1259,7 +1329,7 @@
 
         </a>
 
-        <!-- Mobile navigation button -->
+        <!-- MOBILE MENU BUTTON -->
 
         <button
           class="menu-toggle"
@@ -1274,7 +1344,7 @@
           <span></span>
         </button>
 
-        <!-- Navigation links -->
+        <!-- NAVIGATION -->
 
         <nav
           class="site-nav"
@@ -1320,15 +1390,15 @@
 
     <main>
 
-      <!-- ====================================
+      <!-- ========================================
            HERO SECTION
-      ===================================== -->
+      ========================================= -->
 
       <section class="hero" id="home">
 
         <div class="container">
 
-          <!-- Cover image -->
+          <!-- COVER IMAGE -->
 
           <div class="cover-photo-wrap cover-photo-clickable">
 
@@ -1336,27 +1406,27 @@
               class="cover-photo"
               src="/assets/cardleo-cover.jpg"
               alt="Card Leo Rewards Cover"
-            />
+            >
 
             <a
               class="cover-video-button"
               href="/how-it-works.html"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Watch the Card Leo Rewards get started video"
+              aria-label="Learn how Card Leo Rewards works"
             ></a>
 
             <a
               class="cover-login-button"
               href="/login.html"
-              aria-label="Go to Card Leo Rewards member login"
+              aria-label="Card Leo Rewards member login"
             ></a>
 
           </div>
 
           <div class="hero-grid">
 
-            <!-- Hero content -->
+            <!-- HERO CONTENT -->
 
             <div class="hero-copy">
 
@@ -1366,14 +1436,20 @@
 
               <h1>
                 Save More.
-                <span class="text-gradient">Refer More.</span>
+
+                <span class="text-gradient">
+                  Refer More.
+                </span>
+
                 Earn Monthly.
               </h1>
 
+              <!-- INLINE LOGO REMOVED -->
+
               <p class="hero-text">
-                Card Leo Rewards gives members mobile lifestyle discounts,
-                referral rewards, allowance tracking, monthly rewards,
-                and a private member portal.
+                Card Leo Rewards gives members mobile lifestyle
+                discounts, referral rewards, allowance tracking,
+                monthly rewards, and a private member portal.
               </p>
 
               <div class="top-join-stack">
@@ -1397,7 +1473,7 @@
             </div>
 
             <!-- ==================================
-                 HOMEPAGE HIGHLIGHT BOXES
+                 HOMEPAGE REWARD BOXES
             =================================== -->
 
             <div
@@ -1405,7 +1481,7 @@
               aria-label="Card Leo Rewards highlights"
             >
 
-              <!-- 1. Discount Mobile App -->
+              <!-- BOX 1: DISCOUNT MOBILE APP -->
 
               <article class="bulletin-card">
 
@@ -1416,7 +1492,7 @@
 
                 <div>
 
-                  <span>
+                  <span class="bulletin-label">
                     Discount Mobile App
                   </span>
 
@@ -1425,16 +1501,16 @@
                   </strong>
 
                   <p>
-                    Members can access eligible savings, deals,
-                    and lifestyle perks from a mobile-friendly
-                    member experience.
+                    Members can access eligible savings,
+                    deals, and lifestyle perks from a
+                    mobile-friendly member experience.
                   </p>
 
                 </div>
 
               </article>
 
-              <!-- 2. Referral Rewards -->
+              <!-- BOX 2: REFERRAL REWARDS -->
 
               <article class="bulletin-card">
 
@@ -1445,7 +1521,7 @@
 
                 <div>
 
-                  <span>
+                  <span class="bulletin-label">
                     Referral Rewards
                   </span>
 
@@ -1454,15 +1530,15 @@
                   </strong>
 
                   <p>
-                    Earn $7 when qualifying referral
-                    approved.
+                    Earn $7 when qualifying
+                    referral approved.
                   </p>
 
                 </div>
 
               </article>
 
-              <!-- 3. Team Rewards -->
+              <!-- BOX 3: TEAM REWARDS -->
 
               <article class="bulletin-card">
 
@@ -1473,7 +1549,7 @@
 
                 <div>
 
-                  <span>
+                  <span class="bulletin-label">
                     Team Rewards
                   </span>
 
@@ -1482,15 +1558,15 @@
                   </strong>
 
                   <p>
-                    Earn $1 when qualifying referral
-                    approved.
+                    Earn $1 when qualifying
+                    referral approved.
                   </p>
 
                 </div>
 
               </article>
 
-              <!-- 4. NEW $100 TEAM BUILDING BONUS -->
+              <!-- BOX 4: TEAM BUILDING BONUS -->
 
               <article class="bulletin-card">
 
@@ -1501,7 +1577,7 @@
 
                 <div>
 
-                  <span>
+                  <span class="bulletin-label">
                     Team Building Bonus
                   </span>
 
@@ -1510,15 +1586,22 @@
                   </strong>
 
                   <p>
-                    When members recruit 10 new members,
-                    they receive a $100 team building bonus.
+                    When members recruit 10 qualifying
+                    new members, they receive a $100
+                    team building bonus.
+                  </p>
+
+                  <p class="payout-detail">
+                    The $100 Team Building Bonus
+                    will be paid out every 3 months,
+                    subject to program rules.
                   </p>
 
                 </div>
 
               </article>
 
-              <!-- 5. Allowances -->
+              <!-- BOX 5: ALLOWANCES -->
 
               <article class="bulletin-card">
 
@@ -1529,7 +1612,7 @@
 
                 <div>
 
-                  <span>
+                  <span class="bulletin-label">
                     Allowances
                   </span>
 
@@ -1538,8 +1621,10 @@
                   </strong>
 
                   <p>
-                    Eligible allowances are distributed on
-                    the 3rd of every month.
+                    Eligible monthly allowances are
+                    distributed on the 3rd of every month.
+                    The $100 Team Building Bonus will be paid out every 3 months.      
+                    The Founder Pool will be paid out every 3 months.
                   </p>
 
                 </div>
@@ -1554,9 +1639,9 @@
 
       </section>
 
-      <!-- ====================================
-           PREMIUM FOUNDERS PROGRAM
-      ===================================== -->
+      <!-- ========================================
+           FOUNDERS PROGRAM
+      ========================================= -->
 
       <section
         class="founder-feature"
@@ -1568,26 +1653,39 @@
 
           <div class="founder-feature-inner">
 
+            <!-- LOGO REMAINS IN PROGRAM LABEL -->
+
             <p class="founder-label">
+
+              <img
+                class="founder-label-logo"
+                src="/assets/cardleo-logo.png"
+                alt=""
+              >
+
               Card Leo Rewards Founders Program
+
             </p>
+
+            <!-- INLINE HEADLINE LOGO REMOVED -->
 
             <h2 id="founder-title">
               Become a Card Leo Rewards Founder
             </h2>
 
             <p>
-              Join a limited lifetime membership program with up to
-              100 founder places per state. Founders can access
-              eligible benefits and participate in qualifying
-              referral rewards.
+              Join a limited lifetime membership program
+              with only 100 Founders per state.
+
+              Founders can access eligible benefits
+              and participate in qualifying referral rewards with no extra cost.
             </p>
 
-            <!-- THREE FOUNDER BENEFIT BOXES -->
+            <!-- THREE FOUNDER BOXES -->
 
             <div class="founder-grid">
 
-              <!-- Founder Box 1 -->
+              <!-- FOUNDER BOX 1 -->
 
               <article class="founder-card">
 
@@ -1596,30 +1694,32 @@
                 </strong>
 
                 <p>
-                  One-time lifetime founder membership.
-                  Replaces the standard $25 enrollment
-                  and $20 monthly membership fees.
+                  One-time lifetime Founder membership.
+                  Replaces the standard $25 activation
+                  fee and $20 monthly membership fees.
                 </p>
 
               </article>
 
-              <!-- Founder Box 2 -->
+              <!-- FOUNDER BOX 2 -->
 
               <article class="founder-card">
 
                 <strong>
-                  100 per state
+                  100 Per State
                 </strong>
 
                 <p>
-                  Founder places are limited.
+                  Founder places are limited to 100
+                  per state.
+
                   Your enrollment state is permanent
                   and availability is confirmed at checkout.
                 </p>
 
               </article>
 
-              <!-- Founder Box 3: COMPANY-BUILDING POOL -->
+              <!-- FOUNDER BOX 3 -->
 
               <article class="founder-card">
 
@@ -1628,18 +1728,22 @@
                 </strong>
 
                 <p>
-                  Eligible founders may share the company-building
-                  pool, funded by $2 allocations from qualifying
-                  $20 monthly membership payments. Pool payouts
-                  are scheduled every three months, subject
-                  to program rules.
+                  Eligible Founders will share the
+                  company-building pool, funded by
+                  $2 allocations from qualifying
+                  $20 monthly membership payments.
+                </p>
+
+                <p>
+                  The Founder Pool will be paid out
+                  every 3 months, subject to program rules.
                 </p>
 
               </article>
 
             </div>
 
-            <!-- Founder signup button -->
+            <!-- FOUNDER SIGNUP -->
 
             <a
               class="founder-link"
@@ -1648,10 +1752,15 @@
               Founders Sign Up
             </a>
 
+            <!-- PROGRAM TERMS -->
+
             <p class="founder-note">
-              Founder payments are non-refundable under the
-              program terms. Rewards and pool payouts depend
-              on eligibility and are not guaranteed.
+              Founder payments are non-refundable under
+              the program terms.
+
+              Rewards and pool payouts depend on eligibility
+              and are not guaranteed.
+
               Review the full terms before enrolling.
             </p>
 
@@ -1661,9 +1770,9 @@
 
       </section>
 
-      <!-- ====================================
-           MEMBERSHIP
-      ===================================== -->
+      <!-- ========================================
+           MEMBERSHIP AND ALLOWANCE CARD
+      ========================================= -->
 
       <section
         class="section"
@@ -1682,6 +1791,8 @@
               Allowance Card.
             </h2>
 
+            <!-- INLINE LOGO REMOVED -->
+
             <p>
               Card Leo Rewards keeps the process simple
               so members understand how to join,
@@ -1689,39 +1800,81 @@
               eligible allowance progress.
             </p>
 
+            <!-- MEMBERSHIP RULES -->
+
             <div class="rules-panel">
 
               <ul class="rules-list">
+
+                <!-- ACTIVATION FEE -->
+
+                <li>
+                  <strong>$25</strong>
+                  one-time activation fee.
+                </li>
+
+                <!-- MONTHLY MEMBERSHIP -->
 
                 <li>
                   <strong>$20/month</strong>
                   recurring standard membership.
                 </li>
 
+                <!-- TEAM REQUIREMENTS -->
+
                 <li>
-                  Recruit 4 new active team members to unlock
-                  eligible tier allowance releases.
+                  Recruit 4 new active team members
+                  to unlock eligible tier allowance releases.
                 </li>
+
+                <!-- MONTHLY ALLOWANCES -->
 
                 <li>
                   Referral allowances are loaded on the
-                  <strong>3rd</strong> of every month after
-                  the first 30 days.
+                  <strong>3rd</strong>
+                  of every month after the first 30 days.
                 </li>
 
+                <!-- DIRECT REFERRALS -->
+
                 <li>
-                  Access eligible benefits and discounts
-                  from your phone.
+                  Earn <strong>$7</strong>
+                  when qualifying referral approved.
+                </li>
+
+                <!-- TEAM REWARDS -->
+
+                <li>
+                  Earn <strong>$1</strong>
+                  when qualifying referral approved.
+                </li>
+
+                <!-- QUARTERLY TEAM BONUS -->
+
+                <li>
+                  The
+                  <strong>$100 Team Building Bonus</strong>
+                  will be paid out every 3 months
+                  to qualifying members who recruit
+                  10 new qualifying members.
+                </li>
+
+                <!-- QUARTERLY FOUNDER POOL -->
+
+                <li>
+                  The <strong>Founder Pool</strong>
+                  will be paid out every 3 months
+                  to eligible Founders, subject to
+                  program rules.
                 </li>
 
               </ul>
 
             </div>
 
-            <div class="hero-actions">
+            <!-- MEMBERSHIP BUTTONS -->
 
-             
-            </div>
+           
 
           </div>
 
@@ -1736,8 +1889,15 @@
 
             <div class="allowance-card-top">
 
+              <!-- OFFICIAL CARD LOGO -->
+
               <div class="allowance-card-logo">
-                CL
+
+                <img
+                  src="/assets/cardleo-logo.png"
+                  alt="Card Leo Rewards logo"
+                >
+
               </div>
 
               <div
@@ -1777,46 +1937,37 @@
 
       </section>
 
-      <!-- ====================================
+      <!-- ========================================
            FINAL JOIN SECTION
-      ===================================== -->
+      ========================================= -->
 
-      <section class="section section-dark">
-
-        <div class="container">
-
-          <div class="cta-panel">
-
-            <div class="cta-actions">
-
-              <a
-                href="/signup.html"
-                class="btn btn-primary"
-              >
-                Join Now
-              </a>
-
-            </div>
-
-          </div>
-
-        </div>
-
-      </section>
 
     </main>
 
-    <!-- ======================================
+    <!-- ========================================
          FOOTER
-    ======================================= -->
+    ========================================= -->
 
     <footer class="site-footer">
 
       <div class="container footer-bottom">
 
         <p>
-          &copy; <span data-year></span>
-          Card Leo Rewards. All rights reserved.
+
+          &copy;
+
+          <span data-year></span>
+
+          <img
+            class="footer-brand-logo"
+            src="/assets/cardleo-logo.png"
+            alt=""
+          >
+
+          Card Leo Rewards.
+
+          All rights reserved.
+
         </p>
 
         <a
@@ -1832,13 +1983,15 @@
 
   </div>
 
-  <!-- ========================================
-       NAVIGATION SCRIPT
-  ========================================= -->
+  <!-- ==========================================
+       NAVIGATION JAVASCRIPT
+  ========================================== -->
 
   <script>
     (() => {
       "use strict";
+
+      /* CURRENT YEAR */
 
       const year = document.querySelector("[data-year]");
 
@@ -1846,11 +1999,10 @@
         year.textContent = new Date().getFullYear();
       }
 
-      const menuToggle =
-        document.getElementById("menuToggle");
+      /* MOBILE NAVIGATION */
 
-      const nav =
-        document.getElementById("site-nav");
+      const menuToggle = document.getElementById("menuToggle");
+      const nav = document.getElementById("site-nav");
 
       if (!menuToggle || !nav) {
         return;
@@ -1859,15 +2011,8 @@
       function closeMenu() {
         nav.classList.remove("is-open");
 
-        menuToggle.setAttribute(
-          "aria-expanded",
-          "false"
-        );
-
-        menuToggle.setAttribute(
-          "aria-label",
-          "Open navigation"
-        );
+        menuToggle.setAttribute("aria-expanded", "false");
+        menuToggle.setAttribute("aria-label", "Open navigation");
       }
 
       menuToggle.addEventListener("click", () => {
@@ -1884,17 +2029,27 @@
         );
       });
 
-      nav.querySelectorAll("a").forEach(link => {
+      /* CLOSE AFTER SELECTING A LINK */
+
+      nav.querySelectorAll("a").forEach((link) => {
         link.addEventListener("click", closeMenu);
       });
 
-      document.addEventListener("keydown", event => {
-        if (event.key === "Escape") {
+      /* CLOSE WITH ESCAPE */
+
+      document.addEventListener("keydown", (event) => {
+        if (
+          event.key === "Escape" &&
+          nav.classList.contains("is-open")
+        ) {
           closeMenu();
+          menuToggle.focus();
         }
       });
 
-      document.addEventListener("click", event => {
+      /* CLOSE WHEN CLICKING OUTSIDE */
+
+      document.addEventListener("click", (event) => {
         if (
           !nav.contains(event.target) &&
           !menuToggle.contains(event.target)
@@ -1903,11 +2058,14 @@
         }
       });
 
+      /* RESET MENU ON DESKTOP */
+
       window.addEventListener("resize", () => {
-        if (window.innerWidth > 980) {
+        if (window.innerWidth > 1050) {
           closeMenu();
         }
       });
+
     })();
   </script>
 

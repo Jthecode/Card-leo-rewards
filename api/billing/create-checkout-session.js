@@ -1,32 +1,101 @@
 /**
- * Card Leo Rewards — File 90: regular membership checkout and production diagnostics.
- * $25 enrollment now; $20/month begins on the next eligible 10th, 14:00 UTC.
- * No activation, Access provisioning, commissions or pool credits happen here.
- * File 19 must verify provider payments through File 7.
+ * Card Leo Rewards — File 4
+ * Regular membership checkout and production diagnostics.
  *
- * Ownership: verified member session OR matching signup email/ID and password.
- * Email alone is never authentication. Registration belongs to File 15.
- * Durable attempt data extends the existing notes text; prior notes are kept.
- * Never log raw bodies, password hashes, cookies or provider errors.
+ * $25 one-time activation.
+ * $20 first month.
+ * $45 total at registration.
+ *
+ * Recurring $20 membership begins on the 10th
+ * of the following calendar month at 14:00 UTC.
+ *
+ * No membership activation, Access provisioning,
+ * commissions or pool credits happen here.
+ *
+ * Webhooks must verify provider payments through
+ * the payment ledger.
+ *
+ * Ownership requires a verified member session
+ * or matching signup identity and password.
+ *
+ * Never log raw request bodies, passwords,
+ * password hashes, cookies or provider errors.
  */
-import crypto from "node:crypto";
-import { PROGRAM_RULES } from "../../lib/program-rules.js";
-import { isValidEmail } from "../../lib/validation.js";
-import { getSignupIntent } from "../signup.js";
-import { applyRateLimit } from "../../lib/rate-limit.js";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SIGNUP_PREFIX = "cardleo_signup_v1:";
-const BILLING_PREFIX = "cardleo_regular_checkout_v1:";
-const text = v => typeof v === "string" ? v.trim() : "";
-const objectId = v => v && typeof v === "object" ? v.id : v;
-const ACTIVE_HOLDS = ["held", "checkout_created", "payment_pending", "paid"];
-const ENROLLMENT_CENTS = PROGRAM_RULES.regular.enrollmentCents;
-const MONTHLY_CENTS = PROGRAM_RULES.regular.monthlyCents;
+import crypto from "node:crypto";
+
+import {
+  PROGRAM_RULES,
+  getFirstRegularRenewalUnixTimestamp,
+} from "../../lib/program-rules.js";
+
+import {
+  isValidEmail,
+} from "../../lib/validation.js";
+
+import {
+  getSignupIntent,
+} from "../signup.js";
+
+import {
+  applyRateLimit,
+} from "../../lib/rate-limit.js";
+
+/* ======================================================
+   CONSTANTS
+====================================================== */
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SIGNUP_PREFIX =
+  "cardleo_signup_v1:";
+
+const BILLING_PREFIX =
+  "cardleo_regular_checkout_v1:";
+
+const text = value =>
+  typeof value === "string"
+    ? value.trim()
+    : "";
+
+const objectId = value =>
+  value && typeof value === "object"
+    ? value.id
+    : value;
+
+const ACTIVE_HOLDS = [
+  "held",
+  "checkout_created",
+  "payment_pending",
+  "paid",
+];
+
+const ENROLLMENT_CENTS =
+  PROGRAM_RULES.regular.enrollmentCents;
+
+const INITIAL =
+  PROGRAM_RULES.regular.initialChargeCents;
+
+const FIRST =
+  PROGRAM_RULES.regular.firstMonthCents;
+
+const MONTHLY_CENTS =
+  PROGRAM_RULES.regular.monthlyCents;
+
+/* ======================================================
+   CHECKOUT ERROR CLASS
+====================================================== */
 
 class BillingCheckoutError extends Error {
-  constructor(status, code, message, details = null) {
+  constructor(
+    status,
+    code,
+    message,
+    details = null
+  ) {
     super(message);
+
     this.name = "BillingCheckoutError";
     this.status = status;
     this.code = code;
@@ -34,8 +103,18 @@ class BillingCheckoutError extends Error {
   }
 }
 
-function problem(status, code, message, details) {
-  return new BillingCheckoutError(status, code, message, details);
+function problem(
+  status,
+  code,
+  message,
+  details
+) {
+  return new BillingCheckoutError(
+    status,
+    code,
+    message,
+    details
+  );
 }
 
 function unavailable() {
@@ -62,8 +141,15 @@ function signIn() {
   );
 }
 
+/* ======================================================
+   EXISTING ACCOUNT PASSWORD COMPATIBILITY
+====================================================== */
+
 function sha256(value) {
-  return crypto.createHash("sha256").update(value).digest("hex");
+  return crypto
+    .createHash("sha256")
+    .update(value)
+    .digest("hex");
 }
 
 function sameSecret(a, b) {
@@ -76,6 +162,10 @@ function sameSecret(a, b) {
     crypto.timingSafeEqual(x, y)
   );
 }
+
+/* ======================================================
+   REQUEST BODY VALIDATION
+====================================================== */
 
 function parseBody(req) {
   let body = req.body;
@@ -104,7 +194,11 @@ function parseBody(req) {
     }
   }
 
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body)
+  ) {
     throw problem(
       400,
       "INVALID_CHECKOUT_BODY",
@@ -135,37 +229,92 @@ function parseBody(req) {
   return body;
 }
 
-export function getNextBillingDayUnixTimestamp(nowMs = Date.now()) {
+/* ======================================================
+   NEXT RECURRING BILLING DATE
+
+   Always the following calendar month's 10th.
+
+   January 1  -> February 10
+   January 10 -> February 10
+   January 31 -> February 10
+   December 5 -> January 10
+====================================================== */
+
+export function getNextBillingDayUnixTimestamp(
+  nowMs = Date.now()
+) {
   if (!Number.isFinite(nowMs)) {
     throw unavailable();
   }
 
-  const date = new Date(nowMs);
-  let month = date.getUTCMonth();
-
-  // Allow more than Stripe's minimum 48-hour trial window.
-  const minimum = nowMs + (48 * 60 * 60 + 5 * 60) * 1000;
-
-  let candidate = Date.UTC(
-    date.getUTCFullYear(),
-    month,
-    PROGRAM_RULES.regular.monthlyBillingDay,
-    14
+  return getFirstRegularRenewalUnixTimestamp(
+    new Date(nowMs)
   );
+}
 
-  while (candidate <= minimum) {
-    month += 1;
+/* ======================================================
+   CHECKOUT EXPIRATION WINDOW
 
-    candidate = Date.UTC(
-      date.getUTCFullYear(),
-      month,
-      PROGRAM_RULES.regular.monthlyBillingDay,
-      14
+   Prevent an unpaid checkout session from carrying
+   an outdated billing date into a new calendar month.
+====================================================== */
+
+function windowFor(ms) {
+  const trialEnd =
+    getNextBillingDayUnixTimestamp(ms);
+
+  const start = Math.floor(ms / 1000);
+
+  let end = start + 3600;
+
+  if (
+    getNextBillingDayUnixTimestamp(
+      end * 1000
+    ) !== trialEnd
+  ) {
+    let lo = start;
+
+    while (end - lo > 1) {
+      const mid = Math.floor(
+        (lo + end) / 2
+      );
+
+      if (
+        getNextBillingDayUnixTimestamp(
+          mid * 1000
+        ) === trialEnd
+      ) {
+        lo = mid;
+      } else {
+        end = mid;
+      }
+    }
+
+    end = lo;
+  }
+
+  /*
+   * Stripe requires a minimum checkout expiration
+   * window. Allow additional processing time.
+   */
+
+  if (end - start < 1920) {
+    throw problem(
+      409,
+      "CHECKOUT_MONTH_ROLLOVER",
+      "Please retry after midnight Eastern so your first renewal is scheduled correctly."
     );
   }
 
-  return Math.floor(candidate / 1000);
+  return {
+    trialEnd,
+    expiresAt: end,
+  };
 }
+
+/* ======================================================
+   WEBSITE ORIGIN
+====================================================== */
 
 function siteOrigin(env, live) {
   let url;
@@ -183,10 +332,17 @@ function siteOrigin(env, live) {
   const local =
     !live &&
     url.protocol === "http:" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    [
+      "localhost",
+      "127.0.0.1",
+      "[::1]",
+    ].includes(url.hostname);
 
   if (
-    (url.protocol !== "https:" && !local) ||
+    (
+      url.protocol !== "https:" &&
+      !local
+    ) ||
     url.username ||
     url.password
   ) {
@@ -196,13 +352,21 @@ function siteOrigin(env, live) {
   return url.origin;
 }
 
+/* ======================================================
+   VERIFY REQUEST ORIGIN
+====================================================== */
+
 function checkOrigin(req, origin) {
   const o = req.headers?.origin;
-  const site = req.headers?.["sec-fetch-site"];
+
+  const site =
+    req.headers?.["sec-fetch-site"];
 
   if (
     Array.isArray(o) ||
+
     Array.isArray(site) ||
+
     (
       o &&
       ![
@@ -211,10 +375,14 @@ function checkOrigin(req, origin) {
         "https://www.cardleorewards.com",
       ].includes(o)
     ) ||
+
     (
       !o &&
       site &&
-      !["same-origin", "none"].includes(site)
+      ![
+        "same-origin",
+        "none",
+      ].includes(site)
     )
   ) {
     throw problem(
@@ -225,17 +393,29 @@ function checkOrigin(req, origin) {
   }
 }
 
-function redirect(raw, fallback, origin, success = false) {
+/* ======================================================
+   SAFE CHECKOUT REDIRECTS
+====================================================== */
+
+function redirect(
+  raw,
+  fallback,
+  origin,
+  success = false
+) {
   let url;
 
   try {
     const value = text(raw);
 
-    if (/[\\\\r\n]/.test(value)) {
+    if (/[\\\r\n]/.test(value)) {
       throw new Error();
     }
 
-    url = new URL(value || fallback, origin);
+    url = new URL(
+      value || fallback,
+      origin
+    );
 
     if (
       url.origin !== origin ||
@@ -249,15 +429,32 @@ function redirect(raw, fallback, origin, success = false) {
   }
 
   if (success) {
-    url.searchParams.delete("membership");
-    url.searchParams.set("payment", "processing");
-    url.searchParams.set("session_id", "{CHECKOUT_SESSION_ID}");
+    url.searchParams.delete(
+      "membership"
+    );
+
+    url.searchParams.set(
+      "payment",
+      "processing"
+    );
+
+    url.searchParams.set(
+      "session_id",
+      "{CHECKOUT_SESSION_ID}"
+    );
   }
 
   return url
     .toString()
-    .replace(/%7BCHECKOUT_SESSION_ID%7D/g, "{CHECKOUT_SESSION_ID}");
+    .replace(
+      /%7BCHECKOUT_SESSION_ID%7D/g,
+      "{CHECKOUT_SESSION_ID}"
+    );
 }
+
+/* ======================================================
+   PRESERVE SIGNUP AND BILLING NOTES
+====================================================== */
 
 function notesDocument(row) {
   if (
@@ -266,7 +463,10 @@ function notesDocument(row) {
   ) {
     const intent = getSignupIntent(row);
 
-    if (!intent || intent.status !== "complete") {
+    if (
+      !intent ||
+      intent.status !== "complete"
+    ) {
       throw problem(
         409,
         "SIGNUP_SETUP_INCOMPLETE",
@@ -274,20 +474,29 @@ function notesDocument(row) {
       );
     }
 
-    if (intent.requestedMembershipType === "founder") {
+    if (
+      intent.requestedMembershipType ===
+      "founder"
+    ) {
       throw problem(
         409,
         "FOUNDER_CHECKOUT_REQUIRED",
         "Use founder checkout for the one-time lifetime package.",
         {
-          checkoutEndpoint: "/api/founders/create-checkout-session",
+          checkoutEndpoint:
+            "/api/founders/create-checkout-session",
         }
       );
     }
 
     return {
       prefix: SIGNUP_PREFIX,
-      document: JSON.parse(row.notes.slice(SIGNUP_PREFIX.length)),
+
+      document: JSON.parse(
+        row.notes.slice(
+          SIGNUP_PREFIX.length
+        )
+      ),
     };
   }
 
@@ -297,12 +506,17 @@ function notesDocument(row) {
   ) {
     try {
       const document = JSON.parse(
-        row.notes.slice(BILLING_PREFIX.length)
+        row.notes.slice(
+          BILLING_PREFIX.length
+        )
       );
 
       if (
         document.version !== 1 ||
-        !Object.hasOwn(document, "priorNotes")
+        !Object.hasOwn(
+          document,
+          "priorNotes"
+        )
       ) {
         throw new Error();
       }
@@ -318,6 +532,7 @@ function notesDocument(row) {
 
   return {
     prefix: BILLING_PREFIX,
+
     document: {
       version: 1,
       priorNotes: row.notes ?? null,
@@ -325,7 +540,14 @@ function notesDocument(row) {
   };
 }
 
-function validatedAttempt(document, owner) {
+/* ======================================================
+   VALIDATE STORED CHECKOUT ATTEMPT
+====================================================== */
+
+function validatedAttempt(
+  document,
+  owner
+) {
   const a = document.regularCheckout;
 
   if (a == null) {
@@ -334,20 +556,39 @@ function validatedAttempt(document, owner) {
 
   if (
     a.version !== 1 ||
+
     a.memberId !== owner ||
+
     !UUID.test(a.id || "") ||
+
     !Number.isSafeInteger(a.expiresAt) ||
+
     !Number.isSafeInteger(a.trialEnd) ||
-    !Number.isFinite(Date.parse(a.createdAt)) ||
-    !/^price_[A-Za-z0-9_]+$/.test(a.activationPriceId || "") ||
-    !/^price_[A-Za-z0-9_]+$/.test(a.monthlyPriceId || "") ||
+
+    !Number.isFinite(
+      Date.parse(a.createdAt)
+    ) ||
+
+    !/^price_[A-Za-z0-9_]+$/.test(
+      a.activationPriceId || ""
+    ) ||
+
+    !/^price_[A-Za-z0-9_]+$/.test(
+      a.monthlyPriceId || ""
+    ) ||
+
     (
       a.customerId !== null &&
-      !/^cus_[A-Za-z0-9_]+$/.test(a.customerId || "")
+      !/^cus_[A-Za-z0-9_]+$/.test(
+        a.customerId || ""
+      )
     ) ||
+
     (
       a.sessionId !== null &&
-      !/^cs_[A-Za-z0-9_]+$/.test(a.sessionId || "")
+      !/^cs_[A-Za-z0-9_]+$/.test(
+        a.sessionId || ""
+      )
     )
   ) {
     throw review();
@@ -356,22 +597,37 @@ function validatedAttempt(document, owner) {
   return a;
 }
 
+/* ======================================================
+   CREATE REGULAR CHECKOUT HANDLER
+====================================================== */
+
 export function createRegularCheckoutHandler({
   env = process.env,
 
   getClient = async () =>
-    (await import("../../lib/supabase-admin.js")).supabaseAdmin,
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
 
   authenticate = async req =>
-    (await import("../../lib/member-entitlements.js"))
-      .getAuthenticatedMember(req),
+    (
+      await import(
+        "../../lib/member-entitlements.js"
+      )
+    ).getAuthenticatedMember(req),
 
   getEntitlements = async id =>
-    (await import("../../lib/member-entitlements.js"))
-      .getMemberEntitlements(id),
+    (
+      await import(
+        "../../lib/member-entitlements.js"
+      )
+    ).getMemberEntitlements(id),
 
   getStripe = async key => {
-    const { default: Stripe } = await import("stripe");
+    const { default: Stripe } =
+      await import("stripe");
 
     return new Stripe(key, {
       apiVersion: "2025-02-24.acacia",
@@ -389,16 +645,25 @@ export function createRegularCheckoutHandler({
     }),
 
   now = () => Date.now(),
+
   makeId = () => crypto.randomUUID(),
+
   timeoutMs = 12000,
 } = {}) {
+
   if (
     !Number.isInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > 30000
   ) {
-    throw new TypeError("Invalid checkout timeout.");
+    throw new TypeError(
+      "Invalid checkout timeout."
+    );
   }
+
+  /* ====================================================
+     REQUEST TIMEOUT
+  ==================================================== */
 
   async function bounded(request) {
     let timer;
@@ -406,6 +671,7 @@ export function createRegularCheckoutHandler({
     try {
       return await Promise.race([
         Promise.resolve(request),
+
         new Promise((_, reject) => {
           timer = setTimeout(
             () => reject(unavailable()),
@@ -418,9 +684,15 @@ export function createRegularCheckoutHandler({
     }
   }
 
+  /* ====================================================
+     DATABASE REQUEST HELPERS
+  ==================================================== */
+
   async function execute(query) {
     return bounded(
-      query.abortSignal(AbortSignal.timeout(timeoutMs))
+      query.abortSignal(
+        AbortSignal.timeout(timeoutMs)
+      )
     );
   }
 
@@ -444,6 +716,10 @@ export function createRegularCheckoutHandler({
     return t;
   }
 
+  /* ====================================================
+     LOAD MEMBER ACCOUNT
+  ==================================================== */
+
   async function load(client, owner) {
     const row = await read(
       client
@@ -460,16 +736,29 @@ export function createRegularCheckoutHandler({
     return row;
   }
 
-  async function ownerContext(req, body, client) {
+  /* ====================================================
+     VERIFY ACCOUNT OWNERSHIP
+  ==================================================== */
+
+  async function ownerContext(
+    req,
+    body,
+    client
+  ) {
     let c;
 
     try {
-      c = await bounded(authenticate(req));
+      c = await bounded(
+        authenticate(req)
+      );
     } catch (error) {
       if (
         error?.name !== "MemberAccessError" ||
+
         error.status !== 401 ||
+
         req.headers?.authorization ||
+
         req.headers?.Authorization
       ) {
         if (
@@ -498,10 +787,15 @@ export function createRegularCheckoutHandler({
         body.id
       );
 
-      const email = text(body.email).toLowerCase();
+      const email =
+        text(body.email).toLowerCase();
+
       let rows;
 
-      if (candidateId && UUID.test(candidateId)) {
+      if (
+        candidateId &&
+        UUID.test(candidateId)
+      ) {
         rows = await read(
           client
             .from("signups")
@@ -516,7 +810,10 @@ export function createRegularCheckoutHandler({
             .select("*")
             .ilike(
               "email",
-              email.replace(/[\\%_]/g, "\\$&")
+              email.replace(
+                /[\\%_]/g,
+                "\\$&"
+              )
             )
             .limit(2)
         );
@@ -526,24 +823,33 @@ export function createRegularCheckoutHandler({
 
       if (
         !Array.isArray(rows) ||
+
         rows.length !== 1 ||
+
         !sameSecret(
           rows[0].password_hash,
           sha256(body.password)
         ) ||
+
         (
           email &&
-          text(rows[0].email).toLowerCase() !== email
+          text(rows[0].email)
+            .toLowerCase() !== email
         )
       ) {
         throw signIn();
       }
 
-      c = await bounded(getEntitlements(rows[0].id));
+      c = await bounded(
+        getEntitlements(rows[0].id)
+      );
     }
 
     if (
-      !UUID.test(c?.member?.id || "") ||
+      !UUID.test(
+        c?.member?.id || ""
+      ) ||
+
       c.entitlements?.canAccessPortal !== true
     ) {
       throw signIn();
@@ -560,7 +866,9 @@ export function createRegularCheckoutHandler({
     ) {
       if (
         body[key] != null &&
-        text(body[key]).toLowerCase() !== c.member.id
+
+        text(body[key]).toLowerCase()
+          !== c.member.id
       ) {
         throw problem(
           403,
@@ -572,6 +880,7 @@ export function createRegularCheckoutHandler({
 
     if (
       body.email != null &&
+
       text(body.email).toLowerCase() !==
         text(c.member.email).toLowerCase()
     ) {
@@ -584,6 +893,10 @@ export function createRegularCheckoutHandler({
 
     return c;
   }
+
+  /* ====================================================
+     SAVE DURABLE CHECKOUT ATTEMPT
+  ==================================================== */
 
   async function saveAttempt(
     client,
@@ -607,8 +920,11 @@ export function createRegularCheckoutHandler({
       .from("signups")
       .update({
         ...fields,
+
         notes,
-        updated_at: new Date(current()).toISOString(),
+
+        updated_at:
+          new Date(current()).toISOString(),
       })
       .eq("id", row.id);
 
@@ -623,7 +939,10 @@ export function createRegularCheckoutHandler({
 
     if (result.error) {
       if (
-        ["42703", "PGRST204"].includes(result.error.code)
+        [
+          "42703",
+          "PGRST204",
+        ].includes(result.error.code)
       ) {
         throw problem(
           503,
@@ -635,60 +954,126 @@ export function createRegularCheckoutHandler({
       throw unavailable();
     }
 
-    return result.data || load(client, row.id);
+    return (
+      result.data ||
+      load(client, row.id)
+    );
   }
 
-  function validatePrice(p, priceId, recurring, live) {
+  /* ====================================================
+     VERIFY STRIPE PRICE CONFIGURATION
+  ==================================================== */
+
+  function validatePrice(
+    p,
+    priceId,
+    recurring,
+    live,
+    amount = recurring
+      ? MONTHLY_CENTS
+      : ENROLLMENT_CENTS
+  ) {
     if (
       !p ||
+
       p.id !== priceId ||
+
       p.active !== true ||
+
       p.livemode !== live ||
+
       p.currency !== PROGRAM_RULES.currency ||
-      p.unit_amount !==
-        (recurring ? MONTHLY_CENTS : ENROLLMENT_CENTS) ||
+
+      p.unit_amount !== amount ||
+
+      p.transform_quantity != null ||
+
       p.billing_scheme !== "per_unit" ||
+
       (
         recurring
           ? (
-            p.type !== "recurring" ||
-            p.recurring?.interval !== "month" ||
-            p.recurring?.interval_count !== 1
-          )
+              p.type !== "recurring" ||
+
+              p.recurring?.interval !== "month" ||
+
+              p.recurring?.interval_count !== 1
+            )
           : (
-            p.type !== "one_time" ||
-            p.recurring != null
-          )
+              p.type !== "one_time" ||
+
+              p.recurring != null
+            )
       )
     ) {
       throw problem(
         503,
         "MEMBERSHIP_PRICE_MISMATCH",
-        "Configure a one-time $25 enrollment price and a recurring $20 monthly USD price."
+        "Configure $25 activation, $20 first month (both one-time), and $20 recurring monthly USD prices."
       );
     }
   }
 
+  /* ====================================================
+     STRIPE METADATA
+  ==================================================== */
+
   function metadataFor(owner, attempt) {
     return {
       signup_id: owner,
+
       member_id: owner,
+
       cardleo_membership_type: "regular",
+
       source: "card-leo-rewards",
+
       membership: "card-leo-rewards",
-      activation_fee_amount: String(ENROLLMENT_CENTS / 100),
-      monthly_fee_amount: String(MONTHLY_CENTS / 100),
-      billing_day: String(
-        PROGRAM_RULES.regular.monthlyBillingDay
-      ),
-      first_monthly_charge_date: new Date(
-        attempt.trialEnd * 1000
-      ).toISOString().slice(0, 10),
-      growth_pool_contribution_amount: "2.00",
-      growth_pool_trigger: "each_paid_monthly_period",
-      growth_pool_handled_by: "webhook",
+
+      initial_payment_kind:
+        "initial_membership",
+
+      first_month_amount:
+        String(FIRST / 100),
+
+      initial_charge_amount:
+        String(INITIAL / 100),
+
+      checkout_attempt_id:
+        attempt.id,
+
+      activation_fee_amount:
+        String(ENROLLMENT_CENTS / 100),
+
+      monthly_fee_amount:
+        String(MONTHLY_CENTS / 100),
+
+      billing_day:
+        String(
+          PROGRAM_RULES.regular.monthlyBillingDay
+        ),
+
+      first_monthly_charge_date:
+        new Date(
+          attempt.trialEnd * 1000
+        )
+          .toISOString()
+          .slice(0, 10),
+
+      growth_pool_contribution_amount:
+        "2.00",
+
+      growth_pool_trigger:
+        "each_paid_monthly_period",
+
+      growth_pool_handled_by:
+        "webhook",
     };
   }
+
+  /* ====================================================
+     VERIFY STRIPE CUSTOMER
+  ==================================================== */
 
   function assertCustomer(
     customer,
@@ -703,20 +1088,29 @@ export function createRegularCheckoutHandler({
 
     if (
       !customer ||
+
       customer.id !== customerId ||
+
       customer.deleted ||
+
       customer.livemode !== live ||
-      ids.some(v => v !== owner)
+
+      ids.some(value => value !== owner)
     ) {
       throw review();
     }
   }
 
+  /* ====================================================
+     VERIFY STRIPE CHECKOUT SESSION
+  ==================================================== */
+
   function assertSession(
     session,
     owner,
     customerId,
-    live
+    live,
+    expected = INITIAL
   ) {
     const ids = [
       session?.metadata?.signup_id,
@@ -725,25 +1119,49 @@ export function createRegularCheckoutHandler({
 
     if (
       !session ||
-      !/^cs_[A-Za-z0-9_]+$/.test(session.id || "") ||
+
+      !/^cs_[A-Za-z0-9_]+$/.test(
+        session.id || ""
+      ) ||
+
       session.object !== "checkout.session" ||
+
       session.mode !== "subscription" ||
+
       session.currency !== PROGRAM_RULES.currency ||
+
       session.livemode !== live ||
-      session.amount_total !== ENROLLMENT_CENTS ||
-      !Number.isSafeInteger(session.expires_at) ||
-      objectId(session.customer) !== customerId ||
-      session.client_reference_id !== owner ||
+
+      session.amount_total !== expected ||
+
+      !Number.isSafeInteger(
+        session.expires_at
+      ) ||
+
+      objectId(session.customer)
+        !== customerId ||
+
+      session.client_reference_id
+        !== owner ||
+
       !ids.length ||
-      ids.some(v => v !== owner) ||
+
+      ids.some(value => value !== owner) ||
+
       (
         session.metadata?.cardleo_membership_type &&
-        session.metadata.cardleo_membership_type !== "regular"
+
+        session.metadata.cardleo_membership_type
+          !== "regular"
       )
     ) {
       throw review();
     }
   }
+
+  /* ====================================================
+     CHECKOUT RESPONSE
+  ==================================================== */
 
   function checkoutResponse(
     res,
@@ -752,13 +1170,17 @@ export function createRegularCheckoutHandler({
     customerId,
     trialEnd
   ) {
-    const completed = session.status === "complete";
+    const completed =
+      session.status === "complete";
+
     let url = null;
 
     if (!completed) {
       if (
         session.status !== "open" ||
-        session.expires_at * 1000 <= current()
+
+        session.expires_at * 1000
+          <= current()
       ) {
         throw review();
       }
@@ -773,8 +1195,12 @@ export function createRegularCheckoutHandler({
 
       if (
         parsed.protocol !== "https:" ||
-        parsed.hostname !== "checkout.stripe.com" ||
+
+        parsed.hostname !==
+          "checkout.stripe.com" ||
+
         parsed.username ||
+
         parsed.password
       ) {
         throw review();
@@ -785,70 +1211,122 @@ export function createRegularCheckoutHandler({
 
     return res.status(200).json({
       success: true,
+
       ok: true,
+
       message: completed
         ? "Checkout completed. Payment verification is pending."
         : "Stripe Checkout session created.",
 
       checkout_url: url,
+
       checkoutUrl: url,
+
       url,
 
       session_id: session.id,
+
       sessionId: session.id,
 
       stripe_customer_id: customerId,
+
       signup_id: owner,
 
       pricing: {
-        activationFee: ENROLLMENT_CENTS / 100,
-        monthlyFee: MONTHLY_CENTS / 100,
-        billingDay: PROGRAM_RULES.regular.monthlyBillingDay,
+        firstMonth:
+          FIRST / 100,
+
+        totalDueToday:
+          INITIAL / 100,
+
+        activationFee:
+          ENROLLMENT_CENTS / 100,
+
+        monthlyFee:
+          MONTHLY_CENTS / 100,
+
+        billingDay:
+          PROGRAM_RULES.regular.monthlyBillingDay,
+
         currency: "USD",
       },
 
-      activation_fee_amount: ENROLLMENT_CENTS / 100,
-      monthly_fee_amount: MONTHLY_CENTS / 100,
-      billing_day: PROGRAM_RULES.regular.monthlyBillingDay,
+      initial_charge_amount:
+        INITIAL / 100,
 
-      first_monthly_charge_date: trialEnd
-        ? new Date(trialEnd * 1000).toISOString().slice(0, 10)
-        : session.metadata?.first_monthly_charge_date || null,
+      first_month_amount:
+        FIRST / 100,
+
+      activation_fee_amount:
+        ENROLLMENT_CENTS / 100,
+
+      monthly_fee_amount:
+        MONTHLY_CENTS / 100,
+
+      billing_day:
+        PROGRAM_RULES.regular.monthlyBillingDay,
+
+      first_monthly_charge_date:
+        trialEnd
+          ? new Date(trialEnd * 1000)
+              .toISOString()
+              .slice(0, 10)
+          : session.metadata
+              ?.first_monthly_charge_date || null,
 
       billing_note:
-        "$25 enrollment now. $20 monthly begins on the next eligible 10th.",
+        "$45 at signup ($25 activation + $20 first month). $20 monthly starting on the 10th of the following month.",
 
-      paymentVerificationPending: completed,
+      paymentVerificationPending:
+        completed,
 
       provisioning: {
         activatedAtCheckout: false,
+
         activationHandledByWebhook: true,
+
         accessPerksHandledByWebhook: true,
+
         growthPoolHandledByWebhook: true,
       },
     });
   }
 
-  async function subscriptionsExist(stripe, customerId) {
-    // Any existing subscription requires its own invoice/reactivation workflow.
-    // Failure or ambiguous pagination must not become permission to bill again.
+  /* ====================================================
+     PREVENT DUPLICATE SUBSCRIPTIONS
+  ==================================================== */
+
+  async function subscriptionsExist(
+    stripe,
+    customerId
+  ) {
     const list = await bounded(
       stripe.subscriptions.list({
         customer: customerId,
+
         status: "all",
+
         limit: 100,
       })
     );
 
     if (
       !Array.isArray(list.data) ||
+
       typeof list.has_more !== "boolean"
     ) {
       throw review();
     }
 
-    return list.has_more || list.data.length > 0;
+    return (
+      list.has_more ||
+      list.data.length > 0
+    );
   }
+
+  /* ====================================================
+     MAIN CHECKOUT HANDLER
+  ==================================================== */
 
   return async function handler(req, res) {
     res.setHeader(
@@ -862,29 +1340,49 @@ export function createRegularCheckoutHandler({
     );
 
     res.setHeader("Pragma", "no-cache");
+
     res.setHeader("Expires", "0");
 
     let stage = "request";
 
+    /* ==================================================
+       SAFE ERROR LOGGING
+    ================================================== */
+
     function fail(error) {
-      // Log only application codes and fixed stage names. No customer details,
-      // request bodies, credentials, notes, or raw provider errors.
-      console.warn("cardleo_regular_checkout_failed", {
-        stage,
-        code: error.code,
-        status: error.status,
-      });
+      console.warn(
+        "cardleo_regular_checkout_failed",
+        {
+          stage,
+
+          code: error.code,
+
+          status: error.status,
+        }
+      );
+
       return res.status(error.status).json({
         success: false,
+
         ok: false,
+
         code: error.code,
+
         error: error.code.toLowerCase(),
+
         message: error.message,
-        ...(error.details
-          ? { details: error.details }
-          : {}),
+
+        ...(
+          error.details
+            ? { details: error.details }
+            : {}
+        ),
       });
     }
+
+    /* ==================================================
+       REQUIRE POST
+    ================================================== */
 
     if (req.method !== "POST") {
       res.setHeader("Allow", "POST");
@@ -899,8 +1397,15 @@ export function createRegularCheckoutHandler({
     }
 
     try {
+      /* ================================================
+         RATE LIMIT
+      ================================================ */
+
       stage = "rate_limit";
-      const limit = await bounded(rateLimit(req, res));
+
+      const limit = await bounded(
+        rateLimit(req, res)
+      );
 
       if (res.writableEnded) {
         return;
@@ -914,16 +1419,41 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      /* ================================================
+         REQUEST VALIDATION
+      ================================================ */
+
       stage = "request_validation";
+
       const body = parseBody(req);
-      const client = await bounded(getClient());
+
+      const client = await bounded(
+        getClient()
+      );
+
+      /* ================================================
+         ACCOUNT VERIFICATION
+      ================================================ */
+
       stage = "account_verification";
-      const context = await ownerContext(req, body, client);
+
+      const context = await ownerContext(
+        req,
+        body,
+        client
+      );
+
       const owner = context.member.id;
+
+      /* ================================================
+         PROTECT LIFETIME FOUNDERS
+      ================================================ */
 
       if (
         context.entitlements.isLifetimeFounder ||
-        context.entitlements.membershipType === "founder"
+
+        context.entitlements.membershipType
+          === "founder"
       ) {
         throw problem(
           409,
@@ -932,11 +1462,22 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      /* ================================================
+         LOAD SIGNUP RECORD
+      ================================================ */
+
       stage = "signup_record";
+
       let row = await load(client, owner);
+
       let container = notesDocument(row);
 
+      /* ================================================
+         CHECK FOUNDER RESERVATIONS
+      ================================================ */
+
       stage = "founder_reservation";
+
       const founder = await read(
         client
           .from("clr_founder_reservations")
@@ -958,7 +1499,12 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      /* ================================================
+         FINANCIAL CONFIGURATION
+      ================================================ */
+
       stage = "program_configuration";
+
       const c = await read(
         client
           .from("clr_program_configuration")
@@ -969,7 +1515,9 @@ export function createRegularCheckoutHandler({
           .maybeSingle()
       );
 
-      if (c?.financial_processing_enabled !== true) {
+      if (
+        c?.financial_processing_enabled !== true
+      ) {
         throw problem(
           503,
           "CHECKOUT_DISABLED",
@@ -977,13 +1525,25 @@ export function createRegularCheckoutHandler({
         );
       }
 
-      const key = text(env.STRIPE_SECRET_KEY);
-      const match = /^(?:sk|rk)_(test|live)_.+$/.exec(key);
+      /* ================================================
+         VERIFY STRIPE ENVIRONMENT
+      ================================================ */
+
+      const key = text(
+        env.STRIPE_SECRET_KEY
+      );
+
+      const match =
+        /^(?:sk|rk)_(test|live)_.+$/.exec(key);
 
       if (
         !match ||
-        typeof c.expected_stripe_livemode !== "boolean" ||
-        (match[1] === "live") !== c.expected_stripe_livemode
+
+        typeof c.expected_stripe_livemode
+          !== "boolean" ||
+
+        (match[1] === "live") !==
+          c.expected_stripe_livemode
       ) {
         throw problem(
           503,
@@ -999,13 +1559,24 @@ export function createRegularCheckoutHandler({
 
       checkOrigin(req, origin);
 
+      /* ================================================
+         PREVENT DUPLICATE ACTIVATION FEES
+
+         Check both legacy $25 enrollment and
+         new $45 initial membership payments.
+      ================================================ */
+
       stage = "payment_history";
+
       const enrollments = await read(
         client
           .from("clr_payments")
           .select("id")
           .eq("signup_id", owner)
-          .eq("payment_kind", "enrollment")
+          .in("payment_kind", [
+            "enrollment",
+            "initial_membership",
+          ])
           .in("status", [
             "paid",
             "partially_refunded",
@@ -1021,11 +1592,20 @@ export function createRegularCheckoutHandler({
 
       if (
         enrollments.length ||
+
         text(row.stripe_subscription_id) ||
+
         row.activation_fee_paid === true ||
+
         row.activation_paid_at ||
-        ["paid", "current", "active"].includes(
-          text(row.payment_status).toLowerCase()
+
+        [
+          "paid",
+          "current",
+          "active",
+        ].includes(
+          text(row.payment_status)
+            .toLowerCase()
         )
       ) {
         throw problem(
@@ -1033,43 +1613,107 @@ export function createRegularCheckoutHandler({
           "MEMBERSHIP_BILLING_ACTION_REQUIRED",
           "Enrollment or subscription history exists. Use billing/reactivation instead of paying enrollment again.",
           {
-            redirectTo: "/portal/billing.html",
+            redirectTo:
+              "/portal/billing.html",
           }
         );
       }
 
+      /* ================================================
+         INITIALIZE STRIPE
+      ================================================ */
+
       stage = "stripe_initialization";
-      const stripe = await bounded(getStripe(key));
+
+      const stripe = await bounded(
+        getStripe(key)
+      );
 
       const activationId = text(
         env.CARDLEO_ACTIVATION_PRICE_ID
+      );
+
+      const firstId = text(
+        env.CARDLEO_FIRST_MONTH_PRICE_ID
       );
 
       const monthlyId = text(
         env.CARDLEO_MONTHLY_PRICE_ID
       );
 
+      /* ================================================
+         REQUIRE THREE DISTINCT STRIPE PRICES
+      ================================================ */
+
       if (
-        !/^price_[A-Za-z0-9_]+$/.test(activationId) ||
-        !/^price_[A-Za-z0-9_]+$/.test(monthlyId) ||
-        activationId === monthlyId
+        !/^price_[A-Za-z0-9_]+$/.test(
+          activationId
+        ) ||
+
+        !/^price_[A-Za-z0-9_]+$/.test(
+          monthlyId
+        ) ||
+
+        !/^price_[A-Za-z0-9_]+$/.test(
+          firstId
+        ) ||
+
+        new Set([
+          activationId,
+          firstId,
+          monthlyId,
+        ]).size !== 3 ||
+
+        INITIAL !== 4500 ||
+
+        FIRST !== 2000 ||
+
+        MONTHLY_CENTS !== 2000 ||
+
+        ENROLLMENT_CENTS !== 2500
       ) {
         throw problem(
           503,
           "STRIPE_PRICE_NOT_CONFIGURED",
-          "The enrollment and monthly prices must be configured."
+          "Configure all three regular Stripe prices and program rules."
         );
       }
 
+      /* ================================================
+         RETRIEVE STRIPE PRICE OBJECTS
+      ================================================ */
+
       stage = "stripe_prices";
+
       const prices = await Promise.allSettled([
-        bounded(stripe.prices.retrieve(activationId)),
-        bounded(stripe.prices.retrieve(monthlyId)),
+        bounded(
+          stripe.prices.retrieve(
+            activationId
+          )
+        ),
+
+        bounded(
+          stripe.prices.retrieve(
+            monthlyId
+          )
+        ),
+
+        bounded(
+          stripe.prices.retrieve(
+            firstId
+          )
+        ),
       ]);
 
-      if (prices.some(p => p.status !== "fulfilled")) {
+      if (
+        prices.some(
+          p => p.status !== "fulfilled"
+        )
+      ) {
         throw unavailable();
       }
+
+      /* $25 one-time activation */
 
       validatePrice(
         prices[0].value,
@@ -1078,6 +1722,8 @@ export function createRegularCheckoutHandler({
         c.expected_stripe_livemode
       );
 
+      /* $20 recurring monthly subscription */
+
       validatePrice(
         prices[1].value,
         monthlyId,
@@ -1085,7 +1731,22 @@ export function createRegularCheckoutHandler({
         c.expected_stripe_livemode
       );
 
+      /* $20 first month one-time charge */
+
+      validatePrice(
+        prices[2].value,
+        firstId,
+        false,
+        c.expected_stripe_livemode,
+        FIRST
+      );
+
+      /* ================================================
+         STORED CHECKOUT
+      ================================================ */
+
       stage = "stored_checkout";
+
       let attempt = validatedAttempt(
         container.document,
         owner
@@ -1098,7 +1759,9 @@ export function createRegularCheckoutHandler({
 
       if (customerId) {
         const customer = await bounded(
-          stripe.customers.retrieve(customerId)
+          stripe.customers.retrieve(
+            customerId
+          )
         );
 
         assertCustomer(
@@ -1110,14 +1773,22 @@ export function createRegularCheckoutHandler({
 
         if (
           row.stripe_customer_id &&
+
           row.stripe_customer_id !== customerId
         ) {
           throw review();
         }
       }
 
-      // Preserve existing saved hosted sessions before considering a new one.
+      /* ================================================
+         EXISTING CHECKOUT SESSION
+
+         Never create a second payment when an
+         unresolved checkout already exists.
+      ================================================ */
+
       stage = "existing_checkout";
+
       const existingId =
         attempt?.sessionId ||
         text(row.stripe_checkout_session_id);
@@ -1128,21 +1799,73 @@ export function createRegularCheckoutHandler({
         }
 
         const existing = await bounded(
-          stripe.checkout.sessions.retrieve(existingId)
+          stripe.checkout.sessions.retrieve(
+            existingId
+          )
         );
 
         assertSession(
           existing,
           owner,
           customerId,
-          c.expected_stripe_livemode
+          c.expected_stripe_livemode,
+
+          existing.amount_total === ENROLLMENT_CENTS
+            ? ENROLLMENT_CENTS
+            : INITIAL
         );
 
         if (existing.id !== existingId) {
           throw review();
         }
 
-        if (["open", "complete"].includes(existing.status)) {
+        if (
+          ["open", "complete"].includes(
+            existing.status
+          )
+        ) {
+          /*
+           * An old $25 checkout must never be
+           * presented as a new $45 purchase.
+           */
+
+          if (
+            existing.amount_total !== INITIAL ||
+
+            !attempt ||
+
+            attempt.sessionId !== existing.id ||
+
+            existing.metadata?.checkout_attempt_id
+              !== attempt.id ||
+
+            attempt.firstMonthPriceId !== firstId ||
+
+            attempt.activationPriceId
+              !== activationId ||
+
+            attempt.monthlyPriceId !== monthlyId ||
+
+            existing.expires_at
+              !== attempt.expiresAt ||
+
+            attempt.trialEnd !==
+              getNextBillingDayUnixTimestamp(
+                Date.parse(attempt.createdAt)
+              ) ||
+
+            (
+              existing.status === "open" &&
+
+              attempt.trialEnd !==
+                getNextBillingDayUnixTimestamp(
+                  current()
+                )
+            )
+          ) {
+            throw review();
+          }
+
           return checkoutResponse(
             res,
             existing,
@@ -1154,12 +1877,14 @@ export function createRegularCheckoutHandler({
 
         if (
           existing.status !== "expired" ||
+
           existing.payment_status !== "unpaid"
         ) {
           throw review();
         }
 
         attempt = null;
+
       } else if (
         attempt &&
         attempt.expiresAt * 1000 <= current()
@@ -1167,9 +1892,17 @@ export function createRegularCheckoutHandler({
         throw review();
       }
 
+      /* ================================================
+         CHECK FOR EXISTING SUBSCRIPTIONS
+      ================================================ */
+
       if (
         customerId &&
-        await subscriptionsExist(stripe, customerId)
+
+        await subscriptionsExist(
+          stripe,
+          customerId
+        )
       ) {
         throw problem(
           409,
@@ -1178,7 +1911,12 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      /* ================================================
+         CREATE DURABLE CHECKOUT ATTEMPT
+      ================================================ */
+
       stage = "checkout_attempt";
+
       if (!attempt) {
         const attemptId = makeId();
 
@@ -1186,35 +1924,51 @@ export function createRegularCheckoutHandler({
           throw unavailable();
         }
 
+        const started = current();
+
         attempt = {
           version: 1,
+
           id: attemptId,
+
           memberId: owner,
-          createdAt: new Date(current()).toISOString(),
-          expiresAt: Math.floor(current() / 1000) + 3600,
-          trialEnd: getNextBillingDayUnixTimestamp(current()),
+
+          createdAt:
+            new Date(started).toISOString(),
+
+          ...windowFor(started),
+
+          firstMonthPriceId: firstId,
 
           activationPriceId: activationId,
+
           monthlyPriceId: monthlyId,
 
           customerId,
+
           sessionId: null,
+
           origin,
 
           successUrl: redirect(
             body.success_url ||
-              body.successUrl ||
-              env.CARDLEO_SUCCESS_URL,
+            body.successUrl ||
+            env.CARDLEO_SUCCESS_URL,
+
             "/thank-you.html",
+
             origin,
+
             true
           ),
 
           cancelUrl: redirect(
             body.cancel_url ||
-              body.cancelUrl ||
-              env.CARDLEO_CANCEL_URL,
+            body.cancelUrl ||
+            env.CARDLEO_CANCEL_URL,
+
             "/signup.html?payment=cancelled",
+
             origin
           ),
 
@@ -1223,7 +1977,11 @@ export function createRegularCheckoutHandler({
 
             name:
               text(row.full_name) ||
-              [row.first_name, row.last_name]
+
+              [
+                row.first_name,
+                row.last_name,
+              ]
                 .filter(Boolean)
                 .join(" "),
 
@@ -1233,11 +1991,18 @@ export function createRegularCheckoutHandler({
 
         row = await saveAttempt(
           client,
+
           row,
+
           container,
+
           attempt,
+
           existingId
-            ? { stripe_checkout_session_id: null }
+            ? {
+                stripe_checkout_session_id:
+                  null,
+              }
             : {}
         );
 
@@ -1253,19 +2018,45 @@ export function createRegularCheckoutHandler({
         }
       }
 
+      /* ================================================
+         CONFIRM CHECKOUT ATTEMPT IS STILL VALID
+      ================================================ */
+
       if (
-        attempt.activationPriceId !== activationId ||
+        attempt.firstMonthPriceId !== firstId ||
+
+        attempt.trialEnd !==
+          getNextBillingDayUnixTimestamp(
+            current()
+          ) ||
+
+        attempt.trialEnd !==
+          getNextBillingDayUnixTimestamp(
+            attempt.expiresAt * 1000
+          ) ||
+
+        attempt.activationPriceId
+          !== activationId ||
+
         attempt.monthlyPriceId !== monthlyId ||
+
         attempt.origin !== origin ||
+
         attempt.expiresAt * 1000 - current() <
           31 * 60 * 1000 ||
+
         attempt.trialEnd * 1000 - current() <
           48 * 60 * 60 * 1000
       ) {
         throw review();
       }
 
+      /* ================================================
+         CREATE OR REUSE STRIPE CUSTOMER
+      ================================================ */
+
       stage = "stripe_customer";
+
       customerId =
         attempt.customerId ||
         text(row.stripe_customer_id) ||
@@ -1277,20 +2068,34 @@ export function createRegularCheckoutHandler({
             {
               email: attempt.contact.email,
 
-              ...(attempt.contact.name
-                ? { name: attempt.contact.name }
-                : {}),
+              ...(
+                attempt.contact.name
+                  ? {
+                      name:
+                        attempt.contact.name,
+                    }
+                  : {}
+              ),
 
-              ...(attempt.contact.phone
-                ? { phone: attempt.contact.phone }
-                : {}),
+              ...(
+                attempt.contact.phone
+                  ? {
+                      phone:
+                        attempt.contact.phone,
+                    }
+                  : {}
+              ),
 
               metadata: {
                 signup_id: owner,
+
                 member_id: owner,
-                source: "card-leo-rewards",
+
+                source:
+                  "card-leo-rewards",
               },
             },
+
             {
               idempotencyKey:
                 `cardleo-customer:${owner}:${attempt.id}`,
@@ -1299,7 +2104,9 @@ export function createRegularCheckoutHandler({
         );
 
         if (
-          !/^cus_[A-Za-z0-9_]+$/.test(customer?.id || "")
+          !/^cus_[A-Za-z0-9_]+$/.test(
+            customer?.id || ""
+          )
         ) {
           throw review();
         }
@@ -1311,18 +2118,26 @@ export function createRegularCheckoutHandler({
           c.expected_stripe_livemode
         );
 
+        const createdFor = attempt.id;
+
         attempt = {
           ...attempt,
+
           customerId: customer.id,
         };
 
         row = await saveAttempt(
           client,
+
           row,
+
           container,
+
           attempt,
+
           {
-            stripe_customer_id: customer.id,
+            stripe_customer_id:
+              customer.id,
           }
         );
 
@@ -1337,13 +2152,27 @@ export function createRegularCheckoutHandler({
 
         if (
           !customerId ||
+
+          attempt.id !== createdFor ||
+
+          customerId !== customer.id ||
+
           customerId !== row.stripe_customer_id
         ) {
           throw review();
         }
       }
 
-      if (await subscriptionsExist(stripe, customerId)) {
+      /* ================================================
+         FINAL SUBSCRIPTION CHECK
+      ================================================ */
+
+      if (
+        await subscriptionsExist(
+          stripe,
+          customerId
+        )
+      ) {
         throw problem(
           409,
           "EXISTING_SUBSCRIPTION_REQUIRES_ACTION",
@@ -1351,9 +2180,10 @@ export function createRegularCheckoutHandler({
         );
       }
 
-      // Recheck after saving the durable regular-attempt marker.
-      // File 17 checks that marker after reserving its founder seat.
-      // This ordering prevents the two checkout types from starting together.
+      /* ================================================
+         FINAL FOUNDER RESERVATION CHECK
+      ================================================ */
+
       const latestFounder = await read(
         client
           .from("clr_founder_reservations")
@@ -1375,68 +2205,145 @@ export function createRegularCheckoutHandler({
         );
       }
 
+      /* ================================================
+         CREATE STRIPE CHECKOUT SESSION
+
+         INITIAL PAYMENT:
+
+         $20 first month
+         $25 activation
+         $0 recurring line until next billing date
+
+         TOTAL DUE TODAY: $45
+
+         FUTURE PAYMENT:
+
+         $20 recurring on the following month's 10th
+      ================================================ */
+
       stage = "stripe_checkout_session";
-      const metadata = metadataFor(owner, attempt);
+
+      const metadata = metadataFor(
+        owner,
+        attempt
+      );
 
       const session = attempt.sessionId
+
         ? await bounded(
-          stripe.checkout.sessions.retrieve(
-            attempt.sessionId
+            stripe.checkout.sessions.retrieve(
+              attempt.sessionId
+            )
           )
-        )
+
         : await bounded(
-          stripe.checkout.sessions.create(
-            {
-              mode: "subscription",
-              customer: customerId,
-              client_reference_id: owner,
+            stripe.checkout.sessions.create(
+              {
+                mode: "subscription",
 
-              payment_method_types: ["card"],
+                customer: customerId,
 
-              line_items: [
-                {
-                  price: attempt.monthlyPriceId,
-                  quantity: 1,
-                },
-                {
-                  price: attempt.activationPriceId,
-                  quantity: 1,
-                },
-              ],
+                client_reference_id: owner,
 
-              payment_method_collection: "always",
-              allow_promotion_codes: false,
+                payment_method_types: [
+                  "card",
+                ],
 
-              automatic_tax: {
-                enabled: false,
-              },
+                line_items: [
+                  /*
+                   * $20 one-time first month.
+                   */
 
-              success_url: attempt.successUrl,
-              cancel_url: attempt.cancelUrl,
-              expires_at: attempt.expiresAt,
+                  {
+                    price:
+                      attempt.firstMonthPriceId,
 
-              subscription_data: {
-                trial_end: attempt.trialEnd,
-
-                trial_settings: {
-                  end_behavior: {
-                    missing_payment_method: "cancel",
+                    quantity: 1,
                   },
+
+                  /*
+                   * $20 recurring monthly.
+                   *
+                   * Delayed until the following
+                   * calendar month's 10th.
+                   */
+
+                  {
+                    price:
+                      attempt.monthlyPriceId,
+
+                    quantity: 1,
+                  },
+
+                  /*
+                   * $25 one-time activation.
+                   */
+
+                  {
+                    price:
+                      attempt.activationPriceId,
+
+                    quantity: 1,
+                  },
+                ],
+
+                payment_method_collection:
+                  "always",
+
+                allow_promotion_codes:
+                  false,
+
+                automatic_tax: {
+                  enabled: false,
+                },
+
+                success_url:
+                  attempt.successUrl,
+
+                cancel_url:
+                  attempt.cancelUrl,
+
+                expires_at:
+                  attempt.expiresAt,
+
+                subscription_data: {
+                  /*
+                   * The first month is collected
+                   * immediately as a one-time item.
+                   *
+                   * Only the recurring subscription
+                   * charge is delayed.
+                   */
+
+                  trial_end:
+                    attempt.trialEnd,
+
+                  trial_settings: {
+                    end_behavior: {
+                      missing_payment_method:
+                        "cancel",
+                    },
+                  },
+
+                  metadata,
                 },
 
                 metadata,
               },
 
-              metadata,
-            },
-            {
-              idempotencyKey:
-                `cardleo-regular-checkout:${owner}:${attempt.id}`,
-            }
-          )
-        );
+              {
+                idempotencyKey:
+                  `cardleo-regular-checkout:${owner}:${attempt.id}`,
+              }
+            )
+          );
+
+      /* ================================================
+         VERIFY STRIPE CREATED A $45 SESSION
+      ================================================ */
 
       stage = "stripe_checkout_verification";
+
       assertSession(
         session,
         owner,
@@ -1444,23 +2351,45 @@ export function createRegularCheckoutHandler({
         c.expected_stripe_livemode
       );
 
-      if (session.expires_at !== attempt.expiresAt) {
+      if (
+        session.expires_at !==
+          attempt.expiresAt ||
+
+        session.metadata?.checkout_attempt_id
+          !== attempt.id ||
+
+        (
+          attempt.sessionId &&
+          attempt.sessionId !== session.id
+        )
+      ) {
         throw review();
       }
 
+      /* ================================================
+         SAVE STRIPE CHECKOUT SESSION
+      ================================================ */
+
       stage = "checkout_persistence";
+
       attempt = {
         ...attempt,
+
         sessionId: session.id,
       };
 
       row = await saveAttempt(
         client,
+
         row,
+
         container,
+
         attempt,
+
         {
-          stripe_checkout_session_id: session.id,
+          stripe_checkout_session_id:
+            session.id,
         }
       );
 
@@ -1471,29 +2400,47 @@ export function createRegularCheckoutHandler({
 
       if (
         saved?.sessionId !== session.id ||
-        row.stripe_checkout_session_id !== session.id
+
+        row.stripe_checkout_session_id !==
+          session.id
       ) {
         throw review();
       }
 
+      /* ================================================
+         RETURN VERIFIED CHECKOUT SESSION
+      ================================================ */
+
       return checkoutResponse(
         res,
+
         session,
+
         owner,
+
         customerId,
+
         saved.trialEnd
       );
+
     } catch (error) {
       const safeError =
         error instanceof BillingCheckoutError
           ? error
           : unavailable();
 
-      if (!res.headersSent && !res.writableEnded) {
+      if (
+        !res.headersSent &&
+        !res.writableEnded
+      ) {
         return fail(safeError);
       }
     }
   };
 }
+
+/* ======================================================
+   DEFAULT EXPORT
+====================================================== */
 
 export default createRegularCheckoutHandler();

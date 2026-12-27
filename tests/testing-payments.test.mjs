@@ -1,12 +1,32 @@
-// File 143 — tests/testing-payments.test.mjs
-// Card Leo Rewards — Financial Payment Verification
+// tests/testing-payments.test.mjs
+
+// ============================================================
+// CARD LEO REWARDS
+// FILE 15 — FINANCIAL PAYMENT VERIFICATION
+// ============================================================
 //
 // Run:
+//
 // node --test tests/testing-payments.test.mjs
 //
-// Uses real staging handlers with an in-memory database fixture.
+// Uses actual payment testing handlers with an isolated,
+// in-memory database fixture.
+//
+// Regular membership:
+// $25 activation
+// $20 first month
+// $45 total initial membership
+// $20 recurring monthly membership
+//
+// Founder membership:
+// $1,000 lifetime membership
+//
+// No real payments or database writes.
+//
+// ============================================================
 
 import test from "node:test";
+
 import assert from "node:assert/strict";
 
 import {
@@ -21,14 +41,18 @@ import {
   createTestingPayoutsHandler
 } from "../api/admin/testing-payouts.js";
 
-/* ==========================================================================
-   TEST CONFIGURATION
-============================================================================ */
+// ============================================================
+// TEST CONFIGURATION
+// ============================================================
 
 const id = n =>
-  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  "00000000-0000-4000-8000-" +
+
+  String(n).padStart(12, "0");
 
 const scenarioId = id(900);
+
 const owner = id(901);
 
 const origin =
@@ -37,7 +61,12 @@ const origin =
 const project =
   "aaaaaaaaaaaaaaaaaaaa";
 
+// ============================================================
+// ISOLATED TESTING ENVIRONMENT
+// ============================================================
+
 const env = {
+
   CARDLEO_TESTING_ENABLED:
     "true",
 
@@ -48,7 +77,7 @@ const env = {
     "bbbbbbbbbbbbbbbbbbbb",
 
   SUPABASE_URL:
-    `https://${project}.supabase.co`,
+    "https://" + project + ".supabase.co",
 
   SUPABASE_SERVICE_ROLE_KEY:
     "fixture",
@@ -58,417 +87,681 @@ const env = {
 
   CARDLEO_SITE_URL:
     origin
+
 };
 
-/* ==========================================================================
-   TEST MEMBER FACTORY
-============================================================================ */
+// ============================================================
+// CREATE SIMULATED MEMBERS
+// ============================================================
 
-function member(
+const member = (
+
   n,
-  sponsor = null,
-  kind = "regular",
-  state = "FL"
-) {
-  return {
-    n,
-    sponsor,
-    kind,
-    state
-  };
-}
 
-/* ==========================================================================
-   ISOLATED PAYMENT DATABASE
-============================================================================ */
+  sponsor = null,
+
+  kind = "regular",
+
+  state = "FL"
+
+) => ({
+
+  n,
+
+  sponsor,
+
+  kind,
+
+  state
+
+});
+
+const founder = (
+
+  n,
+
+  state
+
+) =>
+
+  member(
+
+    n,
+
+    null,
+
+    "founder",
+
+    state
+
+  );
+
+// ============================================================
+// CREATE ISOLATED DATABASE FIXTURE
+// ============================================================
 
 function fixture(
+
   roster = [
+
     member(1),
+
     member(2, 1),
+
     member(3, 2)
+
   ]
+
 ) {
+
+  const events = [];
+
+  const scenario = {
+
+    id:
+      scenarioId,
+
+    status:
+      "active",
+
+    created_by_auth_user_id:
+      owner,
+
+    created_at:
+      "2026-01-10T00:00:00.000Z"
+
+  };
+
+  // ==========================================================
+  // SIMULATED SUPABASE TABLES
+  // ==========================================================
+
   const tables = {
+
     clr_testing_scenarios: [
-      {
-        id:
-          scenarioId,
 
-        status:
-          "active",
+      scenario
 
-        created_by_auth_user_id:
-          owner,
-
-        created_at:
-          "2026-01-10T00:00:00.000Z"
-      }
     ],
 
     clr_testing_members:
-      roster.map(row => ({
+
+      roster.map(r => ({
+
         scenario_id:
           scenarioId,
 
         signup_id:
-          id(row.n),
+          id(r.n),
 
         member: {
+
           id:
-            id(row.n),
+            id(r.n),
 
           email:
-            `member-${id(row.n)}@cardleo-test.invalid`,
+
+            "member-" +
+
+            id(r.n) +
+
+            "@cardleo-test.invalid",
 
           source:
             "testing-center",
 
           state:
-            row.state,
+            r.state,
 
           signup_page:
-            row.kind === "founder"
+
+            r.kind === "founder"
+
               ? "founders.html"
+
               : "signup.html"
+
         }
+
       })),
 
     clr_referral_links:
+
       roster
+
         .filter(
-          row => row.sponsor !== null
+
+          r => r.sponsor !== null
+
         )
-        .map(row => ({
+
+        .map(r => ({
+
           recruited_signup_id:
-            id(row.n),
+            id(r.n),
 
           referrer_signup_id:
-            id(row.sponsor)
+            id(r.sponsor)
+
         })),
 
     clr_testing_events:
-      []
+      events
+
   };
 
-  let nextRequest = 1000;
+  let next = 1000;
 
   let failInsert = false;
 
-  /* ========================================================================
-     DATABASE QUERY FIXTURE
-  ======================================================================== */
+  // ==========================================================
+  // MOCK SUPABASE QUERY BUILDER
+  // ==========================================================
 
   class Query {
+
     constructor(table) {
+
       assert.ok(
+
         Object.hasOwn(tables, table),
-        `Unexpected table: ${table}`
+
+        "Unexpected table: " + table
+
       );
 
-      this.table = table;
+      this.rows =
+        tables[table];
+
       this.filters = [];
+
     }
+
+    // ========================================================
+    // SELECT
+    // ========================================================
 
     select() {
+
       return this;
+
     }
 
-    eq(key, value) {
+    // ========================================================
+    // EQUALITY FILTER
+    // ========================================================
+
+    eq(k, v) {
+
       this.filters.push(
-        row => row[key] === value
+
+        r => r[k] === v
+
       );
 
       return this;
+
     }
 
-    in(key, values) {
+    // ========================================================
+    // IN FILTER
+    // ========================================================
+
+    in(k, values) {
+
       this.filters.push(
-        row => values.includes(row[key])
+
+        r => values.includes(r[k])
+
       );
 
       return this;
+
     }
+
+    // ========================================================
+    // QUERY LIMIT
+    // ========================================================
 
     limit(n) {
-      this.maximum = n;
+
+      this.max = n;
+
       return this;
+
     }
 
+    // ========================================================
+    // SINGLE RECORD
+    // ========================================================
+
     maybeSingle() {
+
       this.one = true;
+
       return this;
+
     }
 
     single() {
-      this.one = true;
-      return this;
+
+      return this.maybeSingle();
+
     }
+
+    // ========================================================
+    // INSERT SIMULATION EVENT
+    // ========================================================
 
     insert(value) {
-      this.pending = value;
+
+      assert.equal(
+
+        this.rows,
+
+        events
+
+      );
+
+      this.pending =
+        structuredClone(value);
+
       return this;
+
     }
 
+    // ========================================================
+    // EXECUTE SIMULATED QUERY
+    // ========================================================
+
     execute() {
-      const rows =
-        tables[this.table];
 
-      /* --------------------------------------------------------------------
-         SAVE SIMULATED PAYMENT EVENT
-      -------------------------------------------------------------------- */
+      const p =
+        this.pending;
 
-      if (this.pending) {
-        assert.equal(
-          this.table,
-          "clr_testing_events"
-        );
+      if (p) {
+
+        // Simulate database failure.
 
         if (failInsert) {
+
           failInsert = false;
 
           return {
+
             error: {
+
               code: "FIXTURE_FAILURE"
+
             }
+
           };
+
         }
 
-        /* ------------------------------------------------------------------
-           DUPLICATE EVENT PREVENTION
-        ------------------------------------------------------------------ */
+        // Simulate unique event constraint.
 
         if (
-          rows.some(
-            row =>
-              row.scenario_id ===
-                this.pending.scenario_id &&
 
-              row.request_key ===
-                this.pending.request_key
+          events.some(
+
+            r =>
+
+              r.scenario_id ===
+                p.scenario_id &&
+
+              r.request_key ===
+                p.request_key
+
           )
+
         ) {
+
           return {
+
             error: {
+
               code: "23505"
+
             }
+
           };
+
         }
 
         const data = {
-          ...this.pending,
+
+          ...p,
 
           id:
-            id(5000 + rows.length)
+            id(5000 + events.length)
+
         };
 
-        rows.push(
+        events.push(
+
           structuredClone(data)
+
         );
 
         return {
+
           data
+
         };
+
       }
 
-      /* --------------------------------------------------------------------
-         READ SIMULATED PAYMENT RECORDS
-      -------------------------------------------------------------------- */
+      // ======================================================
+      // FILTER EXISTING RECORDS
+      // ======================================================
 
-      const matches =
-        rows
+      const rows =
+
+        this.rows
+
           .filter(
-            row =>
-              this.filters.every(
-                filter => filter(row)
-              )
+
+            r => this.filters.every(
+
+              fn => fn(r)
+
+            )
+
           )
+
           .slice(
+
             0,
-            this.maximum
+
+            this.max
+
           );
 
       return {
-        data:
-          structuredClone(
-            this.one
-              ? matches[0] ?? null
-              : matches
-          )
+
+        data: structuredClone(
+
+          this.one
+
+            ? rows[0] ?? null
+
+            : rows
+
+        )
+
       };
+
     }
+
+    // ========================================================
+    // PROMISE SUPPORT
+    // ========================================================
 
     then(resolve, reject) {
+
       return Promise.resolve()
+
         .then(
+
           () => this.execute()
+
         )
+
         .then(
+
           resolve,
+
           reject
+
         );
+
     }
+
   }
 
-  /* ========================================================================
-     PAYMENT API DEPENDENCIES
-  ======================================================================== */
+  // ==========================================================
+  // SIMULATED DATABASE CLIENT
+  // ==========================================================
 
   const client = {
-    from:
-      table => new Query(table)
+
+    from: table =>
+
+      new Query(table)
+
   };
+
+  // ==========================================================
+  // MOCK AUTHENTICATED ADMINISTRATOR
+  // ==========================================================
 
   const options = {
+
     env,
 
-    authenticate:
-      async () => ({
-        admin: {
-          userId: owner
-        },
+    authenticate: async () => ({
 
-        client
-      }),
+      admin: {
 
-    rateLimit:
-      () => ({
-        allowed: true
-      })
+        userId:
+          owner
+
+      },
+
+      client
+
+    }),
+
+    rateLimit: () => ({
+
+      allowed: true
+
+    })
+
   };
 
+  // ==========================================================
+  // ACTUAL ADMINISTRATIVE API HANDLERS
+  // ==========================================================
+
   const payments =
+
     createTestingPaymentsHandler(
+
       options
+
     );
 
   const memberships =
+
     createTestingMembershipsHandler(
+
       options
+
     );
 
   const payouts =
+
     createTestingPayoutsHandler(
+
       options
+
     );
 
-  /* ========================================================================
-     SIMULATED API REQUEST
-  ======================================================================== */
+  // ==========================================================
+  // SIMULATED HTTP REQUEST
+  // ==========================================================
 
   async function request(
+
     handler,
+
     method,
+
     body,
+
     query = {}
+
   ) {
+
     const res = {
+
       setHeader() {},
 
       end(value) {
+
         this.body =
           JSON.parse(value);
+
       }
+
     };
 
     await handler(
+
       {
+
         method,
+
         body,
+
         query,
 
         headers: {
+
           origin,
 
           "content-type":
             "application/json"
+
         }
+
       },
 
       res
+
     );
 
     return res;
+
   }
 
-  /* ========================================================================
-     EXECUTE PAYMENT COMMAND
-  ======================================================================== */
+  // ==========================================================
+  // EXECUTE ADMINISTRATIVE COMMAND
+  // ==========================================================
 
-  async function command(
+  function command(
+
     action,
+
     fields = {},
+
     handler = payments
+
   ) {
+
     return request(
+
       handler,
 
       "POST",
 
       {
+
         scenarioId,
 
         action,
 
         requestId:
-          id(nextRequest++),
+          id(next++),
 
         ...fields
+
       }
+
     );
+
   }
 
-  /* ========================================================================
-     VERIFY SUCCESSFUL PAYMENT COMMAND
-  ======================================================================== */
+  // ==========================================================
+  // VERIFY SUCCESSFUL RESPONSE
+  // ==========================================================
 
-  async function succeed(
-    action,
-    fields = {},
-    handler = payments
-  ) {
-    const res =
-      await command(
-        action,
-        fields,
-        handler
-      );
+  function success(res) {
 
     assert.equal(
+
       res.statusCode,
+
       200,
+
       JSON.stringify(res.body)
+
     );
 
     assert.equal(
+
       res.body.simulated,
+
       true
+
     );
 
     for (const key of [
+
       "productionVerified",
+
       "providerVerified",
+
       "databaseVerified"
+
     ]) {
+
       assert.equal(
+
         res.body.snapshot[key],
+
         false
+
       );
+
     }
 
     return res.body;
+
   }
 
-  /* ========================================================================
-     READ MEMBER OR SCENARIO FINANCIAL PROFILE
-  ======================================================================== */
+  // ==========================================================
+  // EXECUTE SUCCESSFUL COMMAND
+  // ==========================================================
+
+  async function run(...args) {
+
+    return success(
+
+      await command(...args)
+
+    );
+
+  }
+
+  // ==========================================================
+  // READ SCENARIO OR MEMBER PROFILE
+  // ==========================================================
 
   async function read(
+
     n,
+
     handler = payments
+
   ) {
-    const res =
+
+    return success(
+
       await request(
+
         handler,
 
         "GET",
@@ -476,1127 +769,2265 @@ function fixture(
         null,
 
         {
+
           scenarioId,
 
           ...(
-            n === undefined
-              ? {}
-              : {
-                  memberId: id(n)
-                }
-          )
-        }
-      );
 
-    assert.equal(
-      res.statusCode,
-      200,
-      JSON.stringify(res.body)
+            n === undefined
+
+              ? {}
+
+              : {
+
+                  memberId:
+                    id(n)
+
+                }
+
+          )
+
+        }
+
+      )
+
     );
 
-    return res.body;
   }
 
-  /* ========================================================================
-     ACTIVATE REGULAR MEMBER
+  // ==========================================================
+  // VERIFY REJECTED COMMAND
+  //
+  // A rejected request must not create a financial event.
+  // ==========================================================
 
-     $25 enrollment
-     $20 first monthly membership
-  ======================================================================== */
+  async function reject(
 
-  async function activate(n) {
-    await succeed(
+    code,
+
+    ...args
+
+  ) {
+
+    const count =
+      events.length;
+
+    const res =
+      await command(...args);
+
+    assert.ok(
+
+      res.statusCode >= 400
+
+    );
+
+    assert.equal(
+
+      res.body.code,
+
+      code
+
+    );
+
+    assert.equal(
+
+      events.length,
+
+      count
+
+    );
+
+  }
+
+  // ==========================================================
+  // ACTIVATE REGULAR MEMBERSHIP
+  //
+  // ONE COMMAND
+  //
+  // $25 activation
+  // $20 first month
+  // $45 total
+  // ==========================================================
+
+  const activate = n =>
+
+    run(
+
       "enrollment_payment",
 
       {
-        memberId: id(n)
+
+        memberId:
+          id(n)
+
       }
+
     );
 
-    return succeed(
-      "monthly_payment",
+  // ==========================================================
+  // PURCHASE FOUNDER MEMBERSHIP
+  // ==========================================================
+
+  const buy = n =>
+
+    run(
+
+      "founder_payment",
 
       {
-        memberId:
-          id(n),
 
-        period:
-          "2026-01"
+        memberId:
+          id(n)
+
       }
+
     );
-  }
+
+  // ==========================================================
+  // ADVANCE TESTING CLOCK
+  // ==========================================================
+
+  const advance = (
+
+    at,
+
+    handler
+
+  ) =>
+
+    run(
+
+      "advance_clock",
+
+      {
+
+        at
+
+      },
+
+      handler
+
+    );
+
+  // ==========================================================
+  // PUBLIC TEST FIXTURE
+  // ==========================================================
 
   return {
-    tables,
+
+    events,
+
+    scenario,
+
     command,
-    succeed,
+
+    run,
+
     read,
+
+    reject,
+
     activate,
+
+    buy,
+
+    advance,
+
     memberships,
+
     payouts,
 
     failNextInsert() {
+
       failInsert = true;
+
     }
+
   };
+
 }
 
-/* ==========================================================================
-   TEST 1 — $25 ONE-TIME ENROLLMENT PAYMENT
-============================================================================ */
+// ============================================================
+// TEST 1
+// $45 INITIAL MEMBERSHIP PAYMENT
+// ============================================================
 
 test(
-  "$25 enrollment alone creates no commission or pool contribution",
+
+  "$45 signup records one receipt and activates benefits",
 
   async () => {
+
     const f = fixture();
 
-    const { snapshot } =
-      await f.succeed(
-        "enrollment_payment",
+    const {
 
-        {
-          memberId: id(1)
-        }
-      );
+      result: r,
+
+      snapshot
+
+    } = await f.activate(1);
+
+    const t =
+      snapshot.totals;
+
+    // Payment type.
 
     assert.equal(
-      snapshot.totals.enrollmentCollectedCents,
+
+      r.kind,
+
+      "initial_membership"
+
+    );
+
+    assert.equal(
+
+      r.currency,
+
+      "usd"
+
+    );
+
+    // Combined initial payment.
+
+    assert.equal(
+
+      r.amountCents,
+
+      4500
+
+    );
+
+    // Activation component.
+
+    assert.equal(
+
+      r.activationCents,
+
       2500
+
+    );
+
+    // First monthly component.
+
+    assert.equal(
+
+      r.firstMonthCents,
+
+      2000
+
+    );
+
+    // First membership month.
+
+    assert.deepEqual(
+
+      r.periods,
+
+      ["2026-01"]
+
+    );
+
+    // Next renewal.
+
+    assert.equal(
+
+      r.nextBillingDate,
+
+      "2026-02-10"
+
+    );
+
+    // One combined payment.
+
+    assert.equal(
+
+      t.paymentCount,
+
+      1
+
     );
 
     assert.equal(
-      snapshot.totals.monthlyCollectedCents,
-      0
+
+      t.modelCashCents,
+
+      4500
+
     );
 
     assert.equal(
-      snapshot.totals.poolContributedCents,
-      0
+
+      t.enrollmentCollectedCents,
+
+      2500
+
     );
 
     assert.equal(
+
+      t.monthlyCollectedCents,
+
+      2000
+
+    );
+
+    assert.equal(
+
+      t.companyAllocatedCents,
+
+      1000
+
+    );
+
+    assert.equal(
+
+      t.poolContributedCents,
+
+      200
+
+    );
+
+    // No eligible sponsor exists for this member.
+
+    assert.equal(
+
+      t.unallocatedReferralCents,
+
+      800
+
+    );
+
+    assert.equal(
+
       snapshot.awards.length,
+
       0
+
+    );
+
+    // One saved event.
+
+    assert.equal(
+
+      f.events.length,
+
+      1
+
     );
 
     assert.equal(
-      (
-        await f.read(1, f.memberships)
-      ).membership.membershipStatus,
 
-      "pending"
+      f.events[0].input.billingVersion,
+
+      2
+
     );
+
+    // Verify active membership.
+
+    const {
+
+      membership,
+
+      profile
+
+    } = await f.read(
+
+      1,
+
+      f.memberships
+
+    );
+
+    assert.equal(
+
+      membership.membershipStatus,
+
+      "active"
+
+    );
+
+    assert.equal(
+
+      membership.benefitsActive,
+
+      true
+
+    );
+
+    // Verify one payment receipt.
+
+    assert.deepEqual(
+
+      profile.payments,
+
+      [r]
+
+    );
+
   }
+
 );
 
-/* ==========================================================================
-   TEST 2 — $20 MONTHLY MEMBERSHIP ALLOCATION
-
-   Card Leo allocation:      $10
-   Direct referral:           $7
-   Second-level referral:     $1
-   Founder pool:              $2
-
-   Total:                    $20
-============================================================================ */
+// ============================================================
+// TEST 2
+// REFERRAL AND FOUNDER POOL ALLOCATION
+// ============================================================
 
 test(
-  "$20 monthly allocation reconciles company, direct, override and pool cents",
+
+  "only the $20 portion funds the two referral levels and pool",
 
   async () => {
+
     const f = fixture();
 
+    // Member A.
+
     await f.activate(1);
-    await f.activate(2);
 
-    const before =
-      (await f.read()).snapshot;
+    // Member B referred by Member A.
 
-    const after =
-      (await f.activate(3)).snapshot;
+    const before = (
 
-    const delta =
-      key =>
-        after.totals[key] -
-        before.totals[key];
+      await f.activate(2)
 
-    /* ----------------------------------------------------------------------
-       VERIFY MEMBERSHIP PAYMENT
-    ---------------------------------------------------------------------- */
+    ).snapshot;
+
+    // Member C referred by Member B.
+
+    const after = (
+
+      await f.activate(3)
+
+    ).snapshot;
+
+    const delta = key =>
+
+      after.totals[key] -
+
+      before.totals[key];
 
     assert.equal(
+
+      delta("modelCashCents"),
+
+      4500
+
+    );
+
+    assert.equal(
+
       delta("monthlyCollectedCents"),
+
       2000
+
     );
 
-    /* ----------------------------------------------------------------------
-       VERIFY $10 CARD LEO ALLOCATION
-    ---------------------------------------------------------------------- */
+    assert.equal(
+
+      delta("enrollmentCollectedCents"),
+
+      2500
+
+    );
 
     assert.equal(
+
       delta("companyAllocatedCents"),
+
       1000
+
     );
 
-    /* ----------------------------------------------------------------------
-       VERIFY $2 FOUNDER POOL CONTRIBUTION
-    ---------------------------------------------------------------------- */
-
     assert.equal(
+
       delta("poolContributedCents"),
+
       200
+
     );
 
     assert.equal(
+
       delta("unallocatedReferralCents"),
+
       0
+
     );
 
     const awards =
+
       after.awards.slice(
+
         before.awards.length
+
       );
 
-    /* ----------------------------------------------------------------------
-       VERIFY $7 DIRECT COMMISSION
-    ---------------------------------------------------------------------- */
+    // Verify both referral recipients and amounts.
 
-    assert.equal(
-      awards.find(
-        a => a.kind === "direct"
-      ).amountCents,
+    assert.deepEqual(
 
-      700
+      awards.map(
+
+        a => [
+
+          a.kind,
+
+          a.memberId,
+
+          a.amountCents
+
+        ]
+
+      ),
+
+      [
+
+        [
+
+          "direct",
+
+          "sim_" + id(2),
+
+          700
+
+        ],
+
+        [
+
+          "second_level",
+
+          "sim_" + id(1),
+
+          100
+
+        ]
+
+      ]
+
     );
 
-    assert.equal(
-      awards.find(
-        a => a.kind === "direct"
-      ).memberId,
-
-      "sim_" + id(2)
-    );
-
-    /* ----------------------------------------------------------------------
-       VERIFY $1 SECOND-LEVEL COMMISSION
-    ---------------------------------------------------------------------- */
+    // Confirm the $20 monthly membership reconciles.
 
     assert.equal(
-      awards.find(
-        a => a.kind === "second_level"
-      ).amountCents,
 
-      100
-    );
+      delta("companyAllocatedCents") +
 
-    assert.equal(
-      awards.find(
-        a => a.kind === "second_level"
-      ).memberId,
+      delta("poolContributedCents") +
 
-      "sim_" + id(1)
-    );
-
-    /* ----------------------------------------------------------------------
-       VERIFY COMPLETE FINANCIAL RECONCILIATION
-    ---------------------------------------------------------------------- */
-
-    assert.equal(
-      1000 +
-      200 +
       awards.reduce(
+
         (sum, a) =>
+
           sum + a.amountCents,
 
         0
+
       ),
 
       2000
+
     );
 
-    /* ----------------------------------------------------------------------
-       VERIFY MEMBER COMMISSIONS
-    ---------------------------------------------------------------------- */
+    // Member A earns $7 direct and $1 second level.
 
     assert.equal(
+
       (await f.read(1))
-        .profile.earnings.lifetimeCents,
+
+        .profile
+
+        .earnings
+
+        .lifetimeCents,
 
       800
+
     );
 
+    // Member B earns $7 direct.
+
     assert.equal(
+
       (await f.read(2))
-        .profile.earnings.lifetimeCents,
+
+        .profile
+
+        .earnings
+
+        .lifetimeCents,
 
       700
+
     );
 
-    /* ----------------------------------------------------------------------
-       VERIFY MEMBERSHIP ACTIVATION
-    ---------------------------------------------------------------------- */
-
     assert.equal(
+
       (
+
         await f.read(
+
           3,
+
           f.memberships
+
         )
+
       ).membership.membershipStatus,
 
       "active"
+
     );
+
   }
+
 );
 
-/* ==========================================================================
-   TEST 3 — DUPLICATE PAYMENT PREVENTION
-============================================================================ */
+// ============================================================
+// TEST 3
+// DUPLICATE SIGNUP AND REQUEST CONFLICT PROTECTION
+// ============================================================
 
 test(
-  "payment request retries never duplicate charges and conflicting requests fail",
+
+  "signup retries survive JSON key reordering and reject conflicts",
 
   async () => {
+
+    const f = fixture();
+
+    const args = {
+
+      memberId:
+        id(1),
+
+      requestId:
+        id(790)
+
+    };
+
+    const first = await f.run(
+
+      "enrollment_payment",
+
+      args
+
+    );
+
+    // Simulate database JSON key reordering.
+
+    const input =
+      f.events[0].input;
+
+    input.command =
+
+      Object.fromEntries(
+
+        Object.entries(
+          input.command
+        ).reverse()
+
+      );
+
+    const retry = await f.run(
+
+      "enrollment_payment",
+
+      args
+
+    );
+
+    assert.equal(
+
+      retry.duplicate,
+
+      true
+
+    );
+
+    assert.deepEqual(
+
+      retry.result,
+
+      first.result
+
+    );
+
+    assert.deepEqual(
+
+      retry.snapshot,
+
+      first.snapshot
+
+    );
+
+    // Same request ID with another member.
+
+    await f.reject(
+
+      "TESTING_REQUEST_CONFLICT",
+
+      "enrollment_payment",
+
+      {
+
+        ...args,
+
+        memberId:
+          id(2)
+
+      }
+
+    );
+
+    // Another initial payment for an activated member.
+
+    await f.reject(
+
+      "INVALID_ENROLLMENT_PAYMENT",
+
+      "enrollment_payment",
+
+      {
+
+        memberId:
+          id(1)
+
+      }
+
+    );
+
+    // Prevent charging January again.
+
+    await f.reject(
+
+      "PERIOD_ALREADY_PAID",
+
+      "monthly_payment",
+
+      {
+
+        memberId:
+          id(1),
+
+        period:
+          "2026-01"
+
+      }
+
+    );
+
+    assert.equal(
+
+      f.events.length,
+
+      1
+
+    );
+
+  }
+
+);
+
+// ============================================================
+// TEST 4
+// $20 MONTHLY RENEWAL
+// ============================================================
+
+test(
+
+  "February renewal adds $20 once and preserves January",
+
+  async () => {
+
     const f = fixture();
 
     await f.activate(1);
 
-    await f.succeed(
-      "enrollment_payment",
+    await f.activate(2);
 
-      {
-        memberId: id(2)
-      }
+    // Advance to February 10.
+
+    await f.advance(
+
+      "2026-02-10T14:00:00.000Z"
+
     );
 
-    const fields = {
-      requestId:
-        id(800),
+    const args = {
 
       memberId:
         id(2),
 
+      requestId:
+        id(800),
+
       period:
-        "2026-01"
+        "2026-02"
+
     };
 
-    const first =
-      await f.succeed(
-        "monthly_payment",
-        fields
-      );
+    const first = await f.run(
+
+      "monthly_payment",
+
+      args
+
+    );
 
     const count =
-      f.tables.clr_testing_events.length;
+      f.events.length;
 
-    const retry =
-      await f.succeed(
-        "monthly_payment",
-        fields
-      );
+    const t =
+      first.snapshot.totals;
+
+    // Two $45 signups plus one $20 renewal.
 
     assert.equal(
+
+      t.modelCashCents,
+
+      11000
+
+    );
+
+    // Activation fees remain unchanged.
+
+    assert.equal(
+
+      t.enrollmentCollectedCents,
+
+      5000
+
+    );
+
+    // Three $20 membership payments.
+
+    assert.equal(
+
+      t.monthlyCollectedCents,
+
+      6000
+
+    );
+
+    // Three $2 pool contributions.
+
+    assert.equal(
+
+      t.poolContributedCents,
+
+      600
+
+    );
+
+    assert.equal(
+
+      t.paymentCount,
+
+      3
+
+    );
+
+    // Retry the same renewal.
+
+    const retry = await f.run(
+
+      "monthly_payment",
+
+      args
+
+    );
+
+    assert.equal(
+
       retry.duplicate,
+
       true
+
     );
 
     assert.deepEqual(
+
       retry.snapshot,
+
       first.snapshot
+
     );
 
-    /* ----------------------------------------------------------------------
-       REQUEST IDENTIFIER CONFLICT
-    ---------------------------------------------------------------------- */
+    // Same request ID with a different period.
 
-    assert.equal(
-      (
-        await f.command(
-          "monthly_payment",
+    await f.reject(
 
-          {
-            ...fields,
+      "TESTING_REQUEST_CONFLICT",
 
-            period: "2026-02"
-          }
-        )
-      ).body.code,
+      "monthly_payment",
 
-      "TESTING_REQUEST_CONFLICT"
+      {
+
+        ...args,
+
+        period:
+          "2026-03"
+
+      }
+
     );
 
-    /* ----------------------------------------------------------------------
-       ALREADY PAID MONTH
-    ---------------------------------------------------------------------- */
+    // Prevent duplicate membership periods.
+
+    for (const period of [
+
+      "2026-01",
+
+      "2026-02"
+
+    ]) {
+
+      await f.reject(
+
+        "PERIOD_ALREADY_PAID",
+
+        "monthly_payment",
+
+        {
+
+          memberId:
+            id(2),
+
+          period
+
+        }
+
+      );
+
+    }
 
     assert.equal(
-      (
-        await f.command(
-          "monthly_payment",
 
-          {
-            memberId:
-              id(2),
+      f.events.length,
 
-            period:
-              "2026-01"
-          }
-        )
-      ).body.code,
-
-      "PERIOD_ALREADY_PAID"
-    );
-
-    assert.equal(
-      f.tables.clr_testing_events.length,
       count
+
     );
+
   }
+
 );
 
-/* ==========================================================================
-   TEST 4 — PAYMENT SAVE FAILURE AND RECOVERY
-============================================================================ */
+// ============================================================
+// TEST 5
+// EASTERN TIME DECEMBER TO JANUARY ROLLOVER
+// ============================================================
 
 test(
-  "failed event save can be retried without recording duplicate payments",
+
+  "Eastern December signup renews January 10",
 
   async () => {
+
     const f = fixture();
 
-    const fields = {
+    // January 1 UTC is still December 31 in Eastern time.
+
+    f.scenario.created_at =
+      "2027-01-01T02:00:00.000Z";
+
+    const {
+
+      result
+
+    } = await f.activate(1);
+
+    assert.deepEqual(
+
+      result.periods,
+
+      ["2026-12"]
+
+    );
+
+    assert.equal(
+
+      result.nextBillingDate,
+
+      "2027-01-10"
+
+    );
+
+    await f.advance(
+
+      "2027-01-10T14:00:00.000Z"
+
+    );
+
+    await f.run(
+
+      "monthly_payment",
+
+      {
+
+        memberId:
+          id(1),
+
+        period:
+          "2027-01"
+
+      }
+
+    );
+
+    // $45 signup plus $20 renewal.
+
+    assert.equal(
+
+      (await f.read())
+
+        .snapshot
+
+        .totals
+
+        .modelCashCents,
+
+      6500
+
+    );
+
+  }
+
+);
+
+// ============================================================
+// TEST 6
+// FAILED EVENT SAVE AND RETRY
+// ============================================================
+
+test(
+
+  "failed event save leaves no partial activation or allocation",
+
+  async () => {
+
+    const f = fixture();
+
+    const args = {
+
       memberId:
         id(1),
 
       requestId:
         id(801)
+
     };
 
     f.failNextInsert();
 
     assert.equal(
+
       (
+
         await f.command(
+
           "enrollment_payment",
-          fields
+
+          args
+
         )
+
       ).statusCode,
 
       503
+
     );
 
-    assert.equal(
-      (await f.read())
-        .snapshot.totals.enrollmentCollectedCents,
+    const t =
 
-      0
-    );
+      (await f.read()).snapshot.totals;
 
-    await f.succeed(
+    // Ensure no partial transaction remains.
+
+    for (const key of [
+
+      "enrollmentCollectedCents",
+
+      "monthlyCollectedCents",
+
+      "poolContributedCents",
+
+      "modelCashCents",
+
+      "paymentCount"
+
+    ]) {
+
+      assert.equal(
+
+        t[key],
+
+        0
+
+      );
+
+    }
+
+    // Retry the exact same payment.
+
+    await f.run(
+
       "enrollment_payment",
-      fields
+
+      args
+
     );
 
+    const after =
+
+      (await f.read()).snapshot.totals;
+
     assert.equal(
-      (await f.read())
-        .snapshot.totals.enrollmentCollectedCents,
+
+      after.enrollmentCollectedCents,
 
       2500
+
     );
 
     assert.equal(
-      f.tables.clr_testing_events.length,
+
+      after.modelCashCents,
+
+      4500
+
+    );
+
+    assert.equal(
+
+      f.events.length,
+
       1
+
     );
+
   }
+
 );
 
-/* ==========================================================================
-   TEST 5 — $1,000 FOUNDER LIFETIME MEMBERSHIP
-============================================================================ */
+// ============================================================
+// TEST 7
+// HISTORICAL $25 ENROLLMENT COMPATIBILITY
+// ============================================================
 
 test(
-  "$1000 founder purchase grants lifetime membership and excludes monthly charges",
+
+  "historical $25 activation stays pending alongside a new $45 signup",
 
   async () => {
-    const f = fixture([
-      member(
-        1,
-        null,
-        "founder"
-      ),
 
-      member(2, 1)
-    ]);
-
-    const { snapshot } =
-      await f.succeed(
-        "founder_payment",
-
-        {
-          memberId: id(1)
-        }
-      );
-
-    assert.equal(
-      snapshot.totals.founderCollectedCents,
-      100000
-    );
-
-    assert.equal(
-      snapshot.totals.poolContributedCents,
-      0
-    );
-
-    assert.equal(
-      snapshot.awards.length,
-      0
-    );
-
-    const { membership } =
-      await f.read(
-        1,
-        f.memberships
-      );
-
-    assert.equal(
-      membership.lifetimeFounder,
-      true
-    );
-
-    assert.equal(
-      membership.membershipStatus,
-      "active"
-    );
-
-    assert.equal(
-      membership.charges.monthlyChargeCents,
-      0
-    );
-
-    /* ----------------------------------------------------------------------
-       PREVENT FOUNDER MONTHLY CHARGES
-    ---------------------------------------------------------------------- */
-
-    assert.equal(
-      (
-        await f.command(
-          "monthly_payment",
-
-          {
-            memberId:
-              id(1),
-
-            period:
-              "2026-01"
-          }
-        )
-      ).body.code,
-
-      "INVALID_MONTHLY_PAYMENT"
-    );
-
-    /* ----------------------------------------------------------------------
-       FOUNDERS CAN STILL EARN COMMISSIONS
-    ---------------------------------------------------------------------- */
-
-    await f.activate(2);
-
-    assert.equal(
-      (await f.read(1))
-        .profile.earnings.directCents,
-
-      700
-    );
-  }
-);
-
-/* ==========================================================================
-   TEST 6 — FAILED PAYMENT AND $40 MEMBERSHIP REACTIVATION
-============================================================================ */
-
-test(
-  "two missed months suspend benefits; $40 reactivation preserves referrals",
-
-  async () => {
     const f = fixture();
 
     await f.activate(1);
-    await f.activate(2);
-    await f.activate(3);
 
-    /* ----------------------------------------------------------------------
-       ADVANCE TEST CLOCK
-    ---------------------------------------------------------------------- */
+    const old =
+      f.events[0];
 
-    await f.succeed(
-      "advance_clock",
+    // Reconstruct the historical payment format.
 
-      {
-        at:
-          "2026-03-10T00:00:00.000Z"
-      }
+    delete old.input.billingVersion;
+
+    old.result = {
+
+      kind:
+        "enrollment",
+
+      memberId:
+        "sim_" + id(1),
+
+      amountCents:
+        2500,
+
+      paymentId:
+
+        "sim_" +
+
+        old.input.command.requestId,
+
+      periods: [],
+
+      paidAt:
+        f.scenario.created_at,
+
+      simulated:
+        true,
+
+      duplicate:
+        false
+
+    };
+
+    // Historical $25 payment still requires the first month.
+
+    assert.equal(
+
+      (
+
+        await f.read(
+
+          1,
+
+          f.memberships
+
+        )
+
+      ).membership.membershipStatus,
+
+      "pending"
+
     );
 
-    /* ----------------------------------------------------------------------
-       SIMULATE TWO MISSED MONTHLY PAYMENTS
-    ---------------------------------------------------------------------- */
+    // New regular signup processes $45.
 
-    for (const period of [
+    await f.activate(2);
+
+    const {
+
+      snapshot,
+
+      profile
+
+    } = await f.read(2);
+
+    // $25 historical payment plus $45 signup.
+
+    assert.equal(
+
+      snapshot.totals.modelCashCents,
+
+      7000
+
+    );
+
+    assert.equal(
+
+      snapshot.totals.paymentCount,
+
+      2
+
+    );
+
+    assert.equal(
+
+      snapshot.totals.poolContributedCents,
+
+      200
+
+    );
+
+    assert.equal(
+
+      profile.payments.length,
+
+      1
+
+    );
+
+    assert.equal(
+
+      profile.payments[0].amountCents,
+
+      4500
+
+    );
+
+  }
+
+);
+
+// ============================================================
+// TEST 8
+// $1,000 LIFETIME FOUNDER MEMBERSHIP
+// ============================================================
+
+test(
+
+  "$1,000 Founder purchase replaces regular charges and permits recruiting",
+
+  async () => {
+
+    const f = fixture([
+
+      founder(1),
+
+      member(2, 1)
+
+    ]);
+
+    const {
+
+      snapshot
+
+    } = await f.buy(1);
+
+    assert.equal(
+
+      snapshot.totals.founderCollectedCents,
+
+      100000
+
+    );
+
+    assert.equal(
+
+      snapshot.totals.poolContributedCents,
+
+      0
+
+    );
+
+    assert.equal(
+
+      snapshot.awards.length,
+
+      0
+
+    );
+
+    const {
+
+      membership
+
+    } = await f.read(
+
+      1,
+
+      f.memberships
+
+    );
+
+    assert.equal(
+
+      membership.lifetimeFounder,
+
+      true
+
+    );
+
+    assert.equal(
+
+      membership.membershipStatus,
+
+      "active"
+
+    );
+
+    assert.equal(
+
+      membership.charges.monthlyChargeCents,
+
+      0
+
+    );
+
+    // Founders cannot be charged regular signup fees.
+
+    await f.reject(
+
+      "INVALID_ENROLLMENT_PAYMENT",
+
+      "enrollment_payment",
+
+      {
+
+        memberId:
+          id(1)
+
+      }
+
+    );
+
+    // Founders cannot receive regular monthly charges.
+
+    await f.reject(
+
+      "INVALID_MONTHLY_PAYMENT",
+
+      "monthly_payment",
+
+      {
+
+        memberId:
+          id(1),
+
+        period:
+          "2026-01"
+
+      }
+
+    );
+
+    // Founders can earn direct referral rewards.
+
+    await f.activate(2);
+
+    assert.equal(
+
+      (await f.read(1))
+
+        .profile
+
+        .earnings
+
+        .directCents,
+
+      700
+
+    );
+
+  }
+
+);
+
+// ============================================================
+// TEST 9
+// TWO MISSED MONTHS AND $40 REACTIVATION
+// ============================================================
+
+test(
+
+  "two missed months suspend benefits and $40 recovery preserves referrals",
+
+  async () => {
+
+    const f = fixture();
+
+    for (const n of [1, 2, 3]) {
+
+      await f.activate(n);
+
+    }
+
+    await f.advance(
+
+      "2026-03-10T14:00:00.000Z"
+
+    );
+
+    const months = [
+
       "2026-02",
+
       "2026-03"
-    ]) {
-      await f.succeed(
+
+    ];
+
+    // Record two missed membership payments.
+
+    for (const period of months) {
+
+      await f.run(
+
         "failed_payment",
 
         {
+
           memberId:
             id(2),
 
           period
+
         }
+
       );
+
     }
 
-    const suspended =
-      (
-        await f.read(
-          2,
-          f.memberships
-        )
-      ).membership;
+    const suspended = (
+
+      await f.read(
+
+        2,
+
+        f.memberships
+
+      )
+
+    ).membership;
 
     assert.equal(
+
       suspended.membershipStatus,
+
       "suspended"
+
     );
 
     assert.equal(
+
       suspended.benefitsActive,
+
       false
+
     );
 
     assert.equal(
+
       suspended.arrearsCents,
+
       4000
+
     );
 
     assert.deepEqual(
+
       suspended.missedPeriods,
 
-      [
-        "2026-02",
-        "2026-03"
-      ]
-    );
+      months
 
-    /* ----------------------------------------------------------------------
-       SIMULATE $40 REACTIVATION
-    ---------------------------------------------------------------------- */
+    );
 
     const before =
-      (await f.read()).snapshot;
 
-    const after =
-      (
-        await f.succeed(
-          "reactivation",
+      (await f.read()).snapshot.totals;
 
-          {
-            memberId: id(2)
-          }
-        )
-      ).snapshot;
+    // Reactivate by collecting both missed months.
+
+    const after = (
+
+      await f.run(
+
+        "reactivation",
+
+        {
+
+          memberId:
+            id(2)
+
+        }
+
+      )
+
+    ).snapshot.totals;
 
     assert.equal(
-      after.totals.monthlyCollectedCents -
-      before.totals.monthlyCollectedCents,
+
+      after.monthlyCollectedCents -
+
+      before.monthlyCollectedCents,
 
       4000
+
     );
 
-    /* ----------------------------------------------------------------------
-       VERIFY TWO RECOVERED POOL CONTRIBUTIONS
-    ---------------------------------------------------------------------- */
-
     assert.equal(
-      after.totals.poolContributedCents -
-      before.totals.poolContributedCents,
+
+      after.poolContributedCents -
+
+      before.poolContributedCents,
 
       400
+
     );
 
-    const recovered =
-      await f.read(
-        2,
-        f.memberships
-      );
+    // Never charge the activation fee again.
 
     assert.equal(
+
+      after.enrollmentCollectedCents,
+
+      before.enrollmentCollectedCents
+
+    );
+
+    const recovered = await f.read(
+
+      2,
+
+      f.memberships
+
+    );
+
+    assert.equal(
+
       recovered.membership.membershipStatus,
+
       "active"
+
     );
 
     assert.equal(
+
       recovered.membership.arrearsCents,
+
       0
+
     );
 
-    /* ----------------------------------------------------------------------
-       VERIFY REFERRAL NETWORK REMAINS ATTACHED
-    ---------------------------------------------------------------------- */
+    // Preserve sponsor.
 
     assert.equal(
+
       recovered.membership.referrerId,
+
       id(1)
+
     );
 
+    // Preserve recruited team.
+
     assert.equal(
+
       recovered.profile.directReferrals[0].id,
 
       "sim_" + id(3)
+
     );
+
   }
+
 );
 
-/* ==========================================================================
-   TEST 7 — PAYOUT ELIGIBILITY AND 30-DAY HOLD
-============================================================================ */
+// ============================================================
+// TEST 10
+// $100 TEAM-BUILDING BONUS
+// ============================================================
 
 test(
-  "payouts require four qualified recruits and 30 days; duplicate payouts are prevented",
+
+  "ten distinct recruits earn one $100 bonus and renewals do not repeat it",
 
   async () => {
-    const f = fixture([
-      member(
-        1,
-        null,
-        "founder"
-      ),
 
-      ...[2, 3, 4, 5].map(
-        n => member(n, 1)
+    const f = fixture([
+
+      founder(1),
+
+      ...Array.from(
+
+        {
+
+          length: 10
+
+        },
+
+        (_, i) =>
+
+          member(
+
+            i + 2,
+
+            1
+
+          )
+
       )
+
     ]);
 
-    await f.succeed(
-      "founder_payment",
+    await f.buy(1);
+
+    // Activate nine qualifying recruits.
+
+    for (
+
+      let n = 2;
+
+      n <= 10;
+
+      n++
+
+    ) {
+
+      await f.activate(n);
+
+    }
+
+    const bonus = async () =>
+
+      (await f.read(1))
+
+        .profile
+
+        .earnings
+
+        .bonusCents;
+
+    // Nine qualifying recruits earn no milestone.
+
+    assert.equal(
+
+      await bonus(),
+
+      0
+
+    );
+
+    // Activate the tenth qualifying recruit.
+
+    await f.activate(11);
+
+    assert.equal(
+
+      await bonus(),
+
+      10000
+
+    );
+
+    // Advance to the following month.
+
+    await f.advance(
+
+      "2026-02-10T14:00:00.000Z"
+
+    );
+
+    await f.run(
+
+      "monthly_payment",
 
       {
-        memberId: id(1)
+
+        memberId:
+          id(2),
+
+        period:
+          "2026-02"
+
       }
+
     );
+
+    // A renewal cannot generate another recruitment milestone.
+
+    assert.equal(
+
+      await bonus(),
+
+      10000
+
+    );
+
+    // Award creation does not automatically execute a payout.
+
+    assert.equal(
+
+      (await f.read())
+
+        .snapshot
+
+        .totals
+
+        .simulatedPaidCents,
+
+      0
+
+    );
+
+  }
+
+);
+
+// ============================================================
+// TEST 11
+// FOUR QUALIFYING RECRUITS AND 30-DAY PAYOUT HOLD
+// ============================================================
+
+test(
+
+  "four recruits and 30 days gate a single $7 commission payout",
+
+  async () => {
+
+    const f = fixture([
+
+      founder(1),
+
+      ...[2, 3, 4, 5].map(
+
+        n => member(n, 1)
+
+      )
+
+    ]);
+
+    await f.buy(1);
 
     await f.activate(2);
 
-    const awardId =
+    const award =
+
       (await f.read(1))
-        .profile.awards[0].id;
 
-    /* ----------------------------------------------------------------------
-       BLOCK PAYOUT WITH INSUFFICIENT REFERRALS
-    ---------------------------------------------------------------------- */
+        .profile
 
-    assert.equal(
-      (
-        await f.command(
-          "payout_simulation",
+        .awards
 
-          {
-            awardId
-          },
+        .find(
 
-          f.payouts
-        )
-      ).body.code,
+          a => a.kind === "direct"
 
-      "MODEL_PAYOUT_BLOCKED"
+        );
+
+    assert.ok(
+
+      award.eligibility.blockers.includes(
+
+        "FOUR_QUALIFYING_RECRUITS_REQUIRED"
+
+      )
+
     );
 
-    for (const n of [
-      3,
-      4,
-      5
-    ]) {
+    const awardId =
+      award.id;
+
+    const blocked = () =>
+
+      f.reject(
+
+        "MODEL_PAYOUT_BLOCKED",
+
+        "payout_simulation",
+
+        {
+
+          awardId
+
+        },
+
+        f.payouts
+
+      );
+
+    // One qualifying recruit is insufficient.
+
+    await blocked();
+
+    // Complete four qualifying recruits.
+
+    for (const n of [3, 4, 5]) {
+
       await f.activate(n);
+
     }
 
-    /* ----------------------------------------------------------------------
-       VERIFY PAYOUT IS BLOCKED BEFORE HOLD EXPIRES
-    ---------------------------------------------------------------------- */
+    // One millisecond before the holding period ends.
 
-    await f.succeed(
-      "advance_clock",
+    await f.advance(
 
-      {
-        at:
-          "2026-02-08T23:59:59.999Z"
-      },
+      "2026-02-08T23:59:59.999Z",
 
       f.payouts
+
     );
 
-    assert.equal(
-      (
-        await f.command(
-          "payout_simulation",
+    await blocked();
 
-          {
-            awardId
-          },
+    // Exactly 30 days after award creation.
 
-          f.payouts
-        )
-      ).body.code,
+    await f.advance(
 
-      "MODEL_PAYOUT_BLOCKED"
-    );
-
-    /* ----------------------------------------------------------------------
-       COMPLETE 30-DAY HOLD
-    ---------------------------------------------------------------------- */
-
-    await f.succeed(
-      "advance_clock",
-
-      {
-        at:
-          "2026-02-09T00:00:00.000Z"
-      },
+      "2026-02-09T00:00:00.000Z",
 
       f.payouts
+
     );
 
-    const fields = {
-      awardId,
+    const pay = () =>
 
-      requestId:
-        id(802)
-    };
+      f.run(
 
-    /* ----------------------------------------------------------------------
-       SIMULATE APPROVED $7 PAYOUT
-    ---------------------------------------------------------------------- */
-
-    const paid =
-      await f.succeed(
         "payout_simulation",
-        fields,
+
+        {
+
+          awardId,
+
+          requestId:
+            id(802)
+
+        },
+
         f.payouts
+
       );
 
     assert.equal(
-      paid.snapshot.totals.simulatedPaidCents,
+
+      (await pay())
+
+        .snapshot
+
+        .totals
+
+        .simulatedPaidCents,
+
       700
+
     );
 
-    /* ----------------------------------------------------------------------
-       VERIFY IDEMPOTENT PAYOUT RETRY
-    ---------------------------------------------------------------------- */
+    // Duplicate payout request.
 
     assert.equal(
-      (
-        await f.succeed(
-          "payout_simulation",
-          fields,
-          f.payouts
-        )
-      ).duplicate,
+
+      (await pay()).duplicate,
 
       true
+
     );
 
-    /* ----------------------------------------------------------------------
-       PREVENT PAYING SAME AWARD TWICE
-    ---------------------------------------------------------------------- */
+    // Another request cannot repay the same award.
+
+    await blocked();
 
     assert.equal(
+
       (
-        await f.command(
-          "payout_simulation",
 
-          {
-            awardId
-          },
-
-          f.payouts
-        )
-      ).body.code,
-
-      "MODEL_PAYOUT_BLOCKED"
-    );
-
-    assert.equal(
-      (
         await f.read(
+
           1,
+
           f.payouts
+
         )
+
       ).payouts.totals.paidCents,
 
       700
+
     );
+
   }
+
 );
 
-/* ==========================================================================
-   TEST 8 — QUARTERLY NATIONAL FOUNDER POOL
-============================================================================ */
+// ============================================================
+// TEST 12
+// QUARTERLY FOUNDER POOL DISTRIBUTION
+// ============================================================
 
 test(
-  "one quarterly founder pool distributes equally across eligible states",
+
+  "quarterly pool uses equal shares under the cross-state simulation assumption",
 
   async () => {
-    const f = fixture([
-      member(
-        1,
-        null,
-        "founder",
-        "FL"
-      ),
 
-      member(
-        2,
-        null,
-        "founder",
-        "GA"
-      ),
+    const f = fixture([
+
+      founder(1, "FL"),
+
+      founder(2, "GA"),
 
       ...[3, 4, 5, 6].map(
+
         n => member(n, 1)
+
       ),
 
       ...[7, 8, 9, 10].map(
-        n =>
-          member(
-            n,
-            2,
-            "regular",
-            "GA"
-          )
+
+        n => member(
+
+          n,
+
+          2,
+
+          "regular",
+
+          "GA"
+
+        )
+
       )
+
     ]);
 
-    /* ----------------------------------------------------------------------
-       ACTIVATE FLORIDA AND GEORGIA FOUNDERS
-    ---------------------------------------------------------------------- */
+    // Activate both Founders.
 
     for (const n of [1, 2]) {
-      await f.succeed(
-        "founder_payment",
 
-        {
-          memberId: id(n)
-        }
-      );
+      await f.buy(n);
+
     }
 
-    /* ----------------------------------------------------------------------
-       ACTIVATE EIGHT REGULAR MEMBERS
-    ---------------------------------------------------------------------- */
+    // Activate eight regular members.
 
-    for (let n = 3; n <= 10; n++) {
+    for (
+
+      let n = 3;
+
+      n <= 10;
+
+      n++
+
+    ) {
+
       await f.activate(n);
+
     }
 
     const fields = {
+
       periodStart:
         "2026-01-01T00:00:00.000Z",
 
       periodEnd:
         "2026-04-01T00:00:00.000Z"
+
     };
 
-    /* ----------------------------------------------------------------------
-       REJECT EARLY POOL DISTRIBUTION
-    ---------------------------------------------------------------------- */
+    // The quarter must be completed first.
 
-    assert.equal(
-      (
-        await f.command(
-          "pool_close",
-          fields,
-          f.payouts
-        )
-      ).body.code,
+    await f.reject(
 
-      "INVALID_POOL_PERIOD"
-    );
+      "INVALID_POOL_PERIOD",
 
-    /* ----------------------------------------------------------------------
-       ADVANCE CLOCK TO END OF QUARTER
-    ---------------------------------------------------------------------- */
+      "pool_close",
 
-    await f.succeed(
-      "advance_clock",
-
-      {
-        at: fields.periodEnd
-      },
+      fields,
 
       f.payouts
+
     );
 
-    const closed =
-      await f.succeed(
+    await f.advance(
+
+      fields.periodEnd,
+
+      f.payouts
+
+    );
+
+    const close = () =>
+
+      f.run(
+
         "pool_close",
 
         {
+
           ...fields,
 
-          requestId: id(803)
+          requestId:
+            id(803)
+
         },
 
         f.payouts
+
       );
 
-    /* ----------------------------------------------------------------------
-       VERIFY TOTAL FOUNDER POOL
+    const {
 
-       8 membership payments × $2 = $16
-       2 eligible founders = $8 each
-    ---------------------------------------------------------------------- */
+      pool
+
+    } = await close();
+
+    // Eight regular members × $2 each = $16.
 
     assert.equal(
-      closed.pool.contributedCents,
+
+      pool.contributedCents,
+
       1600
+
     );
 
     assert.equal(
-      closed.pool.awardedCents,
+
+      pool.awardedCents,
+
       1600
+
     );
 
     assert.equal(
-      closed.pool.uncommittedCents,
+
+      pool.uncommittedCents,
+
       0
+
     );
+
+    // Two qualifying Founders receive $8 each
+    // under the testing policy.
 
     for (const n of [1, 2]) {
+
       assert.equal(
+
         (await f.read(n))
-          .profile.earnings.founderPoolCents,
+
+          .profile
+
+          .earnings
+
+          .founderPoolCents,
 
         800
+
       );
+
     }
 
-    /* ----------------------------------------------------------------------
-       VERIFY DISTRIBUTION RETRY
-    ---------------------------------------------------------------------- */
+    // Duplicate distribution protection.
 
     assert.equal(
-      (
-        await f.succeed(
-          "pool_close",
 
-          {
-            ...fields,
-
-            requestId: id(803)
-          },
-
-          f.payouts
-        )
-      ).duplicate,
+      (await close()).duplicate,
 
       true
+
     );
 
-    /* ----------------------------------------------------------------------
-       PREVENT DUPLICATE QUARTERLY DISTRIBUTION
-    ---------------------------------------------------------------------- */
+    await f.reject(
 
-    assert.equal(
-      (
-        await f.command(
-          "pool_close",
-          fields,
-          f.payouts
-        )
-      ).body.code,
+      "POOL_PERIOD_ALREADY_ALLOCATED",
 
-      "POOL_PERIOD_ALREADY_ALLOCATED"
+      "pool_close",
+
+      fields,
+
+      f.payouts
+
     );
+
   }
+
 );
 
-/* ==========================================================================
-   TEST 9 — PAYMENT INPUT AND SCENARIO VALIDATION
-============================================================================ */
+// ============================================================
+// TEST 13
+// INVALID PAYMENT AND SCENARIO PROTECTION
+// ============================================================
 
 test(
-  "invalid amounts, outside roster accounts and archived scenarios cannot record payments",
+
+  "reject client pricing, unknown members, other owners and archived scenarios",
 
   async () => {
+
     const f = fixture();
 
-    /* ----------------------------------------------------------------------
-       REJECT CUSTOM PAYMENT AMOUNTS
-    ---------------------------------------------------------------------- */
+    const send = async fields =>
 
-    assert.equal(
       (
+
         await f.command(
+
           "enrollment_payment",
 
-          {
-            memberId:
-              id(1),
+          fields
 
-            amountCents:
-              1
-          }
         )
-      ).statusCode,
+
+      ).statusCode;
+
+    // Reject client-controlled pricing.
+
+    assert.equal(
+
+      await send({
+
+        memberId:
+          id(1),
+
+        amountCents:
+          1
+
+      }),
 
       400
+
     );
 
-    /* ----------------------------------------------------------------------
-       REJECT UNREGISTERED TEST MEMBER
-    ---------------------------------------------------------------------- */
+    // Reject a manually supplied enrollment period.
 
     assert.equal(
-      (
-        await f.command(
-          "enrollment_payment",
 
-          {
-            memberId: id(99)
-          }
-        )
-      ).statusCode,
+      await send({
+
+        memberId:
+          id(1),
+
+        period:
+          "2026-01"
+
+      }),
+
+      400
+
+    );
+
+    // Reject a member outside the testing roster.
+
+    assert.equal(
+
+      await send({
+
+        memberId:
+          id(99)
+
+      }),
 
       404
+
     );
 
-    /* ----------------------------------------------------------------------
-       REJECT ARCHIVED SCENARIO
-    ---------------------------------------------------------------------- */
+    // Reject another administrator's scenario.
 
-    f.tables
-      .clr_testing_scenarios[0]
-      .status = "archived";
+    f.scenario.created_by_auth_user_id =
+      id(902);
 
     assert.equal(
-      (
-        await f.command(
-          "enrollment_payment",
 
-          {
-            memberId: id(1)
-          }
-        )
-      ).statusCode,
+      await send({
+
+        memberId:
+          id(1)
+
+      }),
+
+      404
+
+    );
+
+    // Restore ownership.
+
+    f.scenario.created_by_auth_user_id =
+      owner;
+
+    // Archive the scenario.
+
+    f.scenario.status =
+      "archived";
+
+    assert.equal(
+
+      await send({
+
+        memberId:
+          id(1)
+
+      }),
 
       409
+
     );
 
+    // No invalid requests should create payment events.
+
     assert.equal(
-      f.tables.clr_testing_events.length,
+
+      f.events.length,
+
       0
+
     );
+
   }
+
 );

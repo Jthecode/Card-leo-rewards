@@ -1,59 +1,59 @@
 // api/admin/testing-payments.js
 
-/**
- * ============================================================
- * CARD LEO REWARDS
- * FILE 120 — ADMIN TESTING PAYMENT API
- * UPDATED FOR FILE 122
- * ============================================================
- *
- * GET  /api/admin/testing-payments?scenarioId=...
- * GET  /api/admin/testing-payments?scenarioId=...&memberId=...
- * POST /api/admin/testing-payments
- *
- * Supported actions:
- * - enrollment_payment
- * - monthly_payment
- * - founder_payment
- * - failed_payment
- * - reactivation
- * - advance_clock
- * - payout_check
- * - payout_simulation
- * - pool_close
- *
- * All payments, rewards and payouts are simulated.
- *
- * ============================================================
- */
+// ============================================================
+// CARD LEO REWARDS
+// ADMINISTRATIVE PAYMENT TESTING API
+// ============================================================
+//
+// Regular Membership
+// $25 activation
+// $20 first month
+// $45 initial membership payment
+// $20 recurring monthly payment
+//
+// Founder Membership
+// $1,000 lifetime membership
+//
+// Financial simulations only.
+// No live Stripe charges.
+// No live payout execution.
+//
+// ============================================================
 
-import { createHash } from "node:crypto";
+import {
+  createHash
+} from "node:crypto";
 
 import {
   authenticateTestingAdmin,
-  AdminAuthError,
+  AdminAuthError
 } from "../../lib/admin-auth.js";
 
 import {
   getTestingConfiguration,
-  TestingConfigurationError,
+  TestingConfigurationError
 } from "../../lib/testing-config.js";
 
 import {
-  TestingMemberError,
+  TestingMemberError
 } from "../../lib/testing-members.js";
 
 import {
   createFinancialSandbox,
-  FinancialSandboxError,
+  FinancialSandboxError
 } from "../../lib/financial-sandbox.js";
 
 import {
-  PROGRAM_RULES,
+  createTestingPaymentsService,
+  TestingPaymentError
+} from "../../lib/testing-payments.js";
+
+import {
+  PROGRAM_RULES
 } from "../../lib/program-rules.js";
 
 import {
-  adminRateLimit,
+  adminRateLimit
 } from "../../lib/rate-limit.js";
 
 // ============================================================
@@ -66,303 +66,368 @@ const UUID =
 const PERIOD =
   /^20\d{2}-(0[1-9]|1[0-2])$/;
 
-const ACTIONS = [
-  "enrollment_payment",
-  "monthly_payment",
-  "founder_payment",
-  "failed_payment",
-  "reactivation",
-  "advance_clock",
-  "payout_check",
-  "payout_simulation",
-  "pool_close",
-];
-
-const MAX_EVENTS = 500;
-
-// Explicit simulation policy assumptions.
-
-const POLICY = {
-  qualification: "first_monthly_payment",
-  holdStart: "award_created_at",
-  poolSplit: "equal_all_eligible_founders",
-};
+const LIMIT = 500;
 
 // ============================================================
-// ERROR HELPERS
+// SUPPORTED ADMINISTRATIVE PAYMENT ACTIONS
+// ============================================================
+
+const schema = {
+
+  enrollment_payment: [
+    "memberId"
+  ],
+
+  monthly_payment: [
+    "memberId",
+    "period"
+  ],
+
+  founder_payment: [
+    "memberId"
+  ],
+
+  failed_payment: [
+    "memberId",
+    "period"
+  ],
+
+  reactivation: [
+    "memberId"
+  ],
+
+  advance_clock: [
+    "at"
+  ],
+
+  payout_check: [
+    "awardId"
+  ],
+
+  payout_simulation: [
+    "awardId"
+  ],
+
+  pool_close: [
+    "periodStart",
+    "periodEnd"
+  ]
+
+};
+
+const actions =
+  Object.keys(schema);
+
+// ============================================================
+// ERROR HANDLING
 // ============================================================
 
 function fail(status, code, message) {
+
   throw new TestingMemberError(
     status,
     code,
     message
   );
+
 }
 
 function invalid() {
+
   fail(
     400,
     "TESTING_PAYMENT_INPUT_INVALID",
     "Provide a valid simulated payment request."
   );
+
 }
 
 function unavailable() {
+
   fail(
     503,
     "TESTING_PAYMENT_UNAVAILABLE",
-    "Unable to confirm the simulation. Retry with the same request identifier."
+    "Retry with the same request identifier."
   );
+
 }
 
 // ============================================================
-// INPUT VALIDATION
+// VALIDATE ALLOWED REQUEST FIELDS
 // ============================================================
 
 function fields(value, allowed) {
+
   if (
+
     !value ||
+
     typeof value !== "object" ||
+
     Array.isArray(value) ||
+
     Object.keys(value).some(
-      (key) => !allowed.includes(key)
+      key => !allowed.includes(key)
     )
+
   ) {
+
     invalid();
+
   }
+
 }
 
+// ============================================================
+// UUID VALIDATION
+// ============================================================
+
 function uuid(value) {
+
   if (
+
     typeof value !== "string" ||
+
     !UUID.test(value)
+
   ) {
+
     invalid();
+
   }
 
   return value.toLowerCase();
-}
 
-function modelId(id) {
-  return `sim_${uuid(id)}`;
 }
 
 // ============================================================
-// UNIQUE PAYMENT EVENT SEQUENCE
+// CONVERT TESTING IDENTIFIERS TO SANDBOX IDENTIFIERS
 // ============================================================
 
-function sequenceKey(scenarioId, sequence) {
-  const hex = createHash("sha256")
+const sim = value =>
+  "sim_" + uuid(value);
+
+// ============================================================
+// DETERMINISTIC EVENT SEQUENCE KEY
+// ============================================================
+
+function sequenceKey(
+  scenarioId,
+  sequence
+) {
+
+  const h = createHash("sha256")
+
     .update(
-      `cardleo-testing-payment:${scenarioId}:${sequence}`
+
+      "cardleo-testing-payment:" +
+
+      scenarioId +
+
+      ":" +
+
+      sequence
+
     )
+
     .digest("hex");
 
-  return (
-    `${hex.slice(0, 8)}-` +
-    `${hex.slice(8, 12)}-` +
-    `5${hex.slice(13, 16)}-` +
-    `a${hex.slice(17, 20)}-` +
-    `${hex.slice(20, 32)}`
-  );
+  return [
+
+    h.slice(0, 8),
+
+    h.slice(8, 12),
+
+    "5" + h.slice(13, 16),
+
+    "a" + h.slice(17, 20),
+
+    h.slice(20, 32)
+
+  ].join("-");
+
 }
 
 // ============================================================
-// PARSE AND VALIDATE REQUEST
+// READ AND VALIDATE REQUEST BODY
 // ============================================================
 
 function readBody(req) {
-  const contentType =
+
+  const type =
     req.headers?.["content-type"];
 
   if (
-    typeof contentType !== "string" ||
-    !/^application\/json(?:\s*;|$)/i.test(
-      contentType
-    )
+
+    typeof type !== "string" ||
+
+    !/^application\/json(?:\s*;|$)/i.test(type)
+
   ) {
+
     fail(
       415,
       "TESTING_JSON_REQUIRED",
       "Send application/json."
     );
+
   }
 
-  let body = req.body;
+  let b = req.body;
 
   try {
-    if (Buffer.isBuffer(body)) {
-      body = body.toString("utf8");
+
+    if (Buffer.isBuffer(b)) {
+
+      b = b.toString("utf8");
+
     }
 
-    if (typeof body === "string") {
-      if (Buffer.byteLength(body) > 8192) {
+    if (typeof b === "string") {
+
+      if (Buffer.byteLength(b) > 8192) {
+
         invalid();
+
       }
 
-      body = JSON.parse(body);
+      b = JSON.parse(b);
+
     }
 
     if (
+
       Buffer.byteLength(
-        JSON.stringify(body)
+        JSON.stringify(b)
       ) > 8192
+
     ) {
+
       invalid();
+
     }
+
   } catch {
+
     invalid();
+
   }
 
-  fields(body, [
-    "scenarioId",
-    "requestId",
-    "action",
-    "memberId",
-    "period",
-    "at",
-    "awardId",
-    "periodStart",
-    "periodEnd",
-  ]);
+  // ==========================================================
+  // VALIDATE REQUESTED ACTION
+  // ==========================================================
 
-  if (!ACTIONS.includes(body.action)) {
+  if (!actions.includes(b?.action)) {
+
     invalid();
+
   }
+
+  const keys =
+    schema[b.action];
+
+  fields(
+
+    b,
+
+    [
+
+      "scenarioId",
+
+      "requestId",
+
+      "action",
+
+      ...keys
+
+    ]
+
+  );
 
   const command = {
-    action: body.action,
-    requestId: uuid(body.requestId),
+
+    action: b.action,
+
+    requestId:
+      uuid(b.requestId)
+
   };
 
   // ==========================================================
-  // PAYOUT ELIGIBILITY AND SIMULATED PAYOUT
+  // VALIDATE ACTION-SPECIFIC INFORMATION
   // ==========================================================
 
-  if (
-    [
-      "payout_check",
-      "payout_simulation",
-    ].includes(body.action)
-  ) {
-    fields(body, [
-      "scenarioId",
-      "requestId",
-      "action",
-      "awardId",
-    ]);
+  for (const key of keys) {
+
+    const v = b[key];
 
     if (
-      typeof body.awardId !== "string" ||
-      !/^[a-zA-Z0-9:_-]{1,256}$/.test(
-        body.awardId
-      )
+
+      typeof v !== "string" ||
+
+      !v
+
     ) {
+
       invalid();
+
     }
-
-    command.awardId = body.awardId;
-  }
-
-  // ==========================================================
-  // FOUNDER POOL DISTRIBUTION REQUEST
-  // ==========================================================
-
-  else if (body.action === "pool_close") {
-    fields(body, [
-      "scenarioId",
-      "requestId",
-      "action",
-      "periodStart",
-      "periodEnd",
-    ]);
 
     if (
-      typeof body.periodStart !== "string" ||
-      typeof body.periodEnd !== "string"
+
+      key === "period" &&
+
+      !PERIOD.test(v)
+
     ) {
+
       invalid();
+
     }
-
-    command.periodStart = body.periodStart;
-    command.periodEnd = body.periodEnd;
-  }
-
-  // ==========================================================
-  // ADVANCE SIMULATED CLOCK
-  // ==========================================================
-
-  else if (body.action === "advance_clock") {
-    fields(body, [
-      "scenarioId",
-      "requestId",
-      "action",
-      "at",
-    ]);
 
     if (
-      body.memberId !== undefined ||
-      body.period !== undefined ||
-      typeof body.at !== "string"
+
+      key === "awardId" &&
+
+      !/^[a-zA-Z0-9:_-]{1,256}$/.test(v)
+
     ) {
+
       invalid();
+
     }
 
-    command.at = body.at;
-  }
+    command[key] =
 
-  // ==========================================================
-  // MEMBER PAYMENT REQUESTS
-  // ==========================================================
+      key === "memberId" ||
+      key === "requestId"
 
-  else {
-    fields(body, [
-      "scenarioId",
-      "requestId",
-      "action",
-      "memberId",
-      "period",
-    ]);
+        ? uuid(v)
 
-    command.memberId = uuid(body.memberId);
+        : v;
 
-    if (
-      [
-        "monthly_payment",
-        "failed_payment",
-      ].includes(body.action)
-    ) {
-      if (
-        typeof body.period !== "string" ||
-        !PERIOD.test(body.period)
-      ) {
-        invalid();
-      }
-
-      command.period = body.period;
-    } else if (body.period !== undefined) {
-      invalid();
-    }
-
-    if (body.at !== undefined) {
-      invalid();
-    }
   }
 
   return {
-    scenarioId: uuid(body.scenarioId),
-    command,
+
+    scenarioId:
+      uuid(b.scenarioId),
+
+    command
+
   };
+
 }
 
 // ============================================================
-// VERIFY STAGING WEBSITE ORIGIN
+// VERIFY TESTING ENVIRONMENT AND REQUEST ORIGIN
 // ============================================================
 
 function checkOrigin(req, env) {
-  const { siteOrigin } =
-    getTestingConfiguration(env);
+
+  const {
+    siteOrigin
+  } = getTestingConfiguration(env);
 
   const origin =
     req.headers?.origin;
@@ -371,639 +436,1210 @@ function checkOrigin(req, env) {
     req.headers?.["sec-fetch-site"];
 
   if (
+
     (
+
       origin !== undefined &&
+
       origin !== siteOrigin
+
     ) ||
+
     (
+
       site !== undefined &&
+
       ![
         "same-origin",
-        "none",
+        "none"
       ].includes(site)
+
     )
+
   ) {
+
     fail(
       403,
       "TESTING_ORIGIN_FORBIDDEN",
       "Use the dedicated staging administrator site."
     );
+
   }
+
 }
 
 // ============================================================
-// VERIFY TESTING SCENARIO OWNERSHIP
+// LOAD AND VERIFY ADMINISTRATOR SCENARIO
 // ============================================================
 
 async function scenarioFor(
   client,
   admin,
   id,
-  active
+  writing
 ) {
-  const result = await client
+
+  const {
+    data,
+    error
+  } = await client
+
     .from("clr_testing_scenarios")
+
     .select("id,status,created_at")
-    .eq("id", id)
+
+    .eq(
+      "id",
+      id
+    )
+
     .eq(
       "created_by_auth_user_id",
       admin.userId
     )
+
     .maybeSingle();
 
-  if (result.error) {
+  if (error) {
+
     unavailable();
+
   }
 
-  if (!result.data) {
+  if (!data) {
+
     fail(
       404,
       "TESTING_SCENARIO_NOT_FOUND",
       "Test scenario not found."
     );
+
   }
 
   if (
-    active &&
-    result.data.status !== "active"
+
+    writing &&
+
+    data.status !== "active"
+
   ) {
+
     fail(
       409,
       "TESTING_SCENARIO_ARCHIVED",
       "This scenario is archived."
     );
+
   }
 
-  return result.data;
+  return data;
+
 }
 
 // ============================================================
-// LOAD REGISTERED TEST MEMBERS
+// REFERRAL GRAPH ERRORS
+// ============================================================
+
+function graphError() {
+
+  fail(
+    409,
+    "TESTING_REFERRAL_SCOPE_CONFLICT",
+    "Invalid test referral graph."
+  );
+
+}
+
+// ============================================================
+// LOAD TESTING MEMBERS
 // ============================================================
 
 async function rosterFor(
   client,
   scenarioId
 ) {
-  const result = await client
+
+  const {
+    data,
+    error
+  } = await client
+
     .from("clr_testing_members")
+
     .select(
       "signup_id,member:signups(id,email,source,state,signup_page)"
     )
+
     .eq(
       "scenario_id",
       scenarioId
     )
-    .limit(500);
+
+    .limit(501);
 
   if (
-    result.error ||
-    !Array.isArray(result.data)
+
+    error ||
+
+    !Array.isArray(data) ||
+
+    data.length > 500
+
   ) {
+
     unavailable();
+
   }
 
-  const roster = new Map();
+  const rows = new Map();
 
   // ==========================================================
-  // VERIFY SYNTHETIC ACCOUNT IDENTITY
+  // VERIFY EACH ACCOUNT IS AN ISOLATED TEST ACCOUNT
   // ==========================================================
 
-  for (const row of result.data) {
-    const member = row.member;
+  for (
+
+    const {
+      signup_id,
+      member: m
+    } of data
+
+  ) {
 
     if (
-      member?.id !== row.signup_id ||
 
-      !UUID.test(member?.id || "") ||
+      !m ||
 
-      member.source !== "testing-center" ||
+      m.id !== signup_id ||
 
-      member.email !==
-        `member-${member.id}@cardleo-test.invalid` ||
+      !UUID.test(m.id) ||
+
+      rows.has(m.id) ||
+
+      m.source !== "testing-center" ||
+
+      m.email !==
+        "member-" +
+        m.id +
+        "@cardleo-test.invalid" ||
 
       ![
         "signup.html",
-        "founders.html",
-      ].includes(member.signup_page)
+        "founders.html"
+      ].includes(m.signup_page)
+
     ) {
+
       unavailable();
+
     }
 
-    roster.set(member.id, {
-      id: member.id,
+    rows.set(
 
-      state: member.state,
+      m.id,
 
-      membershipType:
-        member.signup_page === "founders.html"
-          ? "founder"
-          : "regular",
+      {
 
-      referrerId: null,
-    });
+        id: m.id,
+
+        state: m.state,
+
+        referrerId: null,
+
+        membershipType:
+
+          m.signup_page === "founders.html"
+
+            ? "founder"
+
+            : "regular"
+
+      }
+
+    );
+
   }
 
   // ==========================================================
   // LOAD REFERRAL RELATIONSHIPS
   // ==========================================================
 
-  const ids = [...roster.keys()];
+  const ids = [
+    ...rows.keys()
+  ];
 
   for (
-    let offset = 0;
-    offset < ids.length;
-    offset += 50
+
+    let i = 0;
+
+    i < ids.length;
+
+    i += 50
+
   ) {
+
     const links = await client
+
       .from("clr_referral_links")
+
       .select(
         "recruited_signup_id,referrer_signup_id"
       )
+
       .in(
+
         "recruited_signup_id",
-        ids.slice(offset, offset + 50)
+
+        ids.slice(
+          i,
+          i + 50
+        )
+
       );
 
     if (
+
       links.error ||
+
       !Array.isArray(links.data)
+
     ) {
+
       unavailable();
+
     }
 
     for (const link of links.data) {
+
+      const row = rows.get(
+        link.recruited_signup_id
+      );
+
       if (
-        !roster.has(
-          link.recruited_signup_id
-        ) ||
-        !roster.has(
+
+        !row ||
+
+        row.referrerId ||
+
+        !rows.has(
           link.referrer_signup_id
         )
+
       ) {
-        fail(
-          409,
-          "TESTING_REFERRAL_SCOPE_CONFLICT",
-          "Referral relationship crosses scenario boundaries."
-        );
+
+        graphError();
+
       }
 
-      roster.get(
-        link.recruited_signup_id
-      ).referrerId =
+      row.referrerId =
         link.referrer_signup_id;
+
     }
+
   }
 
-  return [...roster.values()].sort(
-    (a, b) => a.id.localeCompare(b.id)
-  );
-}
+  return [
 
-// ============================================================
-// SYNCHRONIZE MEMBERS WITH THE FINANCIAL SANDBOX
-// ============================================================
+    ...rows.values()
 
-function syncRoster(model, roster) {
-  if (
-    !Array.isArray(roster) ||
-    roster.length > 500
-  ) {
-    unavailable();
-  }
+  ].sort(
 
-  const rows = new Map(
-    roster.map(
-      (row) => [row.id, row]
-    )
+    (a, b) =>
+      a.id.localeCompare(b.id)
+
   );
 
-  const visiting = new Set();
-  const done = new Set();
-
-  // Sponsors must be registered before their recruits.
-
-  function visit(id) {
-    if (done.has(id)) {
-      return;
-    }
-
-    if (
-      visiting.has(id) ||
-      !rows.has(id)
-    ) {
-      fail(
-        409,
-        "TESTING_REFERRAL_SCOPE_CONFLICT",
-        "Invalid test referral graph."
-      );
-    }
-
-    visiting.add(id);
-
-    const row = rows.get(id);
-    const memberId = modelId(id);
-
-    if (row.referrerId) {
-      visit(row.referrerId);
-    }
-
-    const referrerId =
-      row.referrerId
-        ? modelId(row.referrerId)
-        : null;
-
-    let existing;
-
-    try {
-      existing = model.getMember(
-        memberId
-      );
-    } catch (error) {
-      if (
-        error.code !==
-        "MODEL_MEMBER_NOT_FOUND"
-      ) {
-        throw error;
-      }
-    }
-
-    // ========================================================
-    // REGISTER SIMULATED MEMBER
-    // ========================================================
-
-    if (!existing) {
-      model.registerMember({
-        memberId,
-
-        state: row.state,
-
-        membershipType:
-          row.membershipType,
-
-        referrerId,
-      });
-    }
-
-    // ========================================================
-    // VERIFY EXISTING SIMULATED MEMBER
-    // ========================================================
-
-    else {
-      if (
-        existing.state !== row.state ||
-
-        existing.membershipType !==
-          row.membershipType ||
-
-        (
-          existing.referrerId &&
-          existing.referrerId !== referrerId
-        )
-      ) {
-        fail(
-          409,
-          "TESTING_MEMBER_CONFLICT",
-          "Simulated member identity changed."
-        );
-      }
-
-      if (
-        !existing.referrerId &&
-        referrerId
-      ) {
-        model.linkReferral({
-          memberId,
-          referrerId,
-        });
-      }
-    }
-
-    visiting.delete(id);
-    done.add(id);
-  }
-
-  for (const id of rows.keys()) {
-    visit(id);
-  }
 }
 
 // ============================================================
-// EXECUTE FINANCIAL SIMULATION COMMAND
-// ============================================================
-
-function execute(model, command) {
-  // ==========================================================
-  // ADVANCE SIMULATED CLOCK
-  // ==========================================================
-
-  if (command.action === "advance_clock") {
-    return model.advanceTo({
-      at: command.at,
-    });
-  }
-
-  // ==========================================================
-  // CHECK PAYOUT ELIGIBILITY
-  // ==========================================================
-
-  if (command.action === "payout_check") {
-    return model.payoutEligibility({
-      awardId: command.awardId,
-    });
-  }
-
-  // ==========================================================
-  // SIMULATE PAYOUT
-  // ==========================================================
-
-  if (
-    command.action === "payout_simulation"
-  ) {
-    return model.simulatePayout({
-      requestId:
-        modelId(command.requestId),
-
-      awardId:
-        command.awardId,
-    });
-  }
-
-  // ==========================================================
-  // SIMULATE THREE-MONTH FOUNDER POOL DISTRIBUTION
-  // ==========================================================
-
-  if (command.action === "pool_close") {
-    return model.simulatePoolDistribution({
-      distributionId:
-        modelId(command.requestId),
-
-      periodStart:
-        command.periodStart,
-
-      periodEnd:
-        command.periodEnd,
-    });
-  }
-
-  const memberId =
-    modelId(command.memberId);
-
-  const paymentId =
-    modelId(command.requestId);
-
-  // ==========================================================
-  // FAILED MONTHLY PAYMENT
-  // ==========================================================
-
-  if (command.action === "failed_payment") {
-    return model.recordFailedMonthly({
-      memberId,
-
-      period:
-        command.period,
-    });
-  }
-
-  let kind;
-  let periods = [];
-  let amountCents;
-
-  switch (command.action) {
-    // ========================================================
-    // $25 ENROLLMENT PAYMENT
-    // ========================================================
-
-    case "enrollment_payment":
-      kind = "enrollment";
-
-      amountCents =
-        PROGRAM_RULES.regular.enrollmentCents;
-
-      break;
-
-    // ========================================================
-    // $20 MONTHLY MEMBERSHIP PAYMENT
-    // ========================================================
-
-    case "monthly_payment":
-      kind = "monthly";
-
-      periods = [command.period];
-
-      amountCents =
-        PROGRAM_RULES.regular.monthlyCents;
-
-      break;
-
-    // ========================================================
-    // $1,000 FOUNDER MEMBERSHIP
-    // ========================================================
-
-    case "founder_payment":
-      kind = "founder";
-
-      amountCents =
-        PROGRAM_RULES.founder.purchaseCents;
-
-      break;
-
-    // ========================================================
-    // REACTIVATION AND ARREARS
-    // ========================================================
-
-    case "reactivation":
-      kind = "arrears";
-
-      periods =
-        model.getMember(
-          memberId
-        ).missedPeriods;
-
-      if (!periods.length) {
-        fail(
-          409,
-          "NO_MISSED_PAYMENTS",
-          "No missed simulated payments."
-        );
-      }
-
-      amountCents =
-        periods.length *
-        PROGRAM_RULES.regular.monthlyCents;
-
-      break;
-
-    default:
-      invalid();
-  }
-
-  // ==========================================================
-  // RECORD SIMULATED PAYMENT
-  // ==========================================================
-
-  return model.recordPayment({
-    memberId,
-
-    paymentId,
-
-    kind,
-
-    amountCents,
-
-    currency:
-      PROGRAM_RULES.currency,
-
-    periods,
-  });
-}
-
-// ============================================================
-// LOAD PERSISTENT FINANCIAL EVENT HISTORY
+// LOAD PAYMENT SIMULATION EVENTS
 // ============================================================
 
 async function eventsFor(
   client,
   scenarioId
 ) {
-  const result = await client
+
+  const {
+    data,
+    error
+  } = await client
+
     .from("clr_testing_events")
+
     .select(
       "request_key,event_type,status,input,result"
     )
-    .eq("scenario_id", scenarioId)
-    .in("event_type", ACTIONS)
-    .limit(MAX_EVENTS + 1);
+
+    .eq(
+      "scenario_id",
+      scenarioId
+    )
+
+    .in(
+      "event_type",
+      actions
+    )
+
+    .limit(LIMIT + 1);
 
   if (
-    result.error ||
 
-    !Array.isArray(result.data) ||
+    error ||
 
-    result.data.length > MAX_EVENTS
+    !Array.isArray(data) ||
+
+    data.length > LIMIT
+
   ) {
+
     unavailable();
+
   }
 
-  const events = result.data.sort(
+  // ==========================================================
+  // RESTORE ORIGINAL EVENT ORDER
+  // ==========================================================
+
+  data.sort(
+
     (a, b) =>
+
       a.input?.sequence -
+
       b.input?.sequence
+
   );
 
+  const seen = new Set();
+
   // ==========================================================
-  // VERIFY PERSISTENT EVENT SEQUENCE
+  // VERIFY EVENT INTEGRITY
   // ==========================================================
 
   for (
-    let index = 0;
-    index < events.length;
-    index++
+
+    const [i, event]
+    of data.entries()
+
   ) {
-    const row = events[index];
-    const sequence = index + 1;
+
+    const c =
+      event.input?.command;
 
     if (
-      row.status !== "succeeded" ||
 
-      row.input?.sequence !== sequence ||
+      !c ||
 
-      row.request_key !==
+      event.status !== "succeeded" ||
+
+      event.input.sequence !== i + 1 ||
+
+      event.request_key !==
         sequenceKey(
           scenarioId,
-          sequence
+          i + 1
         ) ||
 
-      row.event_type !==
-        row.input?.command?.action
+      event.event_type !== c.action ||
+
+      seen.has(c.requestId)
+
     ) {
+
       unavailable();
+
     }
+
+    seen.add(c.requestId);
+
   }
 
-  return events;
+  return data;
+
 }
 
 // ============================================================
-// REPLAY SAVED PAYMENT AND PAYOUT SCENARIO
+// SYNCHRONIZE MEMBERS AND REFERRAL STRUCTURE
+// ============================================================
+
+function syncRoster(
+  model,
+  known,
+  roster
+) {
+
+  if (
+
+    !Array.isArray(roster) ||
+
+    roster.length > 500
+
+  ) {
+
+    unavailable();
+
+  }
+
+  const rows = new Map(
+
+    roster.map(
+
+      row => [
+        row.id,
+        row
+      ]
+
+    )
+
+  );
+
+  if (rows.size !== roster.length) {
+
+    graphError();
+
+  }
+
+  const visiting = new Set();
+
+  const done = new Set();
+
+  function visit(id) {
+
+    if (done.has(id)) {
+
+      return;
+
+    }
+
+    if (
+
+      visiting.has(id) ||
+
+      !rows.has(id)
+
+    ) {
+
+      graphError();
+
+    }
+
+    visiting.add(id);
+
+    const r =
+      rows.get(id);
+
+    // ========================================================
+    // REGISTER SPONSOR FIRST
+    // ========================================================
+
+    if (r.referrerId) {
+
+      visit(r.referrerId);
+
+    }
+
+    const memberId =
+      sim(id);
+
+    const referrerId =
+
+      r.referrerId
+
+        ? sim(r.referrerId)
+
+        : null;
+
+    const old =
+      known.get(id);
+
+    // ========================================================
+    // REGISTER NEW TEST MEMBER
+    // ========================================================
+
+    if (!old) {
+
+      model.registerMember({
+
+        memberId,
+
+        referrerId,
+
+        state: r.state,
+
+        membershipType:
+          r.membershipType
+
+      });
+
+    }
+
+    // ========================================================
+    // PREVENT MEMBERSHIP IDENTITY CHANGES
+    // ========================================================
+
+    else if (
+
+      old.state !== r.state ||
+
+      old.membershipType !==
+        r.membershipType ||
+
+      (
+
+        old.referrerId &&
+
+        old.referrerId !==
+          r.referrerId
+
+      )
+
+    ) {
+
+      fail(
+        409,
+        "TESTING_MEMBER_CONFLICT",
+        "Simulated member identity changed."
+      );
+
+    }
+
+    // ========================================================
+    // LINK NEW REFERRAL RELATIONSHIP
+    // ========================================================
+
+    else if (
+
+      !old.referrerId &&
+
+      referrerId
+
+    ) {
+
+      model.linkReferral({
+
+        memberId,
+
+        referrerId
+
+      });
+
+    }
+
+    known.set(
+      id,
+      r
+    );
+
+    visiting.delete(id);
+
+    done.add(id);
+
+  }
+
+  for (const id of rows.keys()) {
+
+    visit(id);
+
+  }
+
+}
+
+// ============================================================
+// LEGACY SCENARIO SUPPORT
+//
+// Preserves previous $25 enrollment simulations.
+//
+// New regular enrollment payments inside older scenarios
+// receive the updated $45 payment structure.
+// ============================================================
+
+function legacyModel(options) {
+
+  const m =
+    createFinancialSandbox(options);
+
+  const record = (
+
+    base,
+
+    kind,
+
+    amountCents,
+
+    periods = []
+
+  ) =>
+
+    m.recordPayment({
+
+      ...base,
+
+      kind,
+
+      amountCents,
+
+      currency:
+        PROGRAM_RULES.currency,
+
+      periods
+
+    });
+
+  const monthly =
+    PROGRAM_RULES.regular.monthlyCents;
+
+  return {
+
+    ...m,
+
+    advanceTime:
+      m.advanceTo,
+
+    checkPayout:
+      m.payoutEligibility,
+
+    simulateFailedPayment:
+      m.recordFailedMonthly,
+
+    // ========================================================
+    // HISTORICAL $25 ACTIVATION
+    // ========================================================
+
+    legacyEnrollment: base =>
+
+      record(
+
+        base,
+
+        "enrollment",
+
+        2500
+
+      ),
+
+    // ========================================================
+    // UPDATED $45 ENROLLMENT
+    // ========================================================
+
+    simulateEnrollment(base) {
+
+      const member =
+        m.getMember(base.memberId);
+
+      const service =
+        createTestingPaymentsService({
+
+          startAt:
+            m.getSnapshot().now
+
+        });
+
+      service.registerMember({
+
+        memberId:
+          base.memberId,
+
+        state:
+          member.state,
+
+        membershipType:
+          member.membershipType
+
+      });
+
+      const receipt =
+        service.simulateEnrollment(base);
+
+      // $25 activation component
+
+      record(
+
+        base,
+
+        "enrollment",
+
+        receipt.activationCents
+
+      );
+
+      // $20 first-month component
+
+      record(
+
+        {
+
+          ...base,
+
+          paymentId:
+            "sim_first_" +
+            base.paymentId
+
+        },
+
+        "monthly",
+
+        receipt.firstMonthCents,
+
+        receipt.periods
+
+      );
+
+      return receipt;
+
+    },
+
+    // ========================================================
+    // MONTHLY MEMBERSHIP
+    // ========================================================
+
+    simulateMonthlyPayment: ({
+
+      period,
+
+      ...base
+
+    }) =>
+
+      record(
+
+        base,
+
+        "monthly",
+
+        monthly,
+
+        [period]
+
+      ),
+
+    // ========================================================
+    // FOUNDER MEMBERSHIP
+    // ========================================================
+
+    simulateFounderPayment: base =>
+
+      record(
+
+        base,
+
+        "founder",
+
+        PROGRAM_RULES.founder.purchaseCents
+
+      ),
+
+    // ========================================================
+    // MEMBERSHIP REACTIVATION
+    // ========================================================
+
+    simulateReactivation(base) {
+
+      const periods =
+        m.getMember(
+          base.memberId
+        ).missedPeriods;
+
+      if (!periods.length) {
+
+        fail(
+          409,
+          "NO_MISSED_PAYMENTS",
+          "No missed simulated payments."
+        );
+
+      }
+
+      return record(
+
+        base,
+
+        "arrears",
+
+        periods.length * monthly,
+
+        periods
+
+      );
+
+    }
+
+  };
+
+}
+
+// ============================================================
+// EXECUTE SIMULATED PAYMENT COMMAND
+// ============================================================
+
+function execute(
+  m,
+  c,
+  legacy = false
+) {
+
+  const requestId =
+    sim(c.requestId);
+
+  const awardId =
+    c.awardId;
+
+  // ==========================================================
+  // NON-MEMBER PAYMENT OPERATIONS
+  // ==========================================================
+
+  switch (c.action) {
+
+    // ADVANCE SIMULATION CLOCK
+
+    case "advance_clock":
+
+      return m.advanceTime({
+
+        at: c.at
+
+      });
+
+    // CHECK PAYOUT ELIGIBILITY
+
+    case "payout_check":
+
+      return m.checkPayout({
+
+        awardId
+
+      });
+
+    // SIMULATE PAYOUT
+
+    case "payout_simulation":
+
+      return m.simulatePayout({
+
+        requestId,
+
+        awardId
+
+      });
+
+    // SIMULATE FOUNDER POOL DISTRIBUTION
+
+    case "pool_close":
+
+      return m.simulatePoolDistribution({
+
+        distributionId:
+          requestId,
+
+        periodStart:
+          c.periodStart,
+
+        periodEnd:
+          c.periodEnd
+
+      });
+
+  }
+
+  // ==========================================================
+  // MEMBER PAYMENT OPERATIONS
+  // ==========================================================
+
+  const memberId =
+    sim(c.memberId);
+
+  const base = {
+
+    memberId,
+
+    paymentId:
+      requestId
+
+  };
+
+  switch (c.action) {
+
+    // ========================================================
+    // $45 INITIAL MEMBERSHIP PAYMENT
+    //
+    // $25 activation
+    // $20 first month
+    // ========================================================
+
+    case "enrollment_payment":
+
+      return legacy
+
+        ? m.legacyEnrollment(base)
+
+        : m.simulateEnrollment(base);
+
+    // ========================================================
+    // $20 RECURRING MONTHLY PAYMENT
+    // ========================================================
+
+    case "monthly_payment":
+
+      return m.simulateMonthlyPayment({
+
+        ...base,
+
+        period:
+          c.period
+
+      });
+
+    // ========================================================
+    // $1,000 FOUNDER PAYMENT
+    // ========================================================
+
+    case "founder_payment":
+
+      return m.simulateFounderPayment(
+        base
+      );
+
+    // ========================================================
+    // FAILED MONTHLY PAYMENT
+    // ========================================================
+
+    case "failed_payment":
+
+      return m.simulateFailedPayment({
+
+        memberId,
+
+        period:
+          c.period
+
+      });
+
+    // ========================================================
+    // REACTIVATION PAYMENT
+    // ========================================================
+
+    case "reactivation":
+
+      return m.simulateReactivation(
+        base
+      );
+
+    default:
+
+      invalid();
+
+  }
+
+}
+
+// ============================================================
+// IDENTIFY HISTORICAL ENROLLMENT EVENTS
+// ============================================================
+
+function isLegacy(event) {
+
+  if (
+
+    event.input.command.action !==
+      "enrollment_payment"
+
+  ) {
+
+    return false;
+
+  }
+
+  // Version 2 uses the $45 initial membership.
+
+  if (
+
+    event.input.billingVersion === 2
+
+  ) {
+
+    return false;
+
+  }
+
+  // Historical enrollment must match the old $25 value.
+
+  if (
+
+    event.input.billingVersion !==
+      undefined ||
+
+    event.result?.amountCents !== 2500
+
+  ) {
+
+    unavailable();
+
+  }
+
+  return true;
+
+}
+
+// ============================================================
+// REPLAY SCENARIO PAYMENTS
+//
+// Used by the administrative testing system and
+// simulated member account profiles.
 // ============================================================
 
 export function replayScenarioPayments(
+
   scenario,
+
   events,
+
   roster
+
 ) {
-  const startAt = new Date(
-    scenario.created_at
-  ).toISOString();
 
-  // Start the simulated founder pool at the first day
-  // of the scenario's starting month.
+  const startAt =
 
-  const poolAnchor =
-    `${startAt.slice(0, 7)}-01T00:00:00.000Z`;
+    new Date(
+      scenario.created_at
+    ).toISOString();
 
-  const model = createFinancialSandbox({
+  // ==========================================================
+  // FINANCIAL SIMULATION POLICY
+  // ==========================================================
+
+  const options = {
+
     startAt,
 
     policy: {
-      ...POLICY,
-      poolAnchor,
-    },
-  });
+
+      qualification:
+        "first_monthly_payment",
+
+      holdStart:
+        "award_created_at",
+
+      poolSplit:
+        "equal_all_eligible_founders",
+
+      poolAnchor:
+
+        startAt.slice(0, 7) +
+
+        "-01T00:00:00.000Z"
+
+    }
+
+  };
 
   // ==========================================================
-  // RESTORE SAVED SIMULATION
+  // SELECT CURRENT OR HISTORICAL PAYMENT MODEL
+  // ==========================================================
+
+  const model =
+
+    events.some(isLegacy)
+
+      ? legacyModel(options)
+
+      : createTestingPaymentsService(
+          options
+        );
+
+  const known =
+    new Map();
+
+  // ==========================================================
+  // REPLAY SAVED FINANCIAL EVENTS
   // ==========================================================
 
   for (const event of events) {
+
     syncRoster(
+
       model,
+
+      known,
+
       event.input.roster
+
     );
 
     execute(
+
       model,
-      event.input.command
+
+      event.input.command,
+
+      isLegacy(event)
+
     );
+
   }
 
+  // ==========================================================
+  // SYNCHRONIZE CURRENT TEST MEMBERS
+  // ==========================================================
+
   syncRoster(
+
     model,
+
+    known,
+
     roster
+
   );
 
   return model;
+
 }
 
 // ============================================================
 // JSON RESPONSE
 // ============================================================
 
-function send(res, status, body) {
+function send(
+  res,
+  status,
+  body
+) {
+
   res.statusCode = status;
 
   return res.end(
     JSON.stringify(body)
   );
+
 }
 
 // ============================================================
-// CREATE ADMIN TESTING PAYMENT HANDLER
+// CREATE TESTING PAYMENT API HANDLER
 // ============================================================
 
 export function createTestingPaymentsHandler({
-  authenticate = authenticateTestingAdmin,
 
-  rateLimit = adminRateLimit,
+  authenticate =
+    authenticateTestingAdmin,
 
-  env = process.env,
+  rateLimit =
+    adminRateLimit,
 
-  allowedActions = ACTIONS,
+  env =
+    process.env,
+
+  allowedActions =
+    actions
+
 } = {}) {
-  return async function handler(req, res) {
+
+  return async function handler(
+    req,
+    res
+  ) {
+
     // ========================================================
-    // RESPONSE HEADERS
+    // RESPONSE SECURITY HEADERS
     // ========================================================
 
     res.setHeader(
@@ -1032,16 +1668,20 @@ export function createTestingPaymentsHandler({
     );
 
     try {
+
       // ======================================================
-      // VALIDATE HTTP METHOD
+      // REQUEST METHOD
       // ======================================================
 
       if (
+
         ![
           "GET",
-          "POST",
+          "POST"
         ].includes(req.method)
+
       ) {
+
         res.setHeader(
           "Allow",
           "GET, POST"
@@ -1052,258 +1692,365 @@ export function createTestingPaymentsHandler({
           "METHOD_NOT_ALLOWED",
           "Use GET or POST."
         );
+
       }
 
       // ======================================================
-      // RATE LIMIT PROTECTION
+      // ADMINISTRATIVE RATE LIMITING
       // ======================================================
 
       if (
-        rateLimit(req, res)?.allowed === false
+
+        (
+          await rateLimit(req, res)
+        )?.allowed === false
+
       ) {
+
         fail(
           429,
           "TESTING_RATE_LIMITED",
           "Please try again shortly."
         );
+
       }
 
       // ======================================================
-      // VERIFY STAGING ENVIRONMENT
+      // VERIFY TESTING ENVIRONMENT
       // ======================================================
 
-      checkOrigin(req, env);
+      checkOrigin(
+        req,
+        env
+      );
 
       // ======================================================
-      // AUTHENTICATE ADMINISTRATOR
+      // AUTHENTICATE TESTING ADMINISTRATOR
       // ======================================================
 
       const {
+
         admin,
-        client,
+
+        client
+
       } = await authenticate(req);
 
       // ======================================================
-      // PARSE REQUEST
+      // READ COMMAND
       // ======================================================
 
       const input =
+
         req.method === "POST"
+
           ? readBody(req)
+
           : null;
 
-      // Required for File 122 payout action restrictions.
+      const command =
+        input?.command;
 
       if (
-        input &&
+
+        command &&
+
         !allowedActions.includes(
-          input.command.action
+          command.action
         )
+
       ) {
+
         invalid();
+
       }
 
-      const query = req.query ?? {};
+      const query =
+        req.query ?? {};
 
       if (!input) {
-        fields(query, [
-          "scenarioId",
-          "memberId",
-        ]);
+
+        fields(
+
+          query,
+
+          [
+
+            "scenarioId",
+
+            "memberId"
+
+          ]
+
+        );
+
       }
 
+      // ======================================================
+      // DETERMINE SCENARIO
+      // ======================================================
+
       const scenarioId =
+
         input
+
           ? input.scenarioId
+
           : uuid(query.scenarioId);
 
-      // ======================================================
-      // VERIFY TESTING SCENARIO
-      // ======================================================
-
       const scenario =
+
         await scenarioFor(
+
           client,
+
           admin,
+
           scenarioId,
+
           Boolean(input)
+
         );
 
       // ======================================================
-      // LOAD TEST MEMBERS AND FINANCIAL HISTORY
+      // LOAD PAYMENT HISTORY AND MEMBERS
       // ======================================================
 
       const [
+
         events,
-        roster,
+
+        roster
+
       ] = await Promise.all([
+
         eventsFor(
+
           client,
+
           scenarioId
+
         ),
 
         rosterFor(
+
           client,
+
           scenarioId
-        ),
+
+        )
+
       ]);
 
       // ======================================================
-      // RESTORE PERSISTENT SIMULATION
+      // VERIFY MEMBER BELONGS TO THIS SCENARIO
       // ======================================================
 
-      const model =
-        replayScenarioPayments(
-          scenario,
-          events,
-          roster
-        );
+      const memberId =
 
-      // ======================================================
-      // GET — RETRIEVE SIMULATED FINANCIAL RESULTS
-      // ======================================================
+        input
 
-      if (!input) {
-        const memberId =
-          query.memberId === undefined
+          ? command.memberId
+
+          : query.memberId === undefined
+
             ? null
+
             : uuid(query.memberId);
 
-        if (
-          memberId &&
-
-          !roster.some(
-            (row) => row.id === memberId
-          )
-        ) {
-          fail(
-            404,
-            "TESTING_MEMBER_NOT_FOUND",
-            "Test member not found."
-          );
-        }
-
-        return send(res, 200, {
-          success: true,
-
-          ok: true,
-
-          simulated: true,
-
-          scenarioId,
-
-          snapshot:
-            model.getSnapshot(),
-
-          ...(
-            memberId
-              ? {
-                  profile:
-                    model.getMemberProfile({
-                      memberId:
-                        modelId(memberId),
-                    }),
-                }
-              : {}
-          ),
-        });
-      }
-
-      // ======================================================
-      // POST — EXECUTE FINANCIAL COMMAND
-      // ======================================================
-
-      const command =
-        input.command;
-
       if (
-        command.memberId &&
+
+        memberId &&
 
         !roster.some(
-          (row) =>
-            row.id === command.memberId
+
+          row =>
+            row.id === memberId
+
         )
+
       ) {
+
         fail(
           404,
           "TESTING_MEMBER_NOT_FOUND",
           "Test member not found."
         );
+
       }
 
       // ======================================================
-      // DUPLICATE PAYMENT AND PAYOUT PROTECTION
+      // REBUILD FINANCIAL MODEL
       // ======================================================
 
-      const previous = events.find(
-        (event) =>
+      const model =
+
+        replayScenarioPayments(
+
+          scenario,
+
+          events,
+
+          roster
+
+        );
+
+      // ======================================================
+      // SUCCESS RESPONSE
+      // ======================================================
+
+      const respond = extra =>
+
+        send(
+
+          res,
+
+          200,
+
+          {
+
+            success: true,
+
+            ok: true,
+
+            simulated: true,
+
+            scenarioId,
+
+            snapshot:
+              model.getSnapshot(),
+
+            ...extra
+
+          }
+
+        );
+
+      // ======================================================
+      // GET SCENARIO OR MEMBER PROFILE
+      // ======================================================
+
+      if (!input) {
+
+        return respond(
+
+          memberId
+
+            ? {
+
+                profile:
+
+                  model.getMemberProfile({
+
+                    memberId:
+                      sim(memberId)
+
+                  })
+
+              }
+
+            : {}
+
+        );
+
+      }
+
+      // ======================================================
+      // DUPLICATE REQUEST PROTECTION
+      // ======================================================
+
+      const prior = events.find(
+
+        event =>
+
           event.input.command.requestId ===
-          command.requestId
+            command.requestId
+
       );
 
-      if (previous) {
+      if (prior) {
+
+        const saved =
+          prior.input.command;
+
+        // Compare values independently of JSON key order.
+
         if (
-          JSON.stringify(
-            previous.input.command
-          ) !== JSON.stringify(command)
+
+          Object.keys(saved).length !==
+            Object.keys(command).length ||
+
+          Object.keys(command).some(
+
+            key =>
+
+              saved[key] !== command[key]
+
+          )
+
         ) {
+
           fail(
             409,
             "TESTING_REQUEST_CONFLICT",
-            "Request identifier already belongs to another action."
+            "Request ID already used for another action."
           );
+
         }
 
-        return send(res, 200, {
-          success: true,
-
-          ok: true,
-
-          simulated: true,
+        return respond({
 
           duplicate: true,
 
           result:
-            previous.result,
+            prior.result
 
-          snapshot:
-            model.getSnapshot(),
         });
+
       }
 
       // ======================================================
-      // VALIDATE TEST EVENT CAPACITY
+      // MAXIMUM SIMULATION EVENTS
       // ======================================================
 
-      if (
-        events.length >= MAX_EVENTS
-      ) {
+      if (events.length >= LIMIT) {
+
         fail(
           409,
           "TESTING_EVENT_LIMIT",
           "Start another scenario after 500 simulated events."
         );
+
       }
 
       // ======================================================
-      // EXECUTE PAYMENT OR PAYOUT SIMULATION
+      // EXECUTE FINANCIAL COMMAND
       // ======================================================
 
       const result = execute(
+
         model,
+
         command
+
       );
 
       const sequence =
         events.length + 1;
 
       // ======================================================
-      // SAVE FINANCIAL EVENT
+      // SAVE SIMULATION EVENT
+      //
+      // billingVersion 2 identifies the updated
+      // $45 combined membership structure.
       // ======================================================
 
       const saved = await client
+
         .from("clr_testing_events")
+
         .insert({
+
           scenario_id:
             scenarioId,
 
@@ -1314,9 +2061,13 @@ export function createTestingPaymentsHandler({
             command.memberId ?? null,
 
           request_key:
+
             sequenceKey(
+
               scenarioId,
+
               sequence
+
             ),
 
           event_type:
@@ -1326,107 +2077,160 @@ export function createTestingPaymentsHandler({
             "succeeded",
 
           input: {
+
             sequence,
+
             command,
+
             roster,
+
+            billingVersion: 2
+
           },
 
           result,
 
           finished_at:
-            new Date().toISOString(),
+            new Date().toISOString()
+
         })
+
         .select("id")
+
         .single();
 
       // ======================================================
-      // HANDLE CONCURRENT FINANCIAL COMMANDS
+      // CONCURRENT REQUEST PROTECTION
       // ======================================================
 
       if (
+
         saved.error?.code === "23505"
+
       ) {
+
         fail(
           409,
           "TESTING_PAYMENT_RETRY",
-          "Another testing command was saved. Retry with the same request identifier."
+          "Retry with the same request identifier."
         );
+
       }
 
       if (
+
         saved.error ||
+
         !saved.data
+
       ) {
+
         unavailable();
+
       }
 
       // ======================================================
-      // RETURN UPDATED SIMULATED RESULTS
+      // RETURN UPDATED FINANCIAL SIMULATION
       // ======================================================
 
-      return send(res, 200, {
-        success: true,
-
-        ok: true,
-
-        simulated: true,
+      return respond({
 
         duplicate: false,
 
-        result,
+        result
 
-        snapshot:
-          model.getSnapshot(),
       });
+
     } catch (cause) {
+
       // ======================================================
-      // SAFE ERROR RESPONSE
+      // KNOWN APPLICATION ERRORS
       // ======================================================
 
-      const known =
-        cause instanceof TestingMemberError ||
+      const known = [
 
-        cause instanceof AdminAuthError ||
+        TestingMemberError,
 
-        cause instanceof TestingConfigurationError ||
+        AdminAuthError,
 
-        cause instanceof FinancialSandboxError;
+        TestingConfigurationError,
+
+        FinancialSandboxError,
+
+        TestingPaymentError
+
+      ].some(
+
+        Type =>
+          cause instanceof Type
+
+      );
 
       const status =
+
         cause instanceof FinancialSandboxError
+
           ? 409
+
           : known
+
             ? cause.status
+
             : 503;
 
       if (status === 401) {
+
         res.setHeader(
           "WWW-Authenticate",
           "Bearer"
         );
+
       }
 
-      return send(res, status, {
-        success: false,
+      // ======================================================
+      // SAFE ERROR RESPONSE
+      // ======================================================
 
-        ok: false,
+      return send(
 
-        code:
-          known
-            ? cause.code
-            : "TESTING_PAYMENT_UNAVAILABLE",
+        res,
 
-        message:
-          known
-            ? cause.message
-            : "Unable to confirm simulation. Retry with the same request identifier.",
-      });
+        status,
+
+        {
+
+          success: false,
+
+          ok: false,
+
+          code:
+
+            known
+
+              ? cause.code
+
+              : "TESTING_PAYMENT_UNAVAILABLE",
+
+          message:
+
+            known
+
+              ? cause.message
+
+              : "Retry with the same request identifier."
+
+        }
+
+      );
+
     }
+
   };
+
 }
 
 // ============================================================
-// DEFAULT VERCEL SERVERLESS HANDLER
+// DEFAULT VERCEL API EXPORT
 // ============================================================
 
 export default createTestingPaymentsHandler();

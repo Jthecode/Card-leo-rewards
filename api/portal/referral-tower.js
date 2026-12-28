@@ -4,35 +4,51 @@
  * FILE 135 — api/portal/referral-tower.js
  * ============================================================================
  *
- * REFERRAL TOWER API
+ * PRIVATE REFERRAL TOWER API
  *
  * GET /api/portal/referral-tower
  *
- * Supports regular members, lifetime founders and registered
- * Testing Center accounts.
+ * Supports:
+ * - Regular memberships
+ * - Lifetime Founder memberships
+ * - Registered Testing Center accounts
+ * - Direct referrals
+ * - Second-level team referrals
+ * - Private referral leaderboards
+ * - Private historical earnings
+ * - Recruitment bonus progress
  *
+ * PRIVACY RULES
+ *
+ * Every production leaderboard is restricted to the authenticated
+ * member's verified direct and second-level referral relationships.
+ *
+ * No client-provided member ID determines leaderboard visibility.
+ *
+ * This endpoint does not issue payments, modify financial records,
+ * grant memberships or execute payouts.
  * ============================================================================
  */
 
 import {
-  createMemberEntitlements
+  createMemberEntitlements,
 } from "../../lib/member-entitlements.js";
 
 import {
   getReferralOverview as loadReferralOverview,
-  buildReferralUrl
+  buildReferralUrl,
 } from "../../lib/referrals.js";
 
 import {
-  getTestingMemberView
+  getTestingMemberView,
 } from "../auth/me.js";
 
 import {
-  requireTestingEnvironment
+  requireTestingEnvironment,
 } from "../../lib/testing-config.js";
 
 import {
-  PROGRAM_RULES
+  PROGRAM_RULES,
 } from "../../lib/program-rules.js";
 
 import {
@@ -41,20 +57,25 @@ import {
   forbidden,
   methodNotAllowed,
   serverError,
-  setNoStore
+  setNoStore,
 } from "../../lib/responses.js";
 
 import {
   logRequestStart,
   logRequestSuccess,
-  logRequestError
+  logRequestError,
 } from "../../lib/logger.js";
 
-/* ==========================================================================
+
+/* ============================================================================
    PROGRAM CONSTANTS
 ============================================================================ */
 
 const MAX_FLOORS = 12;
+
+const MAX_LEADERBOARD_ROWS = 10;
+
+const QUERY_BATCH_SIZE = 50;
 
 const DIRECT_AMOUNT =
   PROGRAM_RULES.monthlyAllocation.directReferralCents / 100;
@@ -68,11 +89,21 @@ const BONUS =
 const ACTIVE = new Set([
   "active",
   "approved",
-  "invited"
+  "invited",
 ]);
 
-/* ==========================================================================
-   NORMALIZATION
+const VALID_AWARD_STATUSES = new Set([
+  "held",
+  "available",
+  "reserved",
+  "processing",
+  "paid",
+  "reversed",
+]);
+
+
+/* ============================================================================
+   GENERAL HELPERS
 ============================================================================ */
 
 const text = value =>
@@ -98,8 +129,7 @@ const title = value =>
     .join(" ");
 
 const safeDate = value =>
-  value &&
-  Number.isFinite(Date.parse(value))
+  value && Number.isFinite(Date.parse(value))
     ? new Date(value).toISOString()
     : null;
 
@@ -107,10 +137,11 @@ const displayName = row =>
   text(row.full_name) ||
   [
     text(row.first_name),
-    text(row.last_name)
+    text(row.last_name),
   ].filter(Boolean).join(" ");
 
-/* ==========================================================================
+
+/* ============================================================================
    ERROR HANDLING
 ============================================================================ */
 
@@ -121,13 +152,14 @@ function unavailable() {
     ),
     {
       status: 503,
-      code: "REFERRAL_TOWER_UNAVAILABLE"
+      code: "REFERRAL_TOWER_UNAVAILABLE",
     }
   );
 }
 
-/* ==========================================================================
-   FINANCIAL AMOUNT VALIDATION
+
+/* ============================================================================
+   FINANCIAL VALIDATION
 ============================================================================ */
 
 function cents(value) {
@@ -162,8 +194,7 @@ function recordedMoney(value) {
       Math.round(value * 100)
     ) ||
     Math.abs(
-      value * 100 -
-      Math.round(value * 100)
+      value * 100 - Math.round(value * 100)
     ) > 0.000001
   ) {
     throw unavailable();
@@ -172,15 +203,15 @@ function recordedMoney(value) {
   return Math.round(value * 100) / 100;
 }
 
-/* ==========================================================================
-   DATABASE READ
+
+/* ============================================================================
+   DATABASE HELPERS
 ============================================================================ */
 
 async function read(query) {
-  const result =
-    await query.abortSignal(
-      AbortSignal.timeout(8000)
-    );
+  const result = await query.abortSignal(
+    AbortSignal.timeout(8000)
+  );
 
   if (result.error) {
     throw unavailable();
@@ -188,10 +219,6 @@ async function read(query) {
 
   return result.data;
 }
-
-/* ==========================================================================
-   PAGINATED DATABASE READ
-============================================================================ */
 
 async function readAll(build) {
   const rows = [];
@@ -201,13 +228,12 @@ async function readAll(build) {
     offset <= 100000;
     offset += 500
   ) {
-    const page =
-      await read(
-        build().range(
-          offset,
-          offset + 499
-        )
-      );
+    const page = await read(
+      build().range(
+        offset,
+        offset + 499
+      )
+    );
 
     if (!Array.isArray(page)) {
       throw unavailable();
@@ -227,14 +253,65 @@ async function readAll(build) {
   throw unavailable();
 }
 
-/* ==========================================================================
-   HISTORICAL OPENING BALANCES
+
+/* ============================================================================
+   PRIVATE BATCHED DATABASE QUERIES
+
+   Only query records belonging to approved member IDs.
 ============================================================================ */
 
-async function historicalBalances(client) {
-  try {
+async function readForMembers(ids, build) {
+  const uniqueIds = [
+    ...new Set(ids),
+  ].filter(Boolean);
+
+  if (!uniqueIds.length) {
+    return [];
+  }
+
+  const results = [];
+
+  for (
+    let index = 0;
+    index < uniqueIds.length;
+    index += QUERY_BATCH_SIZE
+  ) {
+    const batch = uniqueIds.slice(
+      index,
+      index + QUERY_BATCH_SIZE
+    );
+
     const rows = await readAll(
-      () =>
+      () => build(batch)
+    );
+
+    results.push(...rows);
+
+    if (results.length > 100000) {
+      throw unavailable();
+    }
+  }
+
+  return results;
+}
+
+
+/* ============================================================================
+   PRIVATE HISTORICAL OPENING BALANCES
+
+   Historical balances are restricted to verified network members.
+============================================================================ */
+
+async function historicalBalances(
+  client,
+  allowedIds
+) {
+  try {
+    const allowed = new Set(allowedIds);
+
+    const rows = await readForMembers(
+      [...allowed],
+      batch =>
         client
           .from("clr_legacy_opening_balances")
           .select(
@@ -246,32 +323,30 @@ async function historicalBalances(client) {
             "reconciliation_status," +
             "source"
           )
+          .in("signup_id", batch)
           .order("signup_id")
     );
 
     const balances = new Map();
 
     for (const row of rows) {
-      const id =
-        text(row.signup_id);
+      const id = text(row.signup_id);
 
-      const direct =
-        cents(row.direct_cents);
+      const direct = cents(row.direct_cents);
 
-      const team =
-        cents(row.team_cents);
+      const team = cents(row.team_cents);
 
-      const total =
-        cents(row.total_cents);
+      const total = cents(row.total_cents);
 
       if (
         !id ||
+        !allowed.has(id) ||
         balances.has(id) ||
         row.currency !== "usd" ||
         row.source !== "legacy_signup_records" ||
         ![
           "pending_review",
-          "reconciled"
+          "reconciled",
         ].includes(row.reconciliation_status) ||
         !Number.isSafeInteger(direct + team) ||
         direct + team !== total
@@ -280,8 +355,7 @@ async function historicalBalances(client) {
       }
 
       balances.set(id, {
-        status:
-          "recorded",
+        status: "recorded",
 
         historicalDirectEarnings:
           direct / 100,
@@ -295,67 +369,60 @@ async function historicalBalances(client) {
         reconciliationStatus:
           row.reconciliation_status,
 
-        historicalOnly:
-          true,
+        historicalOnly: true,
 
-        payoutEligible:
-          null
+        payoutEligible: null,
       });
     }
 
     return {
       status: "available",
-      balances
+      balances,
     };
+
   } catch {
     return {
       status: "unavailable",
-      balances: new Map()
+      balances: new Map(),
     };
   }
 }
 
-/* ==========================================================================
-   HISTORICAL MEMBER FIELDS
+
+/* ============================================================================
+   HISTORICAL DISPLAY FIELDS
 ============================================================================ */
 
 function historicalFields(history, id) {
   return (
-    history.balances.get(id) ||
-    {
+    history.balances.get(id) || {
       status:
         history.status === "available"
           ? "not_recorded"
           : "unavailable",
 
-      historicalDirectEarnings:
-        null,
+      historicalDirectEarnings: null,
 
-      historicalTeamEarnings:
-        null,
+      historicalTeamEarnings: null,
 
-      historicalTotalReferralEarnings:
-        null,
+      historicalTotalReferralEarnings: null,
 
-      reconciliationStatus:
-        null,
+      reconciliationStatus: null,
 
-      historicalOnly:
-        true,
+      historicalOnly: true,
 
-      payoutEligible:
-        null
+      payoutEligible: null,
     }
   );
 }
 
-/* ==========================================================================
-   PERSONAL REFERRAL LINK
+
+/* ============================================================================
+   REFERRAL LINK
 ============================================================================ */
 
 function referralLink(member, env) {
-  const code =
-    text(member.referral_code);
+  const code = text(member.referral_code);
 
   if (!code) {
     return "";
@@ -379,16 +446,18 @@ function referralLink(member, env) {
     return buildReferralUrl(
       code,
       {
-        origin: url.origin
+        origin: url.origin,
       }
     );
+
   } catch {
     throw unavailable();
   }
 }
 
-/* ==========================================================================
-   REFERRAL MEMBER MAPPING
+
+/* ============================================================================
+   REFERRAL DISPLAY MAPPING
 ============================================================================ */
 
 function mapReferral(row) {
@@ -398,19 +467,22 @@ function mapReferral(row) {
     "pending"
   );
 
-  const approved =
-    ACTIVE.has(state);
+  const approved = ACTIVE.has(state);
 
   return {
     id:
       row.recruited_signup_id,
 
     name:
-      displayName(row) ||
-      "New Member",
+      displayName(row) || "New Member",
 
     email:
-      row.email || "",
+      row.relationship === "direct"
+        ? row.email || ""
+        : "",
+
+    relationship:
+      row.relationship,
 
     status:
       state,
@@ -439,57 +511,45 @@ function mapReferral(row) {
       "per_verified_monthly_payment",
 
     joinedAt:
-      safeDate(row.created_at)
+      safeDate(row.created_at),
   };
 }
 
-/* ==========================================================================
-   BUILD REFERRAL TOWER FLOORS
+
+/* ============================================================================
+   REFERRAL TOWER FLOORS
 ============================================================================ */
 
 function towerFloors(referrals) {
-  const visible =
-    [...referrals]
-      .sort(
-        (a, b) =>
-          (Date.parse(a.joinedAt) || 0) -
-          (Date.parse(b.joinedAt) || 0)
-      )
-      .slice(0, MAX_FLOORS);
+  const visible = [...referrals]
+    .sort(
+      (a, b) =>
+        (Date.parse(a.joinedAt) || 0) -
+        (Date.parse(b.joinedAt) || 0)
+    )
+    .slice(0, MAX_FLOORS);
 
   return Array.from(
     {
-      length: MAX_FLOORS
+      length: MAX_FLOORS,
     },
     (_, index) => {
-      const referral =
-        visible[index];
+      const referral = visible[index];
 
       if (!referral) {
         return {
-          floor:
-            index + 1,
-
-          filled:
-            false,
-
-          state:
-            "empty",
-
-          label:
-            "Open floor",
-
-          amount:
-            0
+          floor: index + 1,
+          filled: false,
+          state: "empty",
+          label: "Open floor",
+          amount: 0,
         };
       }
 
       return {
-        floor:
-          index + 1,
+        floor: index + 1,
 
-        filled:
-          true,
+        filled: true,
 
         state:
           referral.approved
@@ -498,8 +558,7 @@ function towerFloors(referrals) {
               ? "pending"
               : "closed",
 
-        registered:
-          true,
+        registered: true,
 
         earningsVerifiedForThisFloor:
           false,
@@ -510,36 +569,378 @@ function towerFloors(referrals) {
         amount:
           null,
 
-        referral
+        referral,
       };
     }
   );
 }
 
-/* ==========================================================================
-   PRODUCTION LEADERBOARD
+
+/* ============================================================================
+   VERIFIED REFERRAL OVERVIEW
+
+   The authenticated member's identity must match all returned data.
+
+   Direct:
+   Member A referred Member B.
+
+   Team:
+   Member B referred Member C.
+   Member A is the second-level referrer.
 ============================================================================ */
 
-async function leaderboard(client) {
+async function verifiedOverview(
+  getOverview,
+  member,
+  entitlements
+) {
+  const data = await getOverview({
+    memberId: member.id,
+  });
+
+  if (
+    data?.memberId !== member.id ||
+    data.canRecruit !== true ||
+    data.membershipType !==
+      entitlements.membershipType ||
+    !Array.isArray(data.referrals) ||
+    data.recruitmentBonus?.memberId !==
+      member.id ||
+    status(data.referralCode) !==
+      status(member.referral_code)
+  ) {
+    throw unavailable();
+  }
+
+  const seen = new Set();
+
+  const parents = new Set(
+    data.referrals
+      .filter(
+        row =>
+          row.relationship === "direct" &&
+          row.referrer_signup_id === member.id
+      )
+      .map(
+        row =>
+          text(row.recruited_signup_id)
+      )
+  );
+
+  for (const row of data.referrals) {
+    const child = text(
+      row.recruited_signup_id
+    );
+
+    if (
+      !child ||
+      child !== row.recruited_signup_id ||
+      child === member.id ||
+      seen.has(child) ||
+      ![
+        "direct",
+        "team",
+      ].includes(row.relationship)
+    ) {
+      throw unavailable();
+    }
+
+    if (
+      row.relationship === "direct" &&
+      row.referrer_signup_id !== member.id
+    ) {
+      throw unavailable();
+    }
+
+    if (
+      row.relationship === "team" &&
+      (
+        !parents.has(
+          row.referrer_signup_id
+        ) ||
+        row.referrer_signup_id === child ||
+        row.second_level_referrer_signup_id !==
+          member.id
+      )
+    ) {
+      throw unavailable();
+    }
+
+    seen.add(child);
+  }
+
+  for (
+    const key of [
+      "directEarnings",
+      "teamEarnings",
+      "totalRecruitmentBonusEarned",
+    ]
+  ) {
+    recordedMoney(
+      data.summary?.[key]
+    );
+  }
+
+  return data;
+}
+
+
+/* ============================================================================
+   PRIVATE NETWORK VERIFICATION
+
+   The database must independently confirm each referral relationship.
+
+   No URL parameter, request body, email or client-supplied ID can
+   expand the authenticated member's network.
+============================================================================ */
+
+async function privateNetwork(
+  client,
+  member,
+  overview
+) {
+  const viewerId = text(member.id);
+
+  if (
+    !viewerId ||
+    overview.memberId !== viewerId
+  ) {
+    throw unavailable();
+  }
+
+  const direct = new Set();
+
+  const team = new Set();
+
+  const allowed = new Set();
+
+  const viewerParentRows = await read(
+    client
+      .from("clr_referral_links")
+      .select(
+        "referrer_signup_id"
+      )
+      .eq(
+        "recruited_signup_id",
+        viewerId
+      )
+      .limit(2)
+  );
+
+  if (
+    !Array.isArray(viewerParentRows) ||
+    viewerParentRows.length > 1
+  ) {
+    throw unavailable();
+  }
+
+  const viewerSponsor = text(
+    viewerParentRows[0]?.referrer_signup_id
+  );
+
+  const directLinks = await readAll(
+    () =>
+      client
+        .from("clr_referral_links")
+        .select(
+          "referrer_signup_id," +
+          "recruited_signup_id"
+        )
+        .eq(
+          "referrer_signup_id",
+          viewerId
+        )
+        .order("recruited_signup_id")
+  );
+
+  for (const link of directLinks) {
+    const id = text(
+      link.recruited_signup_id
+    );
+
+    if (
+      !id ||
+      id === viewerId ||
+      id === viewerSponsor ||
+      direct.has(id) ||
+      link.referrer_signup_id !== viewerId
+    ) {
+      throw unavailable();
+    }
+
+    direct.add(id);
+  }
+
+  const teamLinks = await readForMembers(
+    [...direct],
+    batch =>
+      client
+        .from("clr_referral_links")
+        .select(
+          "referrer_signup_id," +
+          "recruited_signup_id"
+        )
+        .in(
+          "referrer_signup_id",
+          batch
+        )
+        .order("recruited_signup_id")
+  );
+
+  const teamParents = new Map();
+
+  for (const link of teamLinks) {
+    const id = text(
+      link.recruited_signup_id
+    );
+
+    const parent = text(
+      link.referrer_signup_id
+    );
+
+    if (
+      !id ||
+      !parent ||
+      !direct.has(parent) ||
+      id === viewerId ||
+      id === viewerSponsor ||
+      id === parent ||
+      direct.has(id) ||
+      team.has(id)
+    ) {
+      throw unavailable();
+    }
+
+    team.add(id);
+
+    teamParents.set(
+      id,
+      parent
+    );
+  }
+
+  /*
+   * Require a verified relationship in both the referral
+   * overview and the permanent referral-link records.
+   */
+
+  for (const referral of overview.referrals) {
+    const id = text(
+      referral.recruited_signup_id
+    );
+
+    if (
+      referral.relationship === "direct"
+    ) {
+      if (!direct.has(id)) {
+        throw unavailable();
+      }
+
+      allowed.add(id);
+
+      continue;
+    }
+
+    if (
+      referral.relationship === "team"
+    ) {
+      if (
+        !team.has(id) ||
+        teamParents.get(id) !==
+          referral.referrer_signup_id
+      ) {
+        throw unavailable();
+      }
+
+      allowed.add(id);
+
+      continue;
+    }
+
+    throw unavailable();
+  }
+
+  allowed.delete(viewerId);
+
+  if (viewerSponsor) {
+    allowed.delete(viewerSponsor);
+  }
+
+  return {
+    viewerId,
+    allowed,
+    direct,
+    team,
+  };
+}
+
+
+/* ============================================================================
+   PRIVATE PRODUCTION LEADERBOARD
+
+   Only the authenticated member's verified direct and team
+   referrals are eligible for display.
+
+   The authenticated member's own financial totals are computed
+   separately for their personal summary.
+============================================================================ */
+
+async function leaderboard(
+  client,
+  member,
+  overview
+) {
+  const network = await privateNetwork(
+    client,
+    member,
+    overview
+  );
+
+  const viewerId = network.viewerId;
+
+  const allowed = network.allowed;
+
+  const allowedIds = [...allowed];
+
+  /*
+   * Include the authenticated member only for validating
+   * their own recorded earnings.
+   */
+
+  const financialIds = [
+    viewerId,
+    ...allowedIds,
+  ];
+
+  const financialScope = new Set(
+    financialIds
+  );
+
   const [
     links,
     awards,
     qualified,
-    history
+    history,
   ] = await Promise.all([
-    readAll(
-      () =>
+    readForMembers(
+      allowedIds,
+      batch =>
         client
           .from("clr_referral_links")
           .select(
             "referrer_signup_id," +
             "recruited_signup_id"
           )
+          .in(
+            "referrer_signup_id",
+            batch
+          )
           .order("recruited_signup_id")
     ),
 
-    readAll(
-      () =>
+    readForMembers(
+      financialIds,
+      batch =>
         client
           .from("clr_reward_awards")
           .select(
@@ -550,12 +951,20 @@ async function leaderboard(client) {
             "amount_cents," +
             "currency"
           )
-          .eq("award_kind", "direct")
+          .in(
+            "recipient_signup_id",
+            batch
+          )
+          .eq(
+            "award_kind",
+            "direct"
+          )
           .order("id")
     ),
 
-    readAll(
-      () =>
+    readForMembers(
+      allowedIds,
+      batch =>
         client
           .from("clr_recruit_qualifications")
           .select(
@@ -563,73 +972,97 @@ async function leaderboard(client) {
             "referrer_signup_id," +
             "status"
           )
-          .eq("status", "qualified")
+          .in(
+            "referrer_signup_id",
+            batch
+          )
+          .eq(
+            "status",
+            "qualified"
+          )
           .order("recruited_signup_id")
     ),
 
-    historicalBalances(client)
+    historicalBalances(
+      client,
+      allowedIds
+    ),
   ]);
 
-  const groups =
-    new Map();
+  const groups = new Map();
 
-  const parents =
-    new Map();
+  const parents = new Map();
 
-  const seenQualified =
-    new Set();
+  const seenQualified = new Set();
 
-  const seenAwards =
-    new Set();
+  const seenAwards = new Set();
+
 
   /* ------------------------------------------------------------------------
      MEMBER LEADERBOARD GROUP
   ------------------------------------------------------------------------ */
 
   function group(id) {
-    if (!id) {
+    if (
+      !id ||
+      !financialScope.has(id)
+    ) {
       throw unavailable();
     }
 
     if (!groups.has(id)) {
       groups.set(id, {
-        memberId:
-          id,
+        memberId: id,
 
-        totalReferrals:
-          0,
+        totalReferrals: 0,
 
-        approvedReferrals:
-          0,
+        approvedReferrals: 0,
 
-        pendingReferrals:
-          0,
+        pendingReferrals: 0,
 
-        earnedCents:
-          0,
+        earnedCents: 0,
 
-        heldCents:
-          0
+        heldCents: 0,
       });
     }
 
     return groups.get(id);
   }
 
+  /*
+   * Always initialize the authenticated member's
+   * personal earnings record.
+   */
+
+  group(viewerId);
+
+  /*
+   * Members can appear in their sponsor's private
+   * leaderboard even when they have earned $0.
+   */
+
+  for (const id of allowedIds) {
+    group(id);
+  }
+
+
   /* ------------------------------------------------------------------------
      COUNT REFERRAL RELATIONSHIPS
   ------------------------------------------------------------------------ */
 
   for (const link of links) {
-    const sponsor =
-      text(link.referrer_signup_id);
+    const sponsor = text(
+      link.referrer_signup_id
+    );
 
-    const recruit =
-      text(link.recruited_signup_id);
+    const recruit = text(
+      link.recruited_signup_id
+    );
 
     if (
       !sponsor ||
       !recruit ||
+      !allowed.has(sponsor) ||
       sponsor === recruit ||
       parents.has(recruit)
     ) {
@@ -644,145 +1077,160 @@ async function leaderboard(client) {
     group(sponsor).totalReferrals++;
   }
 
+
   /* ------------------------------------------------------------------------
-     COUNT QUALIFIED RECRUITS
+     COUNT QUALIFIED REFERRALS
   ------------------------------------------------------------------------ */
 
   for (const qualification of qualified) {
+    const recruit = text(
+      qualification.recruited_signup_id
+    );
+
+    const sponsor = text(
+      qualification.referrer_signup_id
+    );
+
     if (
       qualification.status !== "qualified" ||
-
-      parents.get(
-        qualification.recruited_signup_id
-      ) !== qualification.referrer_signup_id ||
-
-      seenQualified.has(
-        qualification.recruited_signup_id
-      )
+      !allowed.has(sponsor) ||
+      parents.get(recruit) !== sponsor ||
+      seenQualified.has(recruit)
     ) {
       throw unavailable();
     }
 
-    seenQualified.add(
-      qualification.recruited_signup_id
-    );
+    seenQualified.add(recruit);
 
-    group(
-      qualification.referrer_signup_id
-    ).approvedReferrals++;
+    group(sponsor).approvedReferrals++;
   }
 
+
   /* ------------------------------------------------------------------------
-     COUNT VERIFIED REWARD AWARDS
+     VERIFIED DIRECT REWARD AWARDS
   ------------------------------------------------------------------------ */
 
   for (const award of awards) {
+    const recipient = text(
+      award.recipient_signup_id
+    );
+
     if (
       !award.id ||
       seenAwards.has(award.id) ||
+      !financialScope.has(recipient) ||
       award.award_kind !== "direct" ||
       award.currency !== "usd" ||
-      ![
-        "held",
-        "available",
-        "reserved",
-        "processing",
-        "paid",
-        "reversed"
-      ].includes(award.status)
+      !VALID_AWARD_STATUSES.has(
+        award.status
+      )
     ) {
       throw unavailable();
     }
 
     seenAwards.add(award.id);
 
-    const amount =
-      cents(award.amount_cents);
+    const amount = cents(
+      award.amount_cents
+    );
 
     if (award.status === "reversed") {
       continue;
     }
 
-    const entry =
-      group(
-        text(award.recipient_signup_id)
-      );
+    const entry = group(recipient);
 
-    entry.earnedCents =
-      cents(
-        entry.earnedCents +
-        amount
-      );
+    entry.earnedCents = cents(
+      entry.earnedCents + amount
+    );
 
     if (award.status === "held") {
-      entry.heldCents =
-        cents(
-          entry.heldCents +
-          amount
-        );
+      entry.heldCents = cents(
+        entry.heldCents + amount
+      );
     }
   }
 
+
   /* ------------------------------------------------------------------------
-     RANK LEADERBOARD MEMBERS
+     AUTHENTICATED MEMBER'S PERSONAL TOTALS
   ------------------------------------------------------------------------ */
 
-  const ranked =
-    [...groups.values()]
-      .map(entry => ({
+  const personal = group(viewerId);
+
+
+  /* ------------------------------------------------------------------------
+     PRIVATE NETWORK RANKINGS
+  ------------------------------------------------------------------------ */
+
+  const ranked = [...groups.values()]
+    .filter(
+      entry =>
+        entry.memberId !== viewerId &&
+        allowed.has(entry.memberId)
+    )
+    .map(
+      entry => ({
         ...entry,
 
         pendingReferrals:
           Math.max(
             0,
             entry.totalReferrals -
-            entry.approvedReferrals
-          )
-      }))
-      .sort(
-        (a, b) =>
-          b.earnedCents - a.earnedCents ||
-
-          b.approvedReferrals -
+              entry.approvedReferrals
+          ),
+      })
+    )
+    .sort(
+      (a, b) =>
+        b.earnedCents - a.earnedCents ||
+        b.approvedReferrals -
           a.approvedReferrals ||
+        a.memberId.localeCompare(
+          b.memberId
+        )
+    )
+    .map(
+      (entry, index) => ({
+        ...entry,
 
-          a.memberId.localeCompare(
-            b.memberId
-          )
-      )
-      .map(
-        (entry, index) => ({
-          ...entry,
+        rank: index + 1,
+      })
+    );
 
-          rank:
-            index + 1
-        })
-      );
+  const top = ranked.slice(
+    0,
+    MAX_LEADERBOARD_ROWS
+  );
 
-  const top =
-    ranked.slice(0, 10);
 
   /* ------------------------------------------------------------------------
-     HISTORICAL LEADERBOARD RANKINGS
+     PRIVATE HISTORICAL RANKINGS
   ------------------------------------------------------------------------ */
 
-  const historicalTop =
-    [...history.balances.entries()]
-      .filter(
-        ([, balance]) =>
-          balance.historicalTotalReferralEarnings > 0
-      )
-      .sort(
-        ([aId, a], [bId, b]) =>
-          b.historicalTotalReferralEarnings -
+  const historicalTop = [
+    ...history.balances.entries(),
+  ]
+    .filter(
+      ([id, balance]) =>
+        id !== viewerId &&
+        allowed.has(id) &&
+        balance.historicalTotalReferralEarnings > 0
+    )
+    .sort(
+      ([aId, a], [bId, b]) =>
+        b.historicalTotalReferralEarnings -
           a.historicalTotalReferralEarnings ||
+        aId.localeCompare(bId)
+    )
+    .slice(
+      0,
+      MAX_LEADERBOARD_ROWS
+    );
 
-          aId.localeCompare(bId)
-      )
-      .slice(0, 10);
 
   /* ------------------------------------------------------------------------
-     RETRIEVE MEMBER DISPLAY NAMES
+     RETRIEVE ONLY AUTHORIZED DISPLAY NAMES
   ------------------------------------------------------------------------ */
 
   const ids = [
@@ -793,72 +1241,86 @@ async function leaderboard(client) {
 
       ...historicalTop.map(
         ([id]) => id
-      )
-    ])
-  ];
+      ),
+    ]),
+  ].filter(
+    id =>
+      id !== viewerId &&
+      allowed.has(id)
+  );
 
-  const names =
-    ids.length
-      ? await read(
-          client
-            .from("signups")
-            .select(
-              "id,first_name,last_name,full_name"
-            )
-            .in("id", ids)
-        )
-      : [];
+  const names = ids.length
+    ? await read(
+        client
+          .from("signups")
+          .select(
+            "id,first_name,last_name,full_name"
+          )
+          .in("id", ids)
+      )
+    : [];
 
   if (!Array.isArray(names)) {
     throw unavailable();
   }
 
-  const namesById =
-    new Map(
-      names.map(
-        row => [
-          row.id,
-          displayName(row)
-        ]
-      )
+  const namesById = new Map();
+
+  for (const row of names) {
+    if (
+      !allowed.has(row.id) ||
+      row.id === viewerId ||
+      !ids.includes(row.id)
+    ) {
+      throw unavailable();
+    }
+
+    namesById.set(
+      row.id,
+      displayName(row) ||
+        "Card Leo Member"
     );
+  }
 
   if (
-    top.some(
-      row =>
-        !namesById.has(row.memberId)
+    ids.some(
+      id => !namesById.has(id)
     )
   ) {
     throw unavailable();
   }
 
+
   /* ------------------------------------------------------------------------
-     LEADERBOARD RESPONSE
+     PRIVATE RESPONSE
   ------------------------------------------------------------------------ */
 
   return {
-    ranked,
+    personal,
 
     history,
 
+    networkCount:
+      allowed.size,
+
     historicalRows:
-      historicalTop
-        .filter(
-          ([id]) =>
-            namesById.has(id)
-        )
-        .map(
-          ([id, balance], index) => ({
-            rank:
-              index + 1,
+      historicalTop.map(
+        ([id, balance], index) => ({
+          rank:
+            index + 1,
 
-            referralName:
-              namesById.get(id) ||
-              "Card Leo Member",
+          referralName:
+            namesById.get(id) ||
+            "Card Leo Member",
 
-            ...balance
-          })
-        ),
+          relationship:
+            network.direct.has(id)
+              ? "direct"
+              : "team",
+
+          ...balance,
+        })
+      ),
 
     rows:
       top.map(
@@ -874,6 +1336,11 @@ async function leaderboard(client) {
           referralName:
             namesById.get(row.memberId) ||
             "Card Leo Member",
+
+          relationship:
+            network.direct.has(row.memberId)
+              ? "direct"
+              : "team",
 
           totalReferrals:
             row.totalReferrals,
@@ -897,107 +1364,14 @@ async function leaderboard(client) {
             null,
 
           qualificationCountsAreDisplayOnly:
-            true
+            true,
         })
-      )
+      ),
   };
 }
 
-/* ==========================================================================
-   VERIFIED REFERRAL OVERVIEW
-============================================================================ */
 
-async function verifiedOverview(
-  getOverview,
-  member,
-  entitlements
-) {
-  const data =
-    await getOverview({
-      memberId: member.id
-    });
-
-  if (
-    data?.memberId !== member.id ||
-    data.canRecruit !== true ||
-    data.membershipType !== entitlements.membershipType ||
-    !Array.isArray(data.referrals) ||
-    data.recruitmentBonus?.memberId !== member.id ||
-    status(data.referralCode) !==
-      status(member.referral_code)
-  ) {
-    throw unavailable();
-  }
-
-  const seen =
-    new Set();
-
-  const parents =
-    new Set(
-      data.referrals
-        .filter(
-          row =>
-            row.relationship === "direct"
-        )
-        .map(
-          row =>
-            row.recruited_signup_id
-        )
-    );
-
-  for (const row of data.referrals) {
-    const child =
-      text(row.recruited_signup_id);
-
-    if (
-      !child ||
-      child === member.id ||
-      seen.has(child) ||
-
-      ![
-        "direct",
-        "team"
-      ].includes(row.relationship) ||
-
-      (
-        row.relationship === "direct" &&
-        row.referrer_signup_id !== member.id
-      ) ||
-
-      (
-        row.relationship === "team" &&
-        (
-          !parents.has(
-            row.referrer_signup_id
-          ) ||
-
-          row.second_level_referrer_signup_id !==
-            member.id
-        )
-      )
-    ) {
-      throw unavailable();
-    }
-
-    seen.add(child);
-  }
-
-  for (
-    const key of [
-      "directEarnings",
-      "teamEarnings",
-      "totalRecruitmentBonusEarned"
-    ]
-  ) {
-    recordedMoney(
-      data.summary?.[key]
-    );
-  }
-
-  return data;
-}
-
-/* ==========================================================================
+/* ============================================================================
    RECRUITMENT BONUS MILESTONES
 ============================================================================ */
 
@@ -1012,14 +1386,13 @@ function milestones(qualified) {
     throw unavailable();
   }
 
-  const next =
-    qualified === null
-      ? null
-      : (
-          Math.floor(
-            qualified / MILESTONE
-          ) + 1
-        ) * MILESTONE;
+  const next = qualified === null
+    ? null
+    : (
+        Math.floor(
+          qualified / MILESTONE
+        ) + 1
+      ) * MILESTONE;
 
   return {
     qualifyingPersonalRecruits:
@@ -1034,12 +1407,13 @@ function milestones(qualified) {
     referralsUntilNextMilestone:
       next === null
         ? null
-        : next - qualified
+        : next - qualified,
   };
 }
 
-/* ==========================================================================
-   REFERRAL TOWER MEMBER PROFILE
+
+/* ============================================================================
+   MEMBER RESPONSE
 ============================================================================ */
 
 function memberPayload(
@@ -1107,8 +1481,7 @@ function memberPayload(
     ...(
       simulation
         ? {
-            simulated:
-              true,
+            simulated: true,
 
             simulatedMembershipStatus:
               simulation.member.benefitsActive
@@ -1118,18 +1491,22 @@ function memberPayload(
                   : "pending",
 
             simulatedLifetimeFounder:
-              simulation.member.lifetimeFounder
+              simulation.member.lifetimeFounder,
           }
         : {}
-    )
+    ),
   };
 }
 
-/* ==========================================================================
-   REFERRAL TOWER SUMMARY
+
+/* ============================================================================
+   REFERRAL SUMMARY
 ============================================================================ */
 
-function baseSummary(referrals, qualified) {
+function baseSummary(
+  referrals,
+  qualified
+) {
   return {
     amountPerApprovedReferral:
       DIRECT_AMOUNT,
@@ -1171,12 +1548,13 @@ function baseSummary(referrals, qualified) {
       null,
 
     payoutVerificationRequired:
-      true
+      true,
   };
 }
 
-/* ==========================================================================
-   TOWER ASSET AND FLOORS
+
+/* ============================================================================
+   TOWER RESPONSE
 ============================================================================ */
 
 function tower(referrals) {
@@ -1185,12 +1563,13 @@ function tower(referrals) {
       "/assets/cardleo-lions-white-gold.png",
 
     floors:
-      towerFloors(referrals)
+      towerFloors(referrals),
   };
 }
 
-/* ==========================================================================
-   PRODUCTION MEMBER RESPONSE
+
+/* ============================================================================
+   PRODUCTION RESPONSE
 ============================================================================ */
 
 function productionPayload(
@@ -1201,44 +1580,41 @@ function productionPayload(
   env,
   now
 ) {
-  const referrals =
-    overview.referrals
-      .filter(
-        row =>
-          row.relationship === "direct"
-      )
-      .map(mapReferral);
+  const referrals = overview.referrals
+    .filter(
+      referral =>
+        referral.relationship === "direct"
+    )
+    .map(mapReferral);
 
-  const earnedAmount =
-    recordedMoney(
-      overview.summary.directEarnings
-    );
+  const teamReferrals = overview.referrals
+    .filter(
+      referral =>
+        referral.relationship === "team"
+    )
+    .map(mapReferral);
 
-  const ownRank =
-    board.ranked.find(
-      row =>
-        row.memberId === row.id
-    );
+  const earnedAmount = recordedMoney(
+    overview.summary.directEarnings
+  );
 
   /*
-   * Resolve the authenticated member's ranking.
+   * Verify personal direct earnings against the
+   * permanent financial reward ledger.
    */
 
-  const memberRank =
-    board.ranked.find(
-      entry =>
-        entry.memberId === row.id
-    );
-
   if (
-    (memberRank?.earnedCents || 0) !==
-    Math.round(earnedAmount * 100)
+    board.personal.memberId !== row.id ||
+    board.personal.earnedCents !==
+      Math.round(earnedAmount * 100)
   ) {
     throw unavailable();
   }
 
-  const link =
-    referralLink(row, env);
+  const link = referralLink(
+    row,
+    env
+  );
 
   return {
     authenticated:
@@ -1254,7 +1630,7 @@ function productionPayload(
         null,
 
       requiresPayoutChecks:
-        true
+        true,
     },
 
     membershipType:
@@ -1279,29 +1655,40 @@ function productionPayload(
     summary: {
       ...baseSummary(
         referrals,
-        overview.recruitmentBonus.qualifyingPersonalRecruits
+        overview.recruitmentBonus
+          .qualifyingPersonalRecruits
       ),
 
       earnedAmount,
 
       pendingAmount:
-        (memberRank?.heldCents || 0) / 100,
+        board.personal.heldCents / 100,
+
+      directReferralCount:
+        referrals.length,
+
+      secondLevelReferralCount:
+        teamReferrals.length,
+
+      totalNetworkCount:
+        referrals.length +
+        teamReferrals.length,
 
       historicalOpeningBalance:
-        overview.summary.historicalOpeningBalance ??
-        null,
+        overview.summary
+          .historicalOpeningBalance ?? null,
 
       historicalDirectEarnings:
-        overview.summary.historicalDirectEarnings ??
-        null,
+        overview.summary
+          .historicalDirectEarnings ?? null,
 
       historicalTeamEarnings:
-        overview.summary.historicalTeamEarnings ??
-        null,
+        overview.summary
+          .historicalTeamEarnings ?? null,
 
       historicalTotalReferralEarnings:
-        overview.summary.historicalTotalReferralEarnings ??
-        null,
+        overview.summary
+          .historicalTotalReferralEarnings ?? null,
 
       teamEarnings:
         recordedMoney(
@@ -1310,11 +1697,16 @@ function productionPayload(
 
       totalRecruitmentBonusEarned:
         recordedMoney(
-          overview.summary.totalRecruitmentBonusEarned
+          overview.summary
+            .totalRecruitmentBonusEarned
         ),
 
+      /*
+       * Global rankings are no longer exposed.
+       */
+
       leaderboardRank:
-        memberRank?.rank || null
+        null,
     },
 
     recruitmentBonus:
@@ -1325,11 +1717,38 @@ function productionPayload(
 
     referrals,
 
+    teamReferrals,
+
+    /* ----------------------------------------------------------------------
+       PRIVATE LEADERBOARD
+    ---------------------------------------------------------------------- */
+
     leaderboard:
       board.rows,
 
+    leaderboardAvailable:
+      true,
+
+    leaderboardScope:
+      "private_two_level_network",
+
     leaderboardBasis:
       "recorded_direct_referral_awards",
+
+    leaderboardMemberCount:
+      board.networkCount,
+
+    leaderboardEmpty:
+      board.rows.length === 0,
+
+    leaderboardMessage:
+      board.rows.length === 0
+        ? "Your referral network is empty. Invite your first member to get started."
+        : "Showing your direct referrals and second-level team members.",
+
+    /* ----------------------------------------------------------------------
+       PRIVATE HISTORICAL EARNINGS
+    ---------------------------------------------------------------------- */
 
     historicalLeaderboard:
       board.historicalRows,
@@ -1340,22 +1759,31 @@ function productionPayload(
     historicalLeaderboardBasis:
       "legacy_opening_balance_total",
 
+    historicalLeaderboardScope:
+      "private_two_level_network",
+
+    historicalLeaderboardEmpty:
+      board.historicalRows.length === 0,
+
     fetchedAt:
-      new Date(now()).toISOString()
+      new Date(now()).toISOString(),
   };
 }
 
-/* ==========================================================================
+
+/* ============================================================================
    TESTING CENTER REFERRAL MAPPING
 ============================================================================ */
 
-function simulationReferral(member, relationship) {
-  const state =
-    member.benefitsActive
-      ? "active"
-      : member.missedPeriods.length
-        ? "suspended"
-        : "pending";
+function simulationReferral(
+  member,
+  relationship
+) {
+  const state = member.benefitsActive
+    ? "active"
+    : member.missedPeriods.length
+      ? "suspended"
+      : "pending";
 
   return {
     id:
@@ -1364,7 +1792,7 @@ function simulationReferral(member, relationship) {
     name:
       [
         member.firstName,
-        member.lastName
+        member.lastName,
       ].filter(Boolean).join(" ") ||
       "Test Member",
 
@@ -1410,71 +1838,56 @@ function simulationReferral(member, relationship) {
       member.referrerId,
 
     membershipType:
-      member.membershipType
+      member.membershipType,
   };
 }
 
-/* ==========================================================================
-   TESTING CENTER REFERRAL TOWER
+
+/* ============================================================================
+   TESTING CENTER RESPONSE
 ============================================================================ */
 
 function testingPayload(
   {
     row,
     context,
-    view
+    view,
   },
   now
 ) {
-  /* ------------------------------------------------------------------------
-     DIRECT AND SECOND-LEVEL REFERRALS
-  ------------------------------------------------------------------------ */
+  const direct = view.directReferrals.map(
+    member =>
+      simulationReferral(
+        member,
+        "direct"
+      )
+  );
 
-  const direct =
-    view.directReferrals.map(
-      member =>
-        simulationReferral(
-          member,
-          "direct"
-        )
-    );
+  const team = view.teamReferrals.map(
+    member =>
+      simulationReferral(
+        member,
+        "team"
+      )
+  );
 
-  const team =
-    view.teamReferrals.map(
-      member =>
-        simulationReferral(
-          member,
-          "team"
-        )
-    );
-
-  /* ------------------------------------------------------------------------
-     VERIFIED SCENARIO EARNINGS
-  ------------------------------------------------------------------------ */
-
-  const earnings =
-    view.earnings;
+  const earnings = view.earnings;
 
   const qualified =
     view.member.qualifyingPersonalRecruits;
 
-  const bonusAwards =
-    view.awards.filter(
-      award =>
-        award.kind === "bonus"
-    );
+  const bonusAwards = view.awards.filter(
+    award =>
+      award.kind === "bonus"
+  );
 
   const totalsCentsByStatus = {
     held: 0,
     available: 0,
-    paid: 0
+    paid: 0,
   };
 
   let directHeldCents = 0;
-
-  /* ------------------------------------------------------------------------
-     SIMULATED AWARD STATUS
-  ------------------------------------------------------------------------ */
 
   for (const award of view.awards) {
     const bucket =
@@ -1485,28 +1898,22 @@ function testingPayload(
           : "held";
 
     if (award.kind === "bonus") {
-      totalsCentsByStatus[bucket] =
-        cents(
-          totalsCentsByStatus[bucket] +
-          cents(award.amountCents)
-        );
+      totalsCentsByStatus[bucket] = cents(
+        totalsCentsByStatus[bucket] +
+        cents(award.amountCents)
+      );
     }
 
     if (
       award.kind === "direct" &&
       bucket === "held"
     ) {
-      directHeldCents =
-        cents(
-          directHeldCents +
-          cents(award.amountCents)
-        );
+      directHeldCents = cents(
+        directHeldCents +
+        cents(award.amountCents)
+      );
     }
   }
-
-  /* ------------------------------------------------------------------------
-     SIMULATED REFERRAL SUMMARY
-  ------------------------------------------------------------------------ */
 
   const summary = {
     ...baseSummary(
@@ -1527,10 +1934,14 @@ function testingPayload(
       directHeldCents / 100,
 
     teamEarnings:
-      cents(earnings.secondLevelCents) / 100,
+      cents(
+        earnings.secondLevelCents
+      ) / 100,
 
     totalRecruitmentBonusEarned:
-      cents(earnings.bonusCents) / 100,
+      cents(
+        earnings.bonusCents
+      ) / 100,
 
     directReferralCount:
       direct.length,
@@ -1539,8 +1950,7 @@ function testingPayload(
       team.length,
 
     totalNetworkCount:
-      direct.length +
-      team.length,
+      direct.length + team.length,
 
     totalReferralEarnings:
       cents(
@@ -1549,7 +1959,9 @@ function testingPayload(
       ) / 100,
 
     totalSimulatedEarnings:
-      cents(earnings.lifetimeCents) / 100,
+      cents(
+        earnings.lifetimeCents
+      ) / 100,
 
     historicalOpeningBalance:
       null,
@@ -1564,12 +1976,8 @@ function testingPayload(
       null,
 
     leaderboardRank:
-      null
+      null,
   };
-
-  /* ------------------------------------------------------------------------
-     SIMULATED REFERRAL TOWER RESPONSE
-  ------------------------------------------------------------------------ */
 
   return {
     authenticated:
@@ -1618,10 +2026,6 @@ function testingPayload(
     simulation:
       view,
 
-    /* --------------------------------------------------------------------
-       RECRUITMENT BONUS
-    -------------------------------------------------------------------- */
-
     recruitmentBonus: {
       memberId:
         row.id,
@@ -1645,13 +2049,9 @@ function testingPayload(
 
       payoutRequirements: {
         requiresSeparatePayoutVerification:
-          true
-      }
+          true,
+      },
     },
-
-    /* --------------------------------------------------------------------
-       REFERRAL TOWER
-    -------------------------------------------------------------------- */
 
     tower:
       tower(direct),
@@ -1671,6 +2071,9 @@ function testingPayload(
     leaderboardAvailable:
       false,
 
+    leaderboardScope:
+      "simulation_member_scope",
+
     historicalLeaderboard:
       [],
 
@@ -1681,12 +2084,13 @@ function testingPayload(
       "legacy_opening_balance_total",
 
     fetchedAt:
-      new Date(now()).toISOString()
+      new Date(now()).toISOString(),
   };
 }
 
-/* ==========================================================================
-   MAIN REFERRAL TOWER HANDLER
+
+/* ============================================================================
+   REFERRAL TOWER API HANDLER
 ============================================================================ */
 
 export function createReferralTowerHandler({
@@ -1701,24 +2105,33 @@ export function createReferralTowerHandler({
       )
     ).supabaseAdmin,
 
-  getOverview =
-    loadReferralOverview,
+  getOverview = loadReferralOverview,
 
   verifyTesting = () =>
-    requireTestingEnvironment({ env }),
+    requireTestingEnvironment({
+      env,
+    }),
 
-  now = () => Date.now()
+  now = () => Date.now(),
 } = {}) {
-  return async function handler(req, res) {
-    /* --------------------------------------------------------------------
-       RESPONSE HEADERS
-    -------------------------------------------------------------------- */
+  return async function handler(
+    req,
+    res
+  ) {
+    /* ======================================================================
+       PRIVATE RESPONSE AND CACHE PROTECTION
+    ====================================================================== */
 
     setNoStore(res);
 
     res.setHeader(
       "Vary",
       "Cookie, Authorization"
+    );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store, no-cache, must-revalidate"
     );
 
     res.setHeader(
@@ -1731,16 +2144,15 @@ export function createReferralTowerHandler({
       "no-store"
     );
 
-    /* --------------------------------------------------------------------
+
+    /* ======================================================================
        REQUEST METHOD
-    -------------------------------------------------------------------- */
+    ====================================================================== */
 
     if (req.method !== "GET") {
       return methodNotAllowed(
         res,
-
         ["GET"],
-
         "Method not allowed. Use GET."
       );
     }
@@ -1748,25 +2160,22 @@ export function createReferralTowerHandler({
     try {
       logRequestStart(req, {
         scope:
-          "portal_referral_tower"
+          "portal_referral_tower",
       });
 
-      /* ==================================================================
-         TESTING CENTER MEMBER
-      ================================================================== */
 
-      const testing =
-        await getTestingMemberView(
-          req,
+      /* ====================================================================
+         TESTING CENTER AUTHENTICATION
+      ==================================================================== */
 
-          {
-            env,
-
-            verifyTesting,
-
-            now
-          }
-        );
+      const testing = await getTestingMemberView(
+        req,
+        {
+          env,
+          verifyTesting,
+          now,
+        }
+      );
 
       if (testing) {
         return ok(
@@ -1781,12 +2190,17 @@ export function createReferralTowerHandler({
         );
       }
 
-      /* ==================================================================
-         PRODUCTION MEMBER AUTHENTICATION
-      ================================================================== */
 
-      const client =
-        await getClient();
+      /* ====================================================================
+         PRODUCTION DATABASE CONNECTION
+      ==================================================================== */
+
+      const client = await getClient();
+
+
+      /* ====================================================================
+         AUTHENTICATED MEMBER
+      ==================================================================== */
 
       const verify =
         authenticate ||
@@ -1796,36 +2210,34 @@ export function createReferralTowerHandler({
           getClient:
             async () => client,
 
-          now
+          now,
         }).getAuthenticatedMember;
 
-      const context =
-        await verify(req);
+      const context = await verify(req);
 
       const entitlements =
         context?.entitlements;
 
-      /* ------------------------------------------------------------------
-         ENTITLEMENT VALIDATION
-      ------------------------------------------------------------------ */
+
+      /* ====================================================================
+         VALIDATE MEMBER ENTITLEMENTS
+      ==================================================================== */
 
       if (
         !context?.member?.id ||
         !object(entitlements) ||
-
         ![
           "regular",
-          "founder"
+          "founder",
         ].includes(
           entitlements.membershipType
         ) ||
-
         [
           "canAccessPortal",
           "canRecruit",
           "membershipActive",
           "isLifetimeFounder",
-          "requiresMonthlyPayment"
+          "requiresMonthlyPayment",
         ].some(
           key =>
             typeof entitlements[key] !==
@@ -1835,17 +2247,18 @@ export function createReferralTowerHandler({
         throw unavailable();
       }
 
-      /* ------------------------------------------------------------------
-         MEMBERSHIP ACCESS CONTROL
-      ------------------------------------------------------------------ */
+
+      /* ====================================================================
+         MEMBERSHIP ACCESS
+      ==================================================================== */
 
       if (
         !entitlements.canAccessPortal ||
         !entitlements.canRecruit ||
         !entitlements.membershipActive ||
-
         (
-          entitlements.membershipType === "founder" &&
+          entitlements.membershipType ===
+            "founder" &&
           !entitlements.isLifetimeFounder
         )
       ) {
@@ -1879,26 +2292,28 @@ export function createReferralTowerHandler({
             redirectTo:
               founder
                 ? "/founders.html"
-                : "/signup.html?status=payment_required"
+                : "/signup.html?status=payment_required",
           }
         );
       }
 
-      /* ==================================================================
-         LOAD AUTHENTICATED MEMBER
-      ================================================================== */
 
-      const row =
-        await read(
-          client
-            .from("signups")
-            .select("*")
-            .eq(
-              "id",
-              context.member.id
-            )
-            .maybeSingle()
-        );
+      /* ====================================================================
+         LOAD AUTHENTICATED MEMBER RECORD
+
+         Always use the server-authenticated member ID.
+      ==================================================================== */
+
+      const row = await read(
+        client
+          .from("signups")
+          .select("*")
+          .eq(
+            "id",
+            context.member.id
+          )
+          .maybeSingle()
+      );
 
       if (
         row?.id !== context.member.id
@@ -1906,13 +2321,14 @@ export function createReferralTowerHandler({
         throw unavailable();
       }
 
-      /* ------------------------------------------------------------------
-         TESTING ACCOUNT RESTRICTIONS
-      ------------------------------------------------------------------ */
+
+      /* ====================================================================
+         PREVENT TESTING ACCOUNTS FROM USING PRODUCTION DATA
+      ==================================================================== */
 
       if (
-        status(row.source) === "testing-center" ||
-
+        status(row.source) ===
+          "testing-center" ||
         status(row.email).endsWith(
           "@cardleo-test.invalid"
         )
@@ -1928,13 +2344,14 @@ export function createReferralTowerHandler({
             "TESTING_MEMBER_UNAVAILABLE",
 
           message:
-            "This testing account is unavailable."
+            "This testing account is unavailable.",
         });
       }
 
-      /* ------------------------------------------------------------------
-         VERIFY MEMBERSHIP SNAPSHOT
-      ------------------------------------------------------------------ */
+
+      /* ====================================================================
+         VERIFY CURRENT ACCOUNT STATE
+      ==================================================================== */
 
       for (
         const key of [
@@ -1942,7 +2359,7 @@ export function createReferralTowerHandler({
           "payment_status",
           "membership_status",
           "approval_status",
-          "account_status"
+          "account_status",
         ]
       ) {
         if (
@@ -1953,12 +2370,14 @@ export function createReferralTowerHandler({
         }
       }
 
-      /* ------------------------------------------------------------------
-         LIFETIME FOUNDER DISPLAY
-      ------------------------------------------------------------------ */
+
+      /* ====================================================================
+         VERIFIED FOUNDER MEMBERSHIP
+      ==================================================================== */
 
       const member =
-        entitlements.membershipType === "founder"
+        entitlements.membershipType ===
+        "founder"
           ? {
               ...row,
 
@@ -1972,44 +2391,62 @@ export function createReferralTowerHandler({
                 "paid",
 
               membership_status:
-                "active"
+                "active",
             }
           : row;
 
-      /* ==================================================================
-         LOAD REFERRAL OVERVIEW AND LEADERBOARD
-      ================================================================== */
 
-      const [
+      /* ====================================================================
+         LOAD VERIFIED PERSONAL REFERRAL OVERVIEW
+      ==================================================================== */
+
+      const overview = await verifiedOverview(
+        getOverview,
+
+        member,
+
+        entitlements
+      );
+
+
+      /* ====================================================================
+         LOAD PRIVATE TWO-LEVEL LEADERBOARD
+
+         The verified overview must be available before loading
+         the member's private network.
+      ==================================================================== */
+
+      const board = await leaderboard(
+        client,
+
+        member,
+
+        overview
+      );
+
+
+      /* ====================================================================
+         BUILD PRIVATE REFERRAL TOWER RESPONSE
+      ==================================================================== */
+
+      const payload = productionPayload(
+        member,
+
+        entitlements,
+
         overview,
-        board
-      ] = await Promise.all([
-        verifiedOverview(
-          getOverview,
-          member,
-          entitlements
-        ),
 
-        leaderboard(client)
-      ]);
+        board,
 
-      /* ==================================================================
-         BUILD REFERRAL TOWER RESPONSE
-      ================================================================== */
+        env,
 
-      const payload =
-        productionPayload(
-          member,
-          entitlements,
-          overview,
-          board,
-          env,
-          now
-        );
+        now
+      );
 
-      /* ------------------------------------------------------------------
+
+      /* ====================================================================
          SUCCESS LOG
-      ------------------------------------------------------------------ */
+      ==================================================================== */
 
       logRequestSuccess(req, {
         scope:
@@ -2019,8 +2456,19 @@ export function createReferralTowerHandler({
           member.id,
 
         totalReferrals:
-          payload.summary.totalReferrals
+          payload.summary.totalReferrals,
+
+        networkCount:
+          payload.summary.totalNetworkCount,
+
+        leaderboardScope:
+          "private_two_level_network",
       });
+
+
+      /* ====================================================================
+         SUCCESS RESPONSE
+      ==================================================================== */
 
       return ok(
         res,
@@ -2029,13 +2477,16 @@ export function createReferralTowerHandler({
 
         "Referral tower loaded successfully."
       );
-    } catch (error) {
-      /* ==================================================================
-         ERROR HANDLING
-      ================================================================== */
 
-      const http =
-        Number(error?.status);
+    } catch (error) {
+      const http = Number(
+        error?.status
+      );
+
+
+      /* ====================================================================
+         UNAUTHENTICATED REQUEST
+      ==================================================================== */
 
       if (http === 401) {
         return unauthorized(
@@ -2044,6 +2495,11 @@ export function createReferralTowerHandler({
           "Please sign in to view your referral tower."
         );
       }
+
+
+      /* ====================================================================
+         ACCESS DENIED OR VERIFICATION FAILURE
+      ==================================================================== */
 
       if (
         [403, 503].includes(http)
@@ -2062,21 +2518,26 @@ export function createReferralTowerHandler({
           message:
             http === 403
               ? "Your membership does not allow this request."
-              : "Unable to verify your referral tower right now. Please try again."
+              : "Unable to verify your referral tower right now. Please try again.",
         });
       }
+
+
+      /* ====================================================================
+         UNEXPECTED ERROR
+      ==================================================================== */
 
       logRequestError(
         req,
 
         {
           code:
-            "REFERRAL_TOWER_FAILED"
+            "REFERRAL_TOWER_FAILED",
         },
 
         {
           scope:
-            "portal_referral_tower_unexpected"
+            "portal_referral_tower_unexpected",
         }
       );
 
@@ -2089,7 +2550,8 @@ export function createReferralTowerHandler({
   };
 }
 
-/* ==========================================================================
+
+/* ============================================================================
    DEFAULT EXPORT
 ============================================================================ */
 

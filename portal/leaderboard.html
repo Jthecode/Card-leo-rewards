@@ -1,1665 +1,4325 @@
-<!-- portal/leaderboard.html -->
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
+<head>
+  <meta charset="UTF-8" />
 
-    <title>Referral Tower | Card Leo Rewards</title>
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+  />
 
-    <meta
-      name="description"
-      content="Card Leo Rewards referral tower and monthly leaderboard for direct referrals, team referrals, allowance rewards, and monthly earnings."
-    />
-    <meta name="theme-color" content="#030303" />
-    <meta name="robots" content="noindex, nofollow" />
+  <meta
+    name="robots"
+    content="noindex,nofollow,noarchive"
+  />
 
-    <link
-      rel="canonical"
-      href="https://www.cardleorewards.com/portal/leaderboard.html"
-    />
-    <link rel="stylesheet" href="/style.css" />
-    <link rel="stylesheet" href="/assets/css/portal.css" />
+  <meta
+    name="theme-color"
+    content="#080808"
+  />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <meta
+    name="description"
+    content="View your private Card Leo Rewards referral network, referral tower and recorded referral earnings."
+  />
 
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
-      rel="stylesheet"
-    />
+  <title>My Referral Network | Card Leo Rewards</title>
 
-    <style>
-      :root {
-        --leo-black: #030303;
-        --leo-panel: rgba(9, 9, 9, 0.92);
-        --leo-line: rgba(231, 182, 79, 0.22);
-        --leo-gold: #e7b64f;
-        --leo-gold-2: #f7d98b;
-        --leo-gold-3: #a66f10;
-        --leo-white: #f8f3e7;
-        --leo-muted: rgba(248, 243, 231, 0.68);
-        --leo-muted-2: rgba(248, 243, 231, 0.5);
-        --leo-green: #48f06b;
-        --leo-blue: #7ec8ff;
-        --leo-red: #ff7676;
-        --leo-yellow: #ffd166;
-        --leo-shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
-        --sidebar-width: 290px;
+  <link
+    rel="canonical"
+    href="https://www.cardleorewards.com/portal/leaderboard.html"
+  />
+
+  <link rel="stylesheet" href="/style.css" />
+
+  <link
+    rel="stylesheet"
+    href="/assets/css/portal.css"
+  />
+
+  <link
+    rel="preconnect"
+    href="https://fonts.googleapis.com"
+  />
+
+  <link
+    rel="preconnect"
+    href="https://fonts.gstatic.com"
+    crossorigin
+  />
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:wght@700;800;900&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    /* ==========================================================
+       CARD LEO REWARDS
+       PRIVATE REFERRAL NETWORK
+    ========================================================== */
+
+    :root {
+      color-scheme: dark;
+
+      --background: #070707;
+      --panel: #111110;
+      --panel-light: #191812;
+
+      --gold: #edc86c;
+      --gold-light: #ffe6a1;
+      --gold-dark: #b98a30;
+
+      --white: #f8f5ec;
+      --muted: #aaa9a3;
+
+      --green: #65e69b;
+      --red: #ffaaaa;
+
+      --border: rgba(237, 200, 108, 0.20);
+      --border-light: rgba(255, 255, 255, 0.08);
+
+      --radius: 24px;
+
+      --shadow:
+        0 22px 60px rgba(0, 0, 0, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+
+      color: var(--white);
+
+      font-family:
+        "Inter",
+        Arial,
+        sans-serif;
+
+      background:
+        radial-gradient(
+          ellipse at 90% 0%,
+          rgba(201, 154, 52, 0.13),
+          transparent 42%
+        ),
+        linear-gradient(
+          145deg,
+          #070707,
+          #0c0b08 55%,
+          #070707
+        );
+
+      background-attachment: fixed;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 4px;
+    }
+
+    img {
+      max-width: 100%;
+      display: block;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    .network-shell {
+      width: min(1440px, 94%);
+      margin: 0 auto;
+      padding: 28px 0 65px;
+    }
+
+
+    /* ==========================================================
+       HEADER
+    ========================================================== */
+
+    .network-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 24px;
+
+      margin-bottom: 26px;
+    }
+
+    .network-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .network-brand img {
+      width: 76px;
+      height: 62px;
+      object-fit: contain;
+    }
+
+    .network-brand-name {
+      display: block;
+
+      font-size: 21px;
+      font-weight: 900;
+      letter-spacing: 1px;
+
+      color: var(--gold-light);
+    }
+
+    .network-brand-subtitle {
+      display: block;
+      margin-top: 5px;
+
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+
+      color: var(--muted);
+    }
+
+    .network-nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
+
+      margin-bottom: 28px;
+    }
+
+    .network-nav a,
+    .network-nav button {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+
+      padding: 13px 19px;
+
+      border: 1px solid var(--border);
+      border-radius: 999px;
+
+      background: rgba(255, 255, 255, 0.025);
+
+      color: #d3d0c8;
+
+      font-size: 14px;
+      font-weight: 650;
+
+      transition:
+        background 0.2s ease,
+        border-color 0.2s ease,
+        color 0.2s ease;
+    }
+
+    .network-nav a:hover,
+    .network-nav button:hover {
+      border-color: var(--gold);
+      color: var(--gold-light);
+    }
+
+    .network-nav a.active {
+      background: linear-gradient(
+        115deg,
+        var(--gold-light),
+        var(--gold)
+      );
+
+      color: #111;
+
+      border-color: transparent;
+      font-weight: 900;
+    }
+
+
+    /* ==========================================================
+       BUTTONS
+    ========================================================== */
+
+    .network-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+
+      min-height: 50px;
+      padding: 14px 23px;
+
+      border: 1px solid transparent;
+      border-radius: 999px;
+
+      background: linear-gradient(
+        120deg,
+        var(--gold-light),
+        var(--gold)
+      );
+
+      color: #10100e;
+
+      font-size: 14px;
+      font-weight: 850;
+
+      transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+    }
+
+    .network-button:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow:
+        0 10px 30px rgba(237, 200, 108, 0.16);
+    }
+
+    .network-button.secondary {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--white);
+    }
+
+    .button-group {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+
+    /* ==========================================================
+       HERO
+    ========================================================== */
+
+    .network-hero {
+      display: grid;
+      grid-template-columns: 1.3fr 0.7fr;
+      gap: 28px;
+      align-items: center;
+
+      padding: clamp(25px, 5vw, 55px);
+
+      border: 1px solid var(--border);
+      border-radius: 30px;
+
+      background:
+        radial-gradient(
+          ellipse at top right,
+          rgba(237, 200, 108, 0.15),
+          transparent 65%
+        ),
+        linear-gradient(
+          135deg,
+          #10100f,
+          #15140f
+        );
+
+      box-shadow: var(--shadow);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+
+      color: var(--gold);
+
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 2.5px;
+      text-transform: uppercase;
+
+      margin-bottom: 17px;
+    }
+
+    .eyebrow::before {
+      content: "";
+      display: block;
+
+      width: 30px;
+      height: 2px;
+
+      background: var(--gold);
+    }
+
+    .network-hero h1 {
+      max-width: 750px;
+
+      font-family:
+        "Playfair Display",
+        Georgia,
+        serif;
+
+      font-size: clamp(43px, 6vw, 84px);
+      line-height: 1.02;
+      font-weight: 800;
+      letter-spacing: -2px;
+
+      margin-bottom: 20px;
+    }
+
+    .gold-text {
+      color: var(--gold);
+    }
+
+    .network-hero p {
+      max-width: 660px;
+
+      color: var(--muted);
+
+      font-size: 16px;
+      line-height: 1.8;
+
+      margin-bottom: 25px;
+    }
+
+
+    /* ==========================================================
+       MEMBER CARD
+    ========================================================== */
+
+    .member-network-card {
+      position: relative;
+      overflow: hidden;
+
+      padding: 27px;
+
+      border-radius: 25px;
+      border: 1px solid rgba(237, 200, 108, 0.38);
+
+      background:
+        radial-gradient(
+          circle at 95% 0%,
+          rgba(237, 200, 108, 0.23),
+          transparent 60%
+        ),
+        linear-gradient(
+          130deg,
+          #111110,
+          #1d1a12
+        );
+
+      min-width: 0;
+    }
+
+    .member-network-card::after {
+      content: "";
+
+      position: absolute;
+      right: -85px;
+      bottom: -110px;
+
+      width: 260px;
+      height: 260px;
+
+      border: 1px solid rgba(237, 200, 108, 0.12);
+      border-radius: 50%;
+
+      pointer-events: none;
+    }
+
+    .member-card-logo {
+      width: 110px;
+      height: 75px;
+      object-fit: contain;
+
+      margin-bottom: 22px;
+    }
+
+    .member-card-label {
+      color: var(--gold);
+
+      font-size: 11px;
+      font-weight: 850;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+
+      margin-bottom: 8px;
+    }
+
+    .member-card-name {
+      font-size: 23px;
+      font-weight: 850;
+      line-height: 1.35;
+
+      overflow-wrap: anywhere;
+    }
+
+    .member-card-tier {
+      color: var(--gold-light);
+
+      margin-top: 7px;
+
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .member-card-seat {
+      margin-top: 8px;
+
+      color: var(--muted);
+
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .member-card-bottom {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+
+      margin-top: 26px;
+      padding-top: 19px;
+
+      border-top: 1px solid var(--border);
+
+      font-size: 13px;
+      font-weight: 750;
+    }
+
+    .member-active {
+      color: var(--green);
+    }
+
+
+    /* ==========================================================
+       STATUS
+    ========================================================== */
+
+    .status-box {
+      margin: 20px 0;
+
+      padding: 16px 20px;
+
+      border-radius: 16px;
+      border: 1px solid var(--border);
+
+      background: rgba(237, 200, 108, 0.06);
+
+      color: var(--gold-light);
+
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .status-box.success {
+      color: var(--green);
+
+      border-color: rgba(101, 230, 155, 0.22);
+      background: rgba(101, 230, 155, 0.05);
+    }
+
+    .status-box.error {
+      color: var(--red);
+
+      border-color: rgba(255, 120, 120, 0.25);
+      background: rgba(255, 120, 120, 0.06);
+    }
+
+
+    /* ==========================================================
+       STATISTICS
+    ========================================================== */
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 17px;
+
+      margin: 22px 0;
+    }
+
+    .stat-card {
+      min-width: 0;
+
+      padding: 24px;
+
+      border: 1px solid var(--border);
+      border-radius: 21px;
+
+      background: linear-gradient(
+        145deg,
+        #121210,
+        #171610
+      );
+    }
+
+    .stat-label {
+      color: var(--muted);
+
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.3px;
+      text-transform: uppercase;
+    }
+
+    .stat-value {
+      display: block;
+
+      margin-top: 13px;
+
+      color: var(--gold-light);
+
+      font-size: clamp(25px, 3vw, 40px);
+      font-weight: 900;
+      letter-spacing: -1px;
+
+      overflow-wrap: anywhere;
+    }
+
+    .stat-note {
+      margin-top: 10px;
+
+      color: var(--muted);
+
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .positive {
+      color: var(--green);
+    }
+
+
+    /* ==========================================================
+       PANELS
+    ========================================================== */
+
+    .network-panel {
+      min-width: 0;
+
+      padding: clamp(20px, 3vw, 33px);
+
+      margin-bottom: 22px;
+
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+
+      background: linear-gradient(
+        145deg,
+        #111110,
+        #0f0f0e
+      );
+
+      box-shadow: var(--shadow);
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+
+      margin-bottom: 20px;
+    }
+
+    .network-panel h2 {
+      color: var(--white);
+
+      font-size: clamp(21px, 2.5vw, 29px);
+      font-weight: 850;
+      letter-spacing: -0.5px;
+    }
+
+    .network-panel h3 {
+      color: var(--gold-light);
+
+      font-size: 19px;
+      font-weight: 800;
+    }
+
+    .panel-description {
+      color: var(--muted);
+
+      font-size: 14px;
+      line-height: 1.7;
+
+      margin-top: 8px;
+    }
+
+    .private-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+
+      padding: 10px 15px;
+
+      color: var(--gold);
+
+      border: 1px solid var(--border);
+      border-radius: 999px;
+
+      background: rgba(237, 200, 108, 0.06);
+
+      font-size: 11px;
+      font-weight: 850;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .private-badge::before {
+      content: "";
+
+      width: 7px;
+      height: 7px;
+
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+
+    /* ==========================================================
+       REFERRAL TOWER
+    ========================================================== */
+
+    .tower-layout {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 22px;
+
+      align-items: start;
+    }
+
+    .tower-floors {
+      display: grid;
+      gap: 9px;
+    }
+
+    .tower-floor {
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+
+      padding: 13px 16px;
+
+      border: 1px solid var(--border);
+      border-radius: 14px;
+
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .tower-floor.direct {
+      background: linear-gradient(
+        110deg,
+        rgba(237, 200, 108, 0.08),
+        rgba(237, 200, 108, 0.14)
+      );
+
+      border-color: rgba(237, 200, 108, 0.34);
+    }
+
+    .tower-floor.team {
+      background: rgba(101, 230, 155, 0.055);
+      border-color: rgba(101, 230, 155, 0.22);
+    }
+
+    .tower-floor.pending {
+      background: rgba(255, 192, 90, 0.06);
+    }
+
+    .tower-floor.locked {
+      opacity: 0.65;
+      border-style: dashed;
+    }
+
+    .floor-number {
+      display: grid;
+      place-items: center;
+
+      width: 34px;
+      height: 34px;
+
+      border-radius: 50%;
+
+      color: var(--gold);
+
+      background: rgba(237, 200, 108, 0.10);
+
+      font-size: 13px;
+      font-weight: 850;
+    }
+
+    .floor-name {
+      font-size: 14px;
+      font-weight: 750;
+
+      overflow-wrap: anywhere;
+    }
+
+    .floor-money {
+      color: var(--gold);
+
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+
+    /* ==========================================================
+       REWARD INFORMATION
+    ========================================================== */
+
+    .reward-list {
+      display: grid;
+      gap: 14px;
+    }
+
+    .reward-item {
+      padding: 20px;
+
+      border-radius: 17px;
+      border: 1px solid var(--border);
+
+      background: linear-gradient(
+        115deg,
+        rgba(237, 200, 108, 0.025),
+        rgba(237, 200, 108, 0.075)
+      );
+    }
+
+    .reward-item strong {
+      display: block;
+
+      color: var(--gold-light);
+
+      font-size: 23px;
+      font-weight: 900;
+    }
+
+    .reward-item h3 {
+      margin: 9px 0;
+
+      color: var(--white);
+
+      font-size: 16px;
+    }
+
+    .reward-item p {
+      color: var(--muted);
+
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+
+    /* ==========================================================
+       NETWORK FILTERS
+    ========================================================== */
+
+    .network-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+
+      margin-bottom: 22px;
+    }
+
+    .filter-button {
+      padding: 12px 19px;
+
+      border-radius: 999px;
+      border: 1px solid var(--border);
+
+      color: var(--muted);
+
+      background: transparent;
+
+      font-size: 13px;
+      font-weight: 750;
+    }
+
+    .filter-button[aria-pressed="true"] {
+      color: #111;
+      background: var(--gold);
+      border-color: var(--gold);
+    }
+
+
+    /* ==========================================================
+       LEADERBOARD TABLE
+    ========================================================== */
+
+    .network-table {
+      width: 100%;
+
+      overflow: hidden;
+
+      border: 1px solid var(--border);
+      border-radius: 18px;
+    }
+
+    .network-row {
+      display: grid;
+      grid-template-columns:
+        65px
+        minmax(130px, 1.5fr)
+        minmax(105px, 0.8fr)
+        minmax(85px, 0.7fr)
+        minmax(110px, 0.8fr);
+
+      align-items: center;
+      gap: 14px;
+
+      padding: 18px;
+
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .network-row:last-child {
+      border-bottom: none;
+    }
+
+    .network-row.header {
+      background: rgba(237, 200, 108, 0.065);
+
+      color: var(--gold);
+
+      font-size: 12px;
+      font-weight: 850;
+
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+
+    .network-row:not(.header):hover {
+      background: rgba(237, 200, 108, 0.035);
+    }
+
+    .rank-medal {
+      display: inline-grid;
+      place-items: center;
+
+      width: 36px;
+      height: 36px;
+
+      border: 1px solid var(--border);
+      border-radius: 50%;
+
+      background: rgba(237, 200, 108, 0.08);
+
+      color: var(--gold);
+
+      font-size: 14px;
+      font-weight: 850;
+    }
+
+    .network-member {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+
+      min-width: 0;
+    }
+
+    .network-avatar {
+      display: grid;
+      place-items: center;
+
+      flex-shrink: 0;
+
+      width: 43px;
+      height: 43px;
+
+      border-radius: 50%;
+      border: 1px solid var(--border);
+
+      background: rgba(237, 200, 108, 0.10);
+
+      color: var(--gold-light);
+
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .network-member-name {
+      color: var(--white);
+
+      font-weight: 750;
+      font-size: 14px;
+
+      overflow-wrap: anywhere;
+    }
+
+    .relationship-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+
+      width: fit-content;
+
+      padding: 7px 11px;
+
+      border-radius: 999px;
+
+      background: rgba(237, 200, 108, 0.10);
+
+      color: var(--gold);
+
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .relationship-tag.team {
+      background: rgba(101, 230, 155, 0.08);
+      color: var(--green);
+    }
+
+    .network-money {
+      color: var(--green);
+
+      font-size: 16px;
+      font-weight: 850;
+
+      overflow-wrap: anywhere;
+    }
+
+    .network-detail {
+      font-size: 13px;
+      color: var(--muted);
+
+      overflow-wrap: anywhere;
+    }
+
+    .history-note {
+      display: block;
+
+      margin-top: 5px;
+
+      font-size: 11px;
+      color: var(--gold);
+    }
+
+
+    /* ==========================================================
+       EMPTY NETWORK
+    ========================================================== */
+
+    .network-empty {
+      display: grid;
+      justify-items: center;
+      gap: 15px;
+
+      padding: 48px 24px;
+
+      text-align: center;
+
+      background:
+        radial-gradient(
+          ellipse at top,
+          rgba(237, 200, 108, 0.075),
+          transparent 80%
+        );
+    }
+
+    .network-empty img {
+      width: 130px;
+      height: 90px;
+      object-fit: contain;
+    }
+
+    .network-empty h3 {
+      color: var(--gold-light);
+      font-size: 24px;
+    }
+
+    .network-empty p {
+      max-width: 440px;
+
+      color: var(--muted);
+
+      line-height: 1.75;
+      font-size: 15px;
+    }
+
+    .network-empty-message {
+      padding: 30px 20px;
+
+      color: var(--muted);
+
+      text-align: center;
+      line-height: 1.7;
+    }
+
+
+    /* ==========================================================
+       RECENT REFERRALS
+    ========================================================== */
+
+    .recent-row {
+      display: grid;
+
+      grid-template-columns:
+        minmax(130px, 1.5fr)
+        minmax(90px, 0.8fr)
+        minmax(100px, 0.8fr)
+        minmax(105px, 0.8fr);
+
+      align-items: center;
+      gap: 14px;
+
+      padding: 18px;
+
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .recent-row:last-child {
+      border-bottom: none;
+    }
+
+    .recent-row.header {
+      color: var(--gold);
+
+      font-size: 12px;
+      font-weight: 800;
+
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+
+      background: rgba(237, 200, 108, 0.06);
+    }
+
+
+    /* ==========================================================
+       FOOTER
+    ========================================================== */
+
+    .network-footer {
+      margin-top: 32px;
+
+      padding: 25px 0;
+
+      border-top: 1px solid var(--border);
+
+      color: var(--muted);
+
+      font-size: 12px;
+      line-height: 1.8;
+      text-align: center;
+    }
+
+
+    /* ==========================================================
+       MOBILE
+    ========================================================== */
+
+    @media (max-width: 1000px) {
+      .network-hero,
+      .tower-layout {
+        grid-template-columns: 1fr;
       }
 
-      * {
-        box-sizing: border-box;
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
-      body {
-        margin: 0;
-        min-height: 100vh;
-        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-          sans-serif;
-        color: var(--leo-white);
-        background:
-          radial-gradient(circle at 84% 9%, rgba(231, 182, 79, 0.13), transparent 26%),
-          radial-gradient(circle at 55% 100%, rgba(231, 182, 79, 0.08), transparent 28%),
-          linear-gradient(180deg, #030303 0%, #080808 46%, #010101 100%);
-      }
-
-      a {
-        color: inherit;
-        text-decoration: none;
-      }
-
-      button,
-      input {
-        font: inherit;
-      }
-
-      button {
-        cursor: pointer;
-      }
-
-      .portal-shell {
-        min-height: 100vh;
-        display: grid;
-        grid-template-columns: var(--sidebar-width) 1fr;
-        background:
-          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-          radial-gradient(circle at 72% 24%, rgba(231, 182, 79, 0.07), transparent 28%);
-        background-size: 96px 96px, auto;
-      }
-
-      .sidebar {
-        position: sticky;
-        top: 0;
-        height: 100vh;
-        overflow: auto;
-        padding: 30px 22px;
-        border-right: 1px solid rgba(231, 182, 79, 0.18);
-        background:
-          radial-gradient(circle at top, rgba(231, 182, 79, 0.12), transparent 30%),
-          rgba(0, 0, 0, 0.72);
-        backdrop-filter: blur(20px);
-      }
-
-      .brand-lockup {
-        text-align: center;
-        margin-bottom: 30px;
-      }
-
-      .lion-logo {
-        width: 128px;
-        height: 78px;
-        margin: 0 auto 8px;
-        display: grid;
-        place-items: center;
-        color: var(--leo-gold-2);
-        font-size: 2.8rem;
-        filter: drop-shadow(0 0 20px rgba(231, 182, 79, 0.3));
-      }
-
-      .brand-lockup h1 {
-        margin: 0;
-        font-family: "Playfair Display", serif;
-        font-size: 1.82rem;
-        line-height: 0.95;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-
-      .brand-lockup span {
-        display: block;
-        margin-top: 0.28rem;
-        color: var(--leo-gold);
-        font-size: 0.78rem;
-        font-weight: 800;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-      }
-
-      .side-nav {
-        display: grid;
-        gap: 8px;
-      }
-
-      .side-link,
-      .logout-btn {
-        display: flex;
-        align-items: center;
-        gap: 13px;
-        min-height: 52px;
+      .member-network-card {
         width: 100%;
-        padding: 0 16px;
-        border-radius: 12px;
-        border: 1px solid transparent;
-        background: transparent;
-        color: rgba(248, 243, 231, 0.82);
-        font-size: 0.98rem;
-        font-weight: 700;
-        cursor: pointer;
-        transition: 0.22s ease;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .network-shell {
+        width: min(94%, 100%);
+        padding-top: 20px;
       }
 
-      .side-link:hover,
-      .logout-btn:hover,
-      .side-link.is-active {
-        color: #070707;
-        background: linear-gradient(135deg, #f7d98b, #b87912);
-        box-shadow: 0 16px 42px rgba(184, 121, 18, 0.24);
+      .network-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+
+        padding-bottom: 10px;
+
+        scrollbar-width: thin;
       }
 
-      .side-icon {
-        width: 24px;
-        text-align: center;
-        font-size: 1.08rem;
+      .network-nav a,
+      .network-nav button {
+        flex-shrink: 0;
+        padding: 11px 15px;
+        font-size: 13px;
       }
 
-      .earn-card {
-        margin-top: 30px;
-        padding: 20px;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.24);
-        background:
-          radial-gradient(circle at top right, rgba(231, 182, 79, 0.16), transparent 36%),
-          rgba(255, 255, 255, 0.035);
+      .network-hero {
+        padding: 25px;
+        border-radius: 23px;
       }
 
-      .earn-card h2 {
-        margin: 0 0 10px;
-        color: var(--leo-gold-2);
-        font-size: 1.35rem;
-        line-height: 1.05;
-        text-transform: uppercase;
+      .network-hero h1 {
+        letter-spacing: -1px;
       }
 
-      .earn-card p {
-        margin: 0 0 18px;
-        color: var(--leo-muted);
-        line-height: 1.55;
-      }
-
-      .mini-allowance-card {
-        height: 96px;
-        border-radius: 16px;
-        background:
-          radial-gradient(circle at 82% 14%, rgba(247, 217, 139, 0.24), transparent 32%),
-          linear-gradient(145deg, #050505, #101010 46%, #000);
-        border: 1px solid rgba(231, 182, 79, 0.28);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--leo-gold-2);
-        font-family: "Playfair Display", serif;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36);
-      }
-
-      .mobile-topbar {
+      .network-row.header,
+      .recent-row.header {
         display: none;
       }
 
-      .main {
+      .network-row,
+      .recent-row {
+        grid-template-columns: 1fr 1fr;
+        gap: 15px;
+
+        padding: 18px 15px;
+      }
+
+      .network-row > *,
+      .recent-row > * {
         min-width: 0;
-        padding: 28px;
       }
 
-      .panel {
-        position: relative;
-        overflow: hidden;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.24);
-        background:
-          radial-gradient(circle at 90% 10%, rgba(231, 182, 79, 0.14), transparent 34%),
-          linear-gradient(180deg, rgba(19, 19, 19, 0.92), rgba(4, 4, 4, 0.94));
-        box-shadow: var(--leo-shadow);
+      .network-row .network-member,
+      .recent-row .network-member {
+        grid-column: 1 / -1;
       }
 
-      .panel-inner {
-        position: relative;
-        z-index: 1;
-        padding: 24px;
-      }
+      .network-row > [data-label]::before,
+      .recent-row > [data-label]::before {
+        content: attr(data-label);
 
-      .top-grid {
-        display: grid;
-        grid-template-columns: 1fr minmax(280px, 420px);
-        gap: 20px;
-        margin-bottom: 20px;
-      }
-
-      .eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 16px;
-        color: var(--leo-gold);
-        text-transform: uppercase;
-        letter-spacing: 0.16em;
-        font-size: 0.72rem;
-        font-weight: 900;
-      }
-
-      .eyebrow::before {
-        content: "";
-        width: 30px;
-        height: 1px;
-        background: linear-gradient(90deg, var(--leo-gold), transparent);
-      }
-
-      .hero-title {
-        margin: 0;
-        font-size: clamp(2rem, 4vw, 3.2rem);
-        line-height: 1;
-        letter-spacing: -0.05em;
-      }
-
-      .hero-title span {
-        color: var(--leo-gold);
-      }
-
-      .hero-text {
-        max-width: 760px;
-        margin: 14px 0 0;
-        color: var(--leo-muted);
-        line-height: 1.75;
-      }
-
-      .hero-text strong {
-        color: var(--leo-gold-2);
-      }
-
-      .hero-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-top: 26px;
-      }
-
-      .btn,
-      .member-badge {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        border-radius: 999px;
-        border: 1px solid transparent;
-        transition: 0.25s ease;
-        white-space: nowrap;
-      }
-
-      .btn {
-        min-height: 48px;
-        padding: 0 18px;
-        font-weight: 800;
-        cursor: pointer;
-      }
-
-      .btn-primary {
-        background: linear-gradient(135deg, #f7d98b 0%, #d89a22 52%, #8b5b0b 100%);
-        color: #080808;
-        box-shadow:
-          0 18px 42px rgba(216, 154, 34, 0.28),
-          inset 0 1px 0 rgba(255, 255, 255, 0.45);
-      }
-
-      .btn-secondary {
-        background: rgba(255, 255, 255, 0.045);
-        border-color: rgba(231, 182, 79, 0.22);
-        color: var(--leo-white);
-      }
-
-      .member-badge {
-        min-height: 36px;
-        padding: 0 14px;
-        border-color: rgba(231, 182, 79, 0.36);
-        background: rgba(231, 182, 79, 0.12);
-        color: var(--leo-gold-2);
-        font-size: 0.84rem;
-        font-weight: 900;
-      }
-
-      .allowance-card-preview {
-        min-height: 255px;
-        border-radius: 24px;
-        overflow: hidden;
-        padding: 22px;
-        background:
-          radial-gradient(circle at 82% 14%, rgba(247, 217, 139, 0.24), transparent 32%),
-          linear-gradient(145deg, #050505, #101010 46%, #000);
-        border: 1px solid rgba(231, 182, 79, 0.28);
-        box-shadow:
-          0 28px 70px rgba(0, 0, 0, 0.5),
-          inset 0 0 0 1px rgba(255, 255, 255, 0.045);
-      }
-
-      .allowance-card-top,
-      .allowance-card-bottom {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 1rem;
-      }
-
-      .allowance-card-logo {
-        display: grid;
-        place-items: center;
-        width: 64px;
-        height: 64px;
-        border-radius: 22px;
-        border: 1px solid rgba(231, 182, 79, 0.35);
-        background: rgba(255, 255, 255, 0.05);
-        color: var(--leo-gold-2);
-        font-weight: 900;
-        letter-spacing: 0.08em;
-      }
-
-      .allowance-card-chip {
-        width: 54px;
-        height: 38px;
-        border-radius: 12px;
-        background: linear-gradient(135deg, #f7d98b, #a66f10), #d89a22;
-        box-shadow: 0 12px 28px rgba(216, 154, 34, 0.28);
-      }
-
-      .allowance-card-middle {
-        margin-top: 2.4rem;
-      }
-
-      .allowance-card-middle h2 {
-        margin: 0;
-        color: var(--leo-white);
-        font-size: clamp(1.5rem, 3vw, 2.1rem);
-        letter-spacing: -0.04em;
-      }
-
-      .allowance-card-middle p {
-        margin: 0.4rem 0 0;
-        color: var(--leo-muted);
-      }
-
-      .allowance-card-bottom {
-        margin-top: 2rem;
-        color: var(--leo-gold);
-        font-size: 0.78rem;
-        font-weight: 900;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-      }
-
-      .dashboard-grid {
-        display: grid;
-        grid-template-columns: minmax(340px, 0.82fr) minmax(480px, 1.18fr);
-        gap: 20px;
-      }
-
-      .tower-card {
-        min-height: 760px;
-      }
-
-      .tower-title {
-        margin: 0;
-        color: var(--leo-white);
-        font-size: clamp(1.5rem, 3vw, 2rem);
-        line-height: 1;
-        text-transform: uppercase;
-        letter-spacing: 0.02em;
-      }
-
-      .tower-copy {
-        margin: 10px 0 0;
-        color: var(--leo-white);
-        line-height: 1.5;
-      }
-
-      .tower-copy strong {
-        color: var(--leo-gold-2);
-      }
-
-      .tower-breakdown {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 10px;
-        margin-top: 18px;
-      }
-
-      .breakdown-box {
-        padding: 14px;
-        border-radius: 14px;
-        border: 1px solid rgba(231, 182, 79, 0.18);
-        background: rgba(255, 255, 255, 0.035);
-      }
-
-      .breakdown-box span {
         display: block;
-        color: var(--leo-muted-2);
-        font-size: 0.72rem;
-        font-weight: 900;
-        letter-spacing: 0.12em;
+
+        margin-bottom: 7px;
+
+        font-size: 10px;
+        font-weight: 750;
+        letter-spacing: 0.7px;
         text-transform: uppercase;
+
+        color: var(--muted);
       }
 
-      .breakdown-box strong {
-        display: block;
-        margin-top: 0.42rem;
-        font-size: 1.15rem;
-      }
-
-      .green-money {
-        color: var(--leo-green);
-        font-weight: 900;
-      }
-
-      .blue-money {
-        color: var(--leo-blue);
-        font-weight: 900;
-      }
-
-      .tower-visual {
-        margin-top: 18px;
-        padding: 10px 0 0;
-        display: grid;
-        justify-items: center;
-      }
-
-      .tower-lions {
-        width: min(245px, 70%);
-        min-height: 105px;
-        display: grid;
-        place-items: center;
-        color: var(--leo-gold-2);
-        font-size: 4.3rem;
-        filter: drop-shadow(0 0 22px rgba(231, 182, 79, 0.34));
-      }
-
-      .tower-lions img {
-        width: 100%;
-        height: auto;
-        display: block;
-      }
-
-      .tower-lions span {
-        display: none;
-      }
-
-      .tower-spire {
-        width: 54%;
-        height: 34px;
-        clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
-        background: linear-gradient(135deg, #f7d98b, #b87912);
-        filter: drop-shadow(0 10px 22px rgba(231, 182, 79, 0.25));
-      }
-
-      .tower-floors {
-        width: min(460px, 100%);
-        display: grid;
-        gap: 7px;
-      }
-
-      .tower-floor {
-        display: grid;
-        grid-template-columns: 38px 1fr auto;
-        gap: 12px;
-        align-items: center;
-        min-height: 48px;
-        padding: 8px 13px;
-        border-radius: 13px;
-        border: 1px solid rgba(231, 182, 79, 0.18);
-        background: linear-gradient(180deg, #171717, #090909);
-        color: rgba(248, 243, 231, 0.62);
-      }
-
-      .tower-floor.direct {
-        color: #080808;
-        background: linear-gradient(180deg, #f7d98b, #c88716);
-        border-color: rgba(255, 255, 255, 0.22);
-        box-shadow:
-          0 0 24px rgba(231, 182, 79, 0.2),
-          inset 0 1px 0 rgba(255, 255, 255, 0.5);
-      }
-
-      .tower-floor.team {
-        color: #05121c;
-        background: linear-gradient(180deg, #9fdcff, #5cb2f2);
-        border-color: rgba(255, 255, 255, 0.22);
-      }
-
-      .tower-floor.pending {
-        color: rgba(248, 243, 231, 0.72);
-        background: linear-gradient(180deg, #575757, #191919);
-        border-color: rgba(255, 255, 255, 0.14);
-      }
-
-      .tower-floor.locked {
-        color: rgba(248, 243, 231, 0.36);
-      }
-
-      .floor-number {
-        font-weight: 900;
-        color: inherit;
-      }
-
-      .floor-name {
-        min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-      }
-
-      .floor-money {
-        color: var(--leo-green);
-        font-weight: 900;
-      }
-
-      .tower-floor.direct .floor-money,
-      .tower-floor.team .floor-money {
-        color: #071007;
-      }
-
-      .tower-base {
-        width: min(460px, 98%);
-        height: 28px;
-        margin-top: 7px;
-        border-radius: 999px;
-        background: linear-gradient(135deg, #f7d98b, #8b5b0b);
-        box-shadow: 0 0 30px rgba(231, 182, 79, 0.25);
-      }
-
-      .legend {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 18px;
-        margin-top: 18px;
-        padding-top: 18px;
-        border-top: 1px solid rgba(231, 182, 79, 0.16);
-        color: var(--leo-muted);
-        font-size: 0.88rem;
-      }
-
-      .legend span {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .dot {
-        width: 14px;
-        height: 14px;
-        border-radius: 50%;
-      }
-
-      .dot.gold {
-        background: var(--leo-gold);
-      }
-
-      .dot.blue {
-        background: var(--leo-blue);
-      }
-
-      .dot.dark {
-        background: #333;
-      }
-
-      .right-stack {
-        display: grid;
-        gap: 20px;
-      }
-
-      .stat-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 16px;
+      .network-panel {
+        padding: 19px;
       }
 
       .stat-card {
-        min-height: 142px;
+        padding: 18px;
       }
 
-      .stat-card .panel-inner {
-        height: 100%;
-        display: grid;
-        place-items: center;
-        text-align: center;
+      .button-group {
+        width: 100%;
       }
 
-      .stat-icon {
-        color: var(--leo-gold-2);
-        font-size: 1.8rem;
-        margin-bottom: 10px;
+      .button-group .network-button {
+        flex: 1 1 150px;
       }
 
-      .stat-number {
-        color: var(--leo-gold);
-        font-size: 2rem;
-        font-weight: 900;
-        line-height: 1;
+      .network-empty {
+        padding: 32px 18px;
+      }
+    }
+
+    @media (max-width: 450px) {
+      .stats-grid {
+        gap: 10px;
+      }
+
+      .network-brand-name {
+        font-size: 17px;
+      }
+
+      .network-brand img {
+        width: 60px;
+      }
+
+      .network-hero h1 {
+        font-size: 43px;
+      }
+
+      .network-hero p {
+        font-size: 14px;
       }
 
       .stat-label {
-        margin-top: 8px;
-        color: var(--leo-white);
+        font-size: 10px;
       }
 
-      .section-title-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 14px;
+      .stat-value {
+        font-size: 25px;
       }
 
-      .section-title-row h2 {
-        margin: 0;
-        color: var(--leo-white);
-        font-size: 1.45rem;
-        text-transform: uppercase;
-        letter-spacing: 0.02em;
+      .stat-note {
+        font-size: 11px;
       }
 
-      .section-title-row a {
-        color: var(--leo-gold);
-        font-size: 0.92rem;
-        font-weight: 700;
-      }
-
-      .table-wrap {
-        overflow: hidden;
-        border-radius: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-      }
-
-      .table-row {
-        display: grid;
-        grid-template-columns: 70px minmax(0, 1fr) 140px 110px;
-        gap: 12px;
-        align-items: center;
-        min-height: 54px;
-        padding: 0 16px;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        color: var(--leo-white);
-      }
-
-      .table-row:last-child {
-        border-bottom: 0;
-      }
-
-      .table-row.header {
-        min-height: 46px;
-        color: rgba(248, 243, 231, 0.6);
-        font-size: 0.76rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        background: rgba(255, 255, 255, 0.04);
-      }
-
-      .rank-medal {
-        display: inline-grid;
-        place-items: center;
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        background: linear-gradient(135deg, #f7d98b, #b87912);
-        color: #080808;
-        font-weight: 900;
-      }
-
-      .member-cell {
-        display: flex;
-        align-items: center;
+      .tower-floor {
+        grid-template-columns: 34px minmax(0, 1fr);
         gap: 10px;
-        min-width: 0;
       }
 
-      .avatar {
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        flex: 0 0 auto;
-        background: rgba(231, 182, 79, 0.16);
-        border: 1px solid rgba(231, 182, 79, 0.22);
-        color: var(--leo-gold-2);
-        font-weight: 900;
+      .floor-money {
+        grid-column: 2;
       }
 
-      .member-name {
-        min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+      .network-money {
+        font-size: 15px;
       }
 
-      .member-email {
-        display: block;
-        margin-top: 0.1rem;
-        color: var(--leo-muted-2);
-        font-size: 0.78rem;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+      .network-panel h2 {
+        font-size: 21px;
       }
+    }
 
-      .status-tag {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 28px;
-        padding: 0 12px;
-        border-radius: 999px;
-        font-size: 0.8rem;
-        font-weight: 800;
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        transition: none !important;
+        animation: none !important;
       }
+    }
+  </style>
+</head>
 
-      .status-tag.approved {
-        color: #d9ffe2;
-        background: rgba(72, 240, 107, 0.14);
-        border: 1px solid rgba(72, 240, 107, 0.25);
-      }
+<body
+  data-require-auth
+  data-cardleo-auth-guard="auto"
+>
 
-      .status-tag.pending {
-        color: #ffeaa6;
-        background: rgba(255, 209, 102, 0.12);
-        border: 1px solid rgba(255, 209, 102, 0.24);
-      }
+  <main class="network-shell">
 
-      .promo-card {
-        display: grid;
-        grid-template-columns: auto 1fr auto;
-        gap: 18px;
-        align-items: center;
-      }
+    <!-- ========================================================
+         HEADER
+    ========================================================= -->
 
-      .promo-shield {
-        display: grid;
-        place-items: center;
-        width: 64px;
-        height: 64px;
-        border-radius: 18px;
-        border: 1px solid rgba(231, 182, 79, 0.32);
-        color: var(--leo-gold-2);
-        background: rgba(231, 182, 79, 0.08);
-        font-size: 2rem;
-      }
+    <header class="network-header">
 
-      .promo-card h3 {
-        margin: 0 0 5px;
-        color: var(--leo-gold-2);
-      }
+      <a
+        class="network-brand"
+        href="/portal/index.html"
+      >
+        <img
+          src="/assets/img/white-lions-logo.png"
+          alt="Card Leo Rewards"
+        />
 
-      .promo-card p {
-        margin: 0;
-        color: var(--leo-muted);
-      }
+        <div>
+          <span class="network-brand-name">
+            CARD LEO REWARDS
+          </span>
 
-      .status-box {
-        margin-top: 14px;
-        padding: 14px 16px;
-        border-radius: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        color: var(--leo-muted);
-        background: rgba(255, 255, 255, 0.04);
-      }
-
-      .status-box.success {
-        color: #bfffe5;
-        border-color: rgba(72, 240, 107, 0.24);
-        background: rgba(72, 240, 107, 0.1);
-      }
-
-      .status-box.error {
-        color: #ffd2d8;
-        border-color: rgba(255, 118, 118, 0.24);
-        background: rgba(255, 118, 118, 0.1);
-      }
-
-      .empty-box {
-        padding: 18px;
-        border-radius: 16px;
-        border: 1px dashed rgba(255, 255, 255, 0.16);
-        color: var(--leo-muted);
-        text-align: center;
-      }
-
-      @media (max-width: 1180px) {
-        .portal-shell {
-          grid-template-columns: 1fr;
-        }
-
-        .sidebar {
-          display: none;
-        }
-
-        .mobile-topbar {
-          display: flex;
-          position: sticky;
-          top: 0;
-          z-index: 50;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          padding: 14px 18px;
-          border-bottom: 1px solid rgba(231, 182, 79, 0.18);
-          background: rgba(0, 0, 0, 0.82);
-          backdrop-filter: blur(18px);
-        }
-
-        .mobile-topbar strong {
-          color: var(--leo-gold-2);
-        }
-
-        .top-grid,
-        .dashboard-grid {
-          grid-template-columns: 1fr;
-        }
-      }
-
-      @media (max-width: 860px) {
-        .main {
-          padding: 18px;
-        }
-
-        .stat-grid,
-        .tower-breakdown {
-          grid-template-columns: repeat(2, 1fr);
-        }
-
-        .table-row {
-          grid-template-columns: 52px 1fr;
-          padding: 12px;
-        }
-
-        .table-row span:nth-child(3),
-        .table-row span:nth-child(4),
-        .table-row.header span:nth-child(3),
-        .table-row.header span:nth-child(4) {
-          grid-column: 2;
-        }
-
-        .promo-card {
-          grid-template-columns: 1fr;
-        }
-      }
-
-      @media (max-width: 560px) {
-        .stat-grid,
-        .tower-breakdown {
-          grid-template-columns: 1fr;
-        }
-
-        .tower-floor {
-          grid-template-columns: 32px 1fr;
-        }
-
-        .floor-money {
-          grid-column: 2;
-        }
-
-        .allowance-card-bottom {
-          flex-direction: column;
-        }
-
-        .btn {
-          width: 100%;
-        }
-
-        .hero-actions {
-          width: 100%;
-        }
-      }
-    </style>
-  </head>
-
-  <body data-require-auth data-cardleo-auth-guard="auto">
-    <div class="mobile-topbar">
-      <strong>Card Leo Rewards</strong>
-      <a href="/portal/index.html" class="member-badge">Dashboard</a>
-    </div>
-
-    <div class="portal-shell">
-      <aside class="sidebar">
-        <div class="brand-lockup">
-          <div class="lion-logo" aria-hidden="true">♛</div>
-          <h1>Card Leo</h1>
-          <span>Rewards</span>
+          <span class="network-brand-subtitle">
+            Member Portal
+          </span>
         </div>
+      </a>
 
-        <nav class="side-nav" aria-label="Member portal navigation">
-          <a class="side-link" href="/portal/index.html">
-            <span class="side-icon">▣</span>
-            <span>Dashboard</span>
-          </a>
+      <button
+        class="network-button secondary"
+        id="logoutButton"
+        type="button"
+      >
+        Sign Out
+      </button>
 
-          <a class="side-link is-active" href="/portal/leaderboard.html">
-            <span class="side-icon">♜</span>
-            <span>Referral Tower</span>
-          </a>
+    </header>
 
-          <a class="side-link" href="/portal/profile.html">
-            <span class="side-icon">♙</span>
-            <span>My Account</span>
-          </a>
 
-          <a class="side-link" href="/portal/rewards.html">
-            <span class="side-icon">🎁</span>
-            <span>Rewards</span>
-          </a>
+    <!-- ========================================================
+         NAVIGATION
+    ========================================================= -->
 
-          <a class="side-link" href="/portal/benefits.html">
-            <span class="side-icon">♔</span>
-            <span>Benefits</span>
-          </a>
+    <nav
+      class="network-nav"
+      aria-label="Member navigation"
+    >
+      <a href="/portal/index.html">
+        Dashboard
+      </a>
 
-          <a class="side-link" href="/portal/support.html">
-            <span class="side-icon">☏</span>
-            <span>Support</span>
-          </a>
+      <a
+        href="/portal/leaderboard.html"
+        class="active"
+        aria-current="page"
+      >
+        My Network
+      </a>
 
-          <a class="side-link" href="/portal/settings.html">
-            <span class="side-icon">⚙</span>
-            <span>Settings</span>
-          </a>
+      <a href="/portal/profile.html">
+        Profile
+      </a>
 
-          <button class="logout-btn" type="button" id="logoutButton" data-logout>
-            <span class="side-icon">↪</span>
-            <span>Logout</span>
+      <a href="/portal/rewards.html">
+        Rewards
+      </a>
+
+      <a href="/portal/benefits.html">
+        Benefits
+      </a>
+
+      <a href="/portal/travel.html">
+        Travel
+      </a>
+
+      <a href="/portal/support.html">
+        Support
+      </a>
+
+      <a href="/portal/settings.html">
+        Settings
+      </a>
+    </nav>
+
+
+    <!-- ========================================================
+         PRIVATE NETWORK HERO
+    ========================================================= -->
+
+    <section class="network-hero">
+
+      <div>
+        <span class="eyebrow">
+          Private Member Network
+        </span>
+
+        <h1>
+          My Referral
+          <span class="gold-text">
+            Network.
+          </span>
+        </h1>
+
+        <p>
+          Track your personal referrals, second-level team
+          members and recorded referral rewards in one place.
+          Your network is personalized to your membership.
+        </p>
+
+        <div class="button-group">
+
+          <button
+            id="copyReferralButton"
+            class="network-button"
+            type="button"
+            disabled
+          >
+            Copy My Referral Link
           </button>
-        </nav>
 
-        <div class="earn-card">
-          <h2>Earn More Together</h2>
-          <p>Member A referred Member B = $7. Member B referred Member C = $1 for Member A.</p>
-          <div class="mini-allowance-card">Allowance Card</div>
+          <button
+            id="refreshButton"
+            class="network-button secondary"
+            type="button"
+          >
+            Refresh Network
+          </button>
+
+          <a
+            href="/portal/rewards.html"
+            class="network-button secondary"
+          >
+            View Rewards
+          </a>
+
         </div>
+
+      </div>
+
+      <aside class="member-network-card">
+
+        <img
+          class="member-card-logo"
+          src="/assets/img/white-lions-logo.png"
+          alt="Card Leo Rewards"
+        />
+
+        <div class="member-card-label">
+          Card Leo Membership
+        </div>
+
+        <div
+          class="member-card-name"
+          id="cardMemberName"
+        >
+          Checking membership…
+        </div>
+
+        <div
+          class="member-card-tier"
+          id="cardMemberTier"
+        >
+          —
+        </div>
+
+        <div
+          class="member-card-seat"
+          id="founderSeat"
+          hidden
+        ></div>
+
+        <div class="member-card-bottom">
+
+          <span id="cardMemberStatus">
+            Checking…
+          </span>
+
+          <span id="cardRewardSnapshot">
+            —
+          </span>
+
+        </div>
+
       </aside>
 
-      <main class="main">
-        <section id="legacyHistoryPanel" hidden aria-live="polite" aria-label="Historical earnings and referrals"></section>
-        <section class="top-grid">
-          <article class="panel">
-            <div class="panel-inner">
-              <div class="eyebrow">Referral Tower</div>
+    </section>
 
-              <h1 class="hero-title">Climb the <span>leaderboard.</span></h1>
 
-              <p class="hero-text">
-                Track lifetime recorded referral earnings and your saved team.
-                Direct rewards are <strong>$7 per qualifying $20 payment</strong>.
-                Second-level rewards are <strong>$1 per qualifying $20 payment</strong>.
-              </p>
+    <!-- ========================================================
+         STATUS
+    ========================================================= -->
 
-              <div class="hero-actions">
-                <button class="btn btn-primary" id="copyReferralButton" type="button">
-                  Copy Referral Link
-                </button>
-
-                <a class="btn btn-secondary" href="/portal/rewards.html">
-                  View Rewards
-                </a>
-
-                <a class="btn btn-secondary" href="/portal/index.html">
-                  Dashboard
-                </a>
-              </div>
-
-              <div id="towerStatus" class="status-box" hidden></div>
-            </div>
-          </article>
-
-          <aside class="allowance-card-preview">
-            <div class="allowance-card-top">
-              <div class="allowance-card-logo">CL</div>
-              <div class="allowance-card-chip"></div>
-            </div>
-
-            <div class="allowance-card-middle">
-              <h2 id="cardMemberName">Card Leo Member</h2>
-              <p id="cardMemberTier">Allowance Card</p>
-            </div>
-
-            <div class="allowance-card-bottom">
-              <span id="cardMemberStatus">Referral Tower</span>
-              <span id="cardRewardSnapshot">Checking rewards…</span>
-            </div>
-          </aside>
-        </section>
-
-        <section class="dashboard-grid">
-          <article class="panel tower-card">
-            <div class="panel-inner">
-              <h2 class="tower-title">Referral Tower</h2>
-
-              <p class="tower-copy">
-                <strong>Direct reward: $7 per qualifying $20 payment</strong><br />
-                <strong>Second-level reward: $1 per qualifying $20 payment</strong>
-              </p>
-
-              <div class="tower-breakdown">
-                <div class="breakdown-box">
-                  <span>Direct</span>
-                  <strong class="green-money" id="directEarnings">—</strong>
-                  <small id="legacyHistoricalDirect" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
-                </div>
-
-                <div class="breakdown-box">
-                  <span>Team</span>
-                  <strong class="blue-money" id="teamEarnings">—</strong>
-                  <small id="legacyHistoricalTeam" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
-                </div>
-
-                <div class="breakdown-box">
-                  <span>Awarded Founder Pool</span>
-                  <strong id="growthPoolCredit">—</strong>
-                </div>
-
-                <div class="breakdown-box">
-                  <span>Total</span>
-                  <strong class="green-money" id="leaderboardTotal">—</strong>
-                </div>
-              </div>
-
-              <div class="tower-visual">
-                <div class="tower-lions">
-                  <img
-                    src="/assets/img/white-lions-logo.png"
-                    alt="Card Leo Rewards White Lions Logo"
-                    onerror="this.style.display='none'; this.nextElementSibling.style.display='block';"
-                  />
-                  <span aria-hidden="true">♛</span>
-                </div>
-
-                <div class="tower-spire"></div>
-
-                <div class="tower-floors" id="towerFloors"></div>
-
-                <div class="tower-base"></div>
-
-                <div class="legend">
-                  <span><i class="dot gold"></i> Direct relationship</span>
-                  <span><i class="dot blue"></i> Second-level relationship</span>
-                  <span><i class="dot dark"></i> Pending / Locked</span>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <div class="right-stack">
-            <section class="stat-grid">
-              <article class="panel stat-card">
-                <div class="panel-inner">
-                  <div>
-                    <div class="stat-icon">♚</div>
-                    <div class="stat-number" id="totalReferrals">—</div>
-                    <div class="stat-label">Total Referrals</div>
-                  </div>
-                </div>
-              </article>
-
-              <article class="panel stat-card">
-                <div class="panel-inner">
-                  <div>
-                    <div class="stat-icon">✓</div>
-                    <div class="stat-number" id="directReferrals">—</div>
-                    <div class="stat-label">Direct</div>
-                  </div>
-                </div>
-              </article>
-
-              <article class="panel stat-card">
-                <div class="panel-inner">
-                  <div>
-                    <div class="stat-icon">↳</div>
-                    <div class="stat-number" id="teamReferrals">—</div>
-                    <div class="stat-label">Team</div>
-                  </div>
-                </div>
-              </article>
-
-              <article class="panel stat-card">
-                <div class="panel-inner">
-                  <div>
-                    <div class="stat-icon">$</div>
-                    <div class="stat-number" id="totalEarned">—</div>
-                  <small id="legacyHistoricalTotal" hidden style="color:#edc86c;font-size:0.8rem;font-weight:600" aria-live="polite"></small>
-                    <div class="stat-label">Leaderboard Total</div>
-                  </div>
-                </div>
-              </article>
-            </section>
-
-            <section class="panel">
-              <div class="panel-inner">
-                <div class="section-title-row">
-                  <h2>Recorded Rewards Leaderboard</h2>
-                  <a href="/portal/rewards.html">Rewards</a>
-                </div>
-
-                <div class="table-wrap" id="leaderboardTable">
-                  <div class="table-row header">
-                    <span>Rank</span>
-                    <span>Member</span>
-                    <span>Qualified</span>
-                    <span>Recorded earnings</span>
-                  </div>
-
-                  <div class="empty-box">Loading leaderboard...</div>
-                </div>
-                <p class="tower-copy" style="margin-top:12px">Lifetime recorded direct and second-level awards, including held rewards.</p>
-              </div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-inner">
-                <div class="section-title-row">
-                  <h2>Historical Referral Earnings</h2>
-                </div>
-                <p class="tower-copy">Saved earnings from before the ledger transition. Reconciliation status appears beside each total.</p>
-                <div class="table-wrap" id="historicalLeaderboardTable" aria-live="polite">
-                  <div class="empty-box">Loading historical earnings...</div>
-                </div>
-              </div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-inner">
-                <div class="section-title-row">
-                  <h2>Referral Activity</h2>
-                  <a href="/portal/profile.html">My Account</a>
-                </div>
-
-                <div class="table-wrap" id="recentReferralsTable">
-                  <div class="table-row header">
-                    <span>Type</span>
-                    <span>Member</span>
-                    <span>Status</span>
-                    <span>Recorded reward</span>
-                  </div>
-
-                  <div class="empty-box">Loading referral activity...</div>
-                </div>
-              </div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-inner promo-card">
-                <div class="promo-shield">♛</div>
-
-                <div>
-                  <h3>The more you refer, the higher you rise.</h3>
-                  <p>
-                    Recorded rewards require a 30-day hold, four qualifying personal recruits,
-                    and payout verification. Keep referring, stay active, and build your tower.
-                  </p>
-                </div>
-
-                <a href="/signup.html" class="btn btn-primary">Refer Now →</a>
-              </div>
-            </section>
-          </div>
-        </section>
-      </main>
+    <div
+      id="towerStatus"
+      class="status-box"
+      role="status"
+      aria-live="polite"
+    >
+      Checking your private referral network…
     </div>
 
-    <script src="/assets/js/auth-guard.js"></script>
 
-    <script>
-      (() => {
-        "use strict";
+    <!-- ========================================================
+         PERSONAL NETWORK STATISTICS
+    ========================================================= -->
 
-        const API = {
-          me: "/api/auth/me",
-          leaderboard: "/api/leaderboard/monthly",
-          referrals: "/api/referrals/me",
-          logout: "/api/auth/logout",
-        };
+    <section
+      class="stats-grid"
+      aria-label="Personal referral statistics"
+    >
 
-        const els = Object.fromEntries([
-          "logoutButton", "copyReferralButton", "towerStatus",
-          "cardMemberName", "cardMemberTier", "cardMemberStatus",
-          "cardRewardSnapshot", "towerFloors", "totalReferrals",
-          "directReferrals", "teamReferrals", "totalEarned", "directEarnings",
-          "teamEarnings", "growthPoolCredit", "leaderboardTotal",
-          "leaderboardTable", "historicalLeaderboardTable", "recentReferralsTable",
-        ].map(id => [id, document.getElementById(id)]));
+      <article class="stat-card">
 
-        let currentMember = null;
-        let currentReferralLink = "";
-        let generation = 0;
-        let activeController = null;
-        let loading = null;
+        <div class="stat-label">
+          Total Network
+        </div>
 
-        const escapeHtml = value => String(value ?? "")
-          .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
-          .replaceAll(">", "&gt;").replaceAll('"', "&quot;")
-          .replaceAll("'", "&#39;");
+        <strong
+          class="stat-value"
+          id="totalReferrals"
+        >
+          —
+        </strong>
 
-        const validCount = value => Number.isSafeInteger(value) && value >= 0;
-        const validMoney = value => typeof value === "number" &&
-          Number.isFinite(value) && value >= 0 &&
-          Number.isSafeInteger(Math.round(value * 100)) &&
-          Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+        <p class="stat-note">
+          Direct and second-level members
+        </p>
 
-        const money = value => validMoney(value)
-          ? new Intl.NumberFormat("en-US", {
-              style: "currency", currency: "USD",
-            }).format(value)
+      </article>
+
+      <article class="stat-card">
+
+        <div class="stat-label">
+          Direct Referrals
+        </div>
+
+        <strong
+          class="stat-value"
+          id="directReferrals"
+        >
+          —
+        </strong>
+
+        <p class="stat-note">
+          Members you personally referred
+        </p>
+
+      </article>
+
+      <article class="stat-card">
+
+        <div class="stat-label">
+          Team Referrals
+        </div>
+
+        <strong
+          class="stat-value"
+          id="teamReferrals"
+        >
+          —
+        </strong>
+
+        <p class="stat-note">
+          Members referred by your direct referrals
+        </p>
+
+      </article>
+
+      <article class="stat-card">
+
+        <div class="stat-label">
+          Referral Earnings
+        </div>
+
+        <strong
+          class="stat-value positive"
+          id="totalEarned"
+        >
+          —
+        </strong>
+
+        <p class="stat-note">
+          Your recorded lifetime referral rewards
+        </p>
+
+      </article>
+
+    </section>
+
+
+    <!-- ========================================================
+         PERSONAL EARNINGS
+    ========================================================= -->
+
+    <section
+      class="stats-grid"
+      aria-label="Personal reward breakdown"
+    >
+
+      <article class="stat-card">
+
+        <div class="stat-label">
+          Direct Earnings
+        </div>
+
+        <strong
+          id="directEarnings"
+          class="stat-value positive"
+        >
+          —
+        </strong>
+
+        <p class="stat-note">
+          $7 per qualifying direct reward
+        </p>
+
+      </article>
+
+      <article class="stat-card">
+
+        <div class="stat-label">
+          Team Earnings
+        </div>
+
+        <strong
+          id="teamEarnings"
+          class="stat-value positive"
+        >
+          —
+        </strong>
+
+        <p class="stat-note">
+          $1 per qualifying team reward
+        </p>
+
+      </article>
+
+      <article class="stat-card">
+
+        <div class="stat-label">
+          Founder Pool Awards
+        </div>
+
+        <strong
+          id="growthPoolCredit"
+          class="stat-value"
+        >
+          —
+        </strong>
+
+        <p class="stat-note">
+          Recorded Founder distributions
+        </p>
+
+      </article>
+
+      <article class="stat-card">
+
+        <div class="stat-label">
+          Total Referral Rewards
+        </div>
+
+        <strong
+          id="leaderboardTotal"
+          class="stat-value positive"
+        >
+          —
+        </strong>
+
+        <p class="stat-note">
+          Combined direct and team earnings
+        </p>
+
+      </article>
+
+    </section>
+
+
+    <!-- ========================================================
+         PERSONAL HISTORICAL EARNINGS
+    ========================================================= -->
+
+    <section
+      class="network-panel"
+      id="personalHistoryPanel"
+      hidden
+    >
+
+      <div class="panel-header">
+        <div>
+          <h2>My Historical Earnings</h2>
+
+          <p class="panel-description">
+            Your personal historical earnings are displayed
+            separately from your current reward ledger.
+          </p>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+
+        <article class="stat-card">
+          <div class="stat-label">
+            Historical Direct
+          </div>
+
+          <strong
+            class="stat-value"
+            id="legacyHistoricalDirect"
+          >
+            —
+          </strong>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-label">
+            Historical Team
+          </div>
+
+          <strong
+            class="stat-value"
+            id="legacyHistoricalTeam"
+          >
+            —
+          </strong>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-label">
+            Historical Total
+          </div>
+
+          <strong
+            class="stat-value positive"
+            id="legacyHistoricalTotal"
+          >
+            —
+          </strong>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-label">
+            Review Status
+          </div>
+
+          <strong
+            class="stat-value"
+            id="personalHistoryStatus"
+            style="font-size:20px"
+          >
+            —
+          </strong>
+        </article>
+
+      </div>
+
+    </section>
+
+
+    <!-- ========================================================
+         REFERRAL TOWER AND REWARD PROGRAM
+    ========================================================= -->
+
+    <div class="tower-layout">
+
+      <section class="network-panel">
+
+        <div class="panel-header">
+
+          <div>
+            <h2>My Referral Tower</h2>
+
+            <p class="panel-description">
+              Your personal referral activity and team progress.
+            </p>
+          </div>
+
+          <span class="private-badge">
+            Private
+          </span>
+
+        </div>
+
+        <div
+          class="tower-floors"
+          id="towerFloors"
+          aria-live="polite"
+        >
+          <div class="network-empty-message">
+            Loading your referral tower…
+          </div>
+        </div>
+
+      </section>
+
+
+      <section class="network-panel">
+
+        <div class="panel-header">
+
+          <div>
+            <h2>How You Earn</h2>
+
+            <p class="panel-description">
+              Card Leo Rewards referral program
+            </p>
+          </div>
+
+        </div>
+
+        <div class="reward-list">
+
+          <article class="reward-item">
+
+            <strong>$7.00</strong>
+
+            <h3>Direct Referral Reward</h3>
+
+            <p>
+              Earn a $7 direct referral reward for a qualifying
+              $20 monthly membership payment from a member
+              you personally referred.
+            </p>
+
+          </article>
+
+          <article class="reward-item">
+
+            <strong>$1.00</strong>
+
+            <h3>Team Referral Reward</h3>
+
+            <p>
+              Earn a $1 second-level reward when your direct
+              referral recruits another member who makes a
+              qualifying $20 monthly membership payment.
+            </p>
+
+          </article>
+
+          <article class="reward-item">
+
+            <strong>$100.00</strong>
+
+            <h3>Team Building Bonus</h3>
+
+            <p>
+              Reach a $100 team-building bonus milestone
+              for every 10 qualifying new members you
+              personally recruit. Eligible bonuses are paid
+              every three months.
+            </p>
+
+            <p
+              id="bonusProgress"
+              style="margin-top:12px;color:#edc86c"
+            >
+              Checking your progress…
+            </p>
+
+          </article>
+
+          <article class="reward-item">
+
+            <strong>Every 3 Months</strong>
+
+            <h3>Founder Company-Building Pool</h3>
+
+            <p>
+              The company-building pool receives $2 from
+              each qualifying $20 monthly membership
+              payment. Eligible Founders share quarterly
+              distributions under the program rules.
+            </p>
+
+          </article>
+
+          <article class="reward-item">
+
+            <strong>Monthly Allowances</strong>
+
+            <h3>Distributed on the 3rd</h3>
+
+            <p>
+              Eligible monthly allowances are distributed
+              on the 3rd of each month. Team-building
+              bonuses and Founder pool distributions
+              follow the quarterly payout schedule.
+            </p>
+
+          </article>
+
+        </div>
+
+      </section>
+
+    </div>
+
+
+    <!-- ========================================================
+         PRIVATE REFERRAL LEADERBOARD
+    ========================================================= -->
+
+    <section
+      class="network-panel"
+      id="privateNetworkPanel"
+    >
+
+      <div class="panel-header">
+
+        <div>
+          <h2>My Referral Leaderboard</h2>
+
+          <p class="panel-description">
+            Rankings are limited to your direct referrals and
+            second-level team members.
+          </p>
+        </div>
+
+        <span class="private-badge">
+          My Network Only
+        </span>
+
+      </div>
+
+      <div
+        class="network-filters"
+        id="networkFilters"
+        hidden
+      >
+
+        <button
+          type="button"
+          class="filter-button"
+          data-filter="all"
+          aria-pressed="true"
+        >
+          All Members
+        </button>
+
+        <button
+          type="button"
+          class="filter-button"
+          data-filter="direct"
+          aria-pressed="false"
+        >
+          Direct Referrals
+        </button>
+
+        <button
+          type="button"
+          class="filter-button"
+          data-filter="team"
+          aria-pressed="false"
+        >
+          Team Referrals
+        </button>
+
+      </div>
+
+      <div
+        class="network-table"
+        id="leaderboardTable"
+        aria-live="polite"
+      >
+        <div class="network-empty-message">
+          Loading your private network…
+        </div>
+      </div>
+
+      <p
+        class="panel-description"
+        id="leaderboardNote"
+      ></p>
+
+    </section>
+
+
+    <!-- ========================================================
+         PRIVATE HISTORICAL NETWORK EARNINGS
+    ========================================================= -->
+
+    <section
+      class="network-panel"
+      id="historyPanel"
+      hidden
+    >
+
+      <div class="panel-header">
+
+        <div>
+          <h2>Historical Referral Earnings</h2>
+
+          <p class="panel-description">
+            Historical balances belonging to members of
+            your verified referral network.
+          </p>
+        </div>
+
+        <span class="private-badge">
+          Private History
+        </span>
+
+      </div>
+
+      <div
+        class="network-table"
+        id="historicalLeaderboardTable"
+      ></div>
+
+      <p class="panel-description">
+        Historical balances are separate from current
+        recorded earnings. Pending review amounts do not
+        represent confirmed payouts.
+      </p>
+
+    </section>
+
+
+    <!-- ========================================================
+         RECENT MEMBER REFERRALS
+    ========================================================= -->
+
+    <section class="network-panel">
+
+      <div class="panel-header">
+
+        <div>
+          <h2>My Recent Referrals</h2>
+
+          <p class="panel-description">
+            Your most recent direct and second-level
+            referral activity.
+          </p>
+        </div>
+
+        <a
+          class="network-button secondary"
+          href="/portal/profile.html"
+        >
+          My Profile
+        </a>
+
+      </div>
+
+      <div
+        class="network-table"
+        id="recentReferralsTable"
+      >
+        <div class="network-empty-message">
+          Loading referral activity…
+        </div>
+      </div>
+
+    </section>
+
+
+    <!-- ========================================================
+         FOOTER
+    ========================================================= -->
+
+    <footer class="network-footer">
+
+      <p>
+        Card Leo Rewards LLC
+      </p>
+
+      <p>
+        Rewards are subject to verified qualifying payments,
+        membership eligibility and applicable program rules.
+        Recorded earnings may include held amounts.
+      </p>
+
+      <p>
+        <a href="/portal/index.html">
+          Return to Dashboard
+        </a>
+      </p>
+
+    </footer>
+
+  </main>
+
+
+  <!-- ==========================================================
+       AUTHENTICATION GUARD
+  =========================================================== -->
+
+  <script src="/assets/js/auth-guard.js"></script>
+
+
+  <!-- ==========================================================
+       PRIVATE REFERRAL NETWORK CONTROLLER
+  =========================================================== -->
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* ========================================================
+         CONFIGURATION
+      ======================================================== */
+
+      const API = Object.freeze({
+        me:
+          "/api/auth/me",
+
+        leaderboard:
+          "/api/leaderboard/monthly?limit=100&include_zero=true",
+
+        referrals:
+          "/api/referrals/me",
+
+        tower:
+          "/api/portal/referral-tower",
+
+        logout:
+          "/api/auth/logout",
+      });
+
+      const PRIVATE_SCOPE =
+        "private_two_level_network";
+
+      const CURRENT_BASIS =
+        "recorded_direct_and_second_level_awards";
+
+      const HISTORY_BASIS =
+        "legacy_opening_balance_total";
+
+      const USD = new Intl.NumberFormat(
+        "en-US",
+        {
+          style: "currency",
+          currency: "USD",
+        }
+      );
+
+      const $ = id =>
+        document.getElementById(id);
+
+      const state = {
+        member: null,
+        entitlements: null,
+        referralLink: "",
+        allowedMembers: new Map(),
+        rows: [],
+        history: [],
+        filter: "all",
+        generation: 0,
+        controller: null,
+        loading: null,
+        loggingOut: false,
+        totalNetwork: 0,
+      };
+
+
+      /* ========================================================
+         GENERAL HELPERS
+      ======================================================== */
+
+      function check(condition) {
+        if (!condition) {
+          throw new Error(
+            "Private referral data could not be verified."
+          );
+        }
+      }
+
+      function text(value, fallback = "") {
+        return String(
+          value ?? ""
+        ).trim() || fallback;
+      }
+
+      function put(id, value) {
+        const element = $(id);
+
+        if (element) {
+          element.textContent =
+            String(value ?? "");
+        }
+      }
+
+      function node(
+        tag,
+        className = "",
+        value = null
+      ) {
+        const element =
+          document.createElement(tag);
+
+        if (className) {
+          element.className = className;
+        }
+
+        if (
+          value !== null &&
+          value !== undefined
+        ) {
+          element.textContent =
+            String(value);
+        }
+
+        return element;
+      }
+
+      function empty(message) {
+        return node(
+          "div",
+          "network-empty-message",
+          message
+        );
+      }
+
+      function validCount(value) {
+        return (
+          Number.isSafeInteger(value) &&
+          value >= 0
+        );
+      }
+
+      function validMoney(value) {
+        if (
+          typeof value !== "number" ||
+          !Number.isFinite(value) ||
+          value < 0
+        ) {
+          return false;
+        }
+
+        const cents =
+          Math.round(value * 100);
+
+        return (
+          Number.isSafeInteger(cents) &&
+          Math.abs(
+            value * 100 - cents
+          ) < 0.000001
+        );
+      }
+
+      function money(value) {
+        return validMoney(value)
+          ? USD.format(value)
           : "—";
+      }
 
-        function nameOf(member) {
-          return String(member?.name || member?.full_name || member?.fullName ||
-            [member?.first_name, member?.last_name].filter(Boolean).join(" ") ||
-            "Card Leo Member").trim();
+      function cents(value) {
+        check(validMoney(value));
+
+        return Math.round(value * 100);
+      }
+
+      function nameOf(member) {
+        return (
+          text(member?.name) ||
+          text(member?.full_name) ||
+          text(member?.fullName) ||
+          [
+            text(member?.first_name),
+            text(member?.last_name),
+          ].filter(Boolean).join(" ") ||
+          "Card Leo Member"
+        );
+      }
+
+      function initials(name) {
+        return text(name)
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map(part => part[0])
+          .join("")
+          .toUpperCase() || "CL";
+      }
+
+      function current(generation) {
+        return (
+          generation === state.generation &&
+          !state.loggingOut
+        );
+      }
+
+      function showStatus(
+        message,
+        type = ""
+      ) {
+        const element = $("towerStatus");
+
+        element.hidden = !message;
+
+        element.className = "status-box";
+
+        if (type) {
+          element.classList.add(type);
         }
 
-        function initials(name) {
-          return name.split(/\s+/).slice(0, 2)
-            .map(part => part[0] || "").join("").toUpperCase() || "CL";
-        }
+        element.textContent = message || "";
+      }
 
-        function showTowerStatus(message, type = "") {
-          els.towerStatus.hidden = !message;
-          els.towerStatus.className = "status-box";
-          if (type) els.towerStatus.classList.add(type);
-          els.towerStatus.textContent = message;
-        }
 
-        async function fetchJson(url, signal, method = "GET") {
-          const response = await fetch(url, {
-            method,
-            credentials: "same-origin",
-            cache: "no-store",
-            redirect: "error",
-            signal,
-            headers: { Accept: "application/json" },
-          });
+      /* ========================================================
+         API REQUESTS
+      ======================================================== */
 
-          const result = await response.json().catch(() => null);
-          if (!response.ok || !result || result.ok === false || result.success === false) {
-            throw Object.assign(new Error("Request could not be verified."), {
+      async function fetchJson(
+        url,
+        signal,
+        method = "GET"
+      ) {
+        const response = await fetch(url, {
+          method,
+
+          credentials:
+            "same-origin",
+
+          cache:
+            "no-store",
+
+          redirect:
+            "error",
+
+          signal,
+
+          headers: {
+            Accept: "application/json",
+          },
+        });
+
+        const result = await response
+          .json()
+          .catch(() => null);
+
+        if (
+          !response.ok ||
+          !result ||
+          result.ok === false ||
+          result.success === false
+        ) {
+          throw Object.assign(
+            new Error(
+              "Request could not be verified."
+            ),
+            {
               status: response.status,
-            });
-          }
-          return result.data ?? result;
+            }
+          );
         }
 
-        function accessReady(entitlements) {
-          return entitlements?.canAccessPortal === true &&
-            entitlements.canRecruit === true &&
-            entitlements.membershipActive === true &&
+        return result.data ?? result;
+      }
+
+
+      /* ========================================================
+         MEMBERSHIP ACCESS
+      ======================================================== */
+
+      function accessReady(e) {
+        return (
+          e?.canAccessPortal === true &&
+          e.canRecruit === true &&
+          e.membershipActive === true &&
+          (
+            e.membershipType === "regular" ||
+
             (
-              entitlements.membershipType === "regular" ||
-              (entitlements.membershipType === "founder" &&
-                entitlements.isLifetimeFounder === true)
-            );
+              e.membershipType === "founder" &&
+              e.isLifetimeFounder === true
+            )
+          )
+        );
+      }
+
+      function verifyOwner(
+        payload,
+        session
+      ) {
+        check(
+          payload?.authenticated === true &&
+          payload.member?.id ===
+            session.member.id &&
+          accessReady(payload.entitlements) &&
+          payload.entitlements.membershipType ===
+            session.entitlements.membershipType
+        );
+
+        if (
+          session.entitlements.membershipType ===
+          "founder"
+        ) {
+          check(
+            payload.entitlements.isLifetimeFounder ===
+              true
+          );
+        }
+      }
+
+
+      /* ========================================================
+         REFERRAL LINK VERIFICATION
+      ======================================================== */
+
+      function referralLink(member) {
+        const code = text(
+          member?.referralCode ||
+          member?.referral_code
+        );
+
+        if (!code) {
+          return "";
         }
 
-        function referralLink(member) {
-          const code = typeof member.referralCode === "string"
-            ? member.referralCode.trim() : "";
-          if (!code) return "";
+        try {
+          const url = new URL(
+            member.referralLink
+          );
 
-          try {
-            const url = new URL(member.referralLink);
-            return url.origin === window.location.origin &&
-              url.pathname === "/signup.html" &&
-              url.searchParams.get("ref") === code
-              ? url.toString() : "";
-          } catch {
+          const allowedOrigins = new Set([
+            window.location.origin,
+            "https://www.cardleorewards.com",
+            "https://cardleorewards.com",
+          ]);
+
+          if (
+            url.protocol !== "https:" ||
+            !allowedOrigins.has(url.origin) ||
+            url.username ||
+            url.password ||
+            url.pathname !== "/signup.html" ||
+            url.hash ||
+            url.searchParams.getAll("ref").length !== 1 ||
+            url.searchParams.get("ref") !== code ||
+            [...url.searchParams.keys()].some(
+              key => key !== "ref"
+            )
+          ) {
             return "";
           }
+
+          return url.href;
+
+        } catch {
+          return "";
+        }
+      }
+
+
+      /* ========================================================
+         MEMBER CARD
+      ======================================================== */
+
+      function renderMember(member, e) {
+        put(
+          "cardMemberName",
+          nameOf(member)
+        );
+
+        const founder =
+          e.membershipType === "founder" &&
+          e.isLifetimeFounder === true;
+
+        put(
+          "cardMemberTier",
+
+          founder
+            ? "Lifetime Founder"
+            : "Regular Member"
+        );
+
+        put(
+          "cardMemberStatus",
+
+          accessReady(e)
+            ? "Referral Active"
+            : "Membership Review"
+        );
+
+        $("cardMemberStatus").className =
+          accessReady(e)
+            ? "member-active"
+            : "";
+
+        const seat = $("founderSeat");
+
+        if (
+          founder &&
+          /^[A-Z]{2}$/.test(
+            e.founderState || ""
+          ) &&
+          Number.isInteger(
+            e.founderSeatNumber
+          ) &&
+          e.founderSeatNumber >= 1 &&
+          e.founderSeatNumber <= 100
+        ) {
+          seat.hidden = false;
+
+          seat.textContent =
+            `${e.founderState} Founder · ` +
+            `Seat #${e.founderSeatNumber} of 100`;
+
+        } else {
+          seat.hidden = true;
+          seat.textContent = "";
+        }
+      }
+
+
+      /* ========================================================
+         PERSONAL REFERRAL RECORD VALIDATION
+      ======================================================== */
+
+      function validateReferrals(
+        payload,
+        session
+      ) {
+        verifyOwner(payload, session);
+
+        const s = payload.summary;
+
+        check(
+          s?.ledgerSource === "clr" &&
+          s.periodBasis === "lifetime" &&
+          s.approvalIsDisplayOnly === true &&
+          s.earningsIncludeHeldAwards === true &&
+          s.growthPoolCreditIsAwardedFounderShare ===
+            true
+        );
+
+        for (
+          const key of [
+            "totalReferrals",
+            "directReferrals",
+            "teamReferrals",
+          ]
+        ) {
+          check(validCount(s[key]));
         }
 
-        function renderMember(member, entitlements) {
-          els.cardMemberName.textContent = nameOf(member);
-          els.cardMemberTier.textContent = entitlements.membershipType === "founder" &&
-            entitlements.isLifetimeFounder === true ? "Lifetime Founder" : "Allowance Card";
-          els.cardMemberStatus.textContent = accessReady(entitlements)
-            ? "Referral Active" : "Membership Review";
+        check(
+          s.directReferrals +
+            s.teamReferrals ===
+            s.totalReferrals
+        );
+
+        for (
+          const key of [
+            "directEarnings",
+            "teamEarnings",
+            "totalEarned",
+            "growthPoolCredit",
+          ]
+        ) {
+          check(validMoney(s[key]));
         }
 
-        function renderStats(summary = {}) {
-          for (const id of ["totalReferrals", "directReferrals", "teamReferrals"]) {
-            els[id].textContent = validCount(summary[id]) ? String(summary[id]) : "—";
+        check(
+          cents(s.directEarnings) +
+            cents(s.teamEarnings) ===
+            cents(s.totalEarned)
+        );
+
+        check(
+          Array.isArray(payload.referrals) &&
+          payload.referrals.length ===
+            s.totalReferrals &&
+          Array.isArray(payload.tower?.floors) &&
+          payload.tower.floors.length === 12
+        );
+
+        const allowed = new Map();
+
+        let directCount = 0;
+
+        let teamCount = 0;
+
+        for (const row of payload.referrals) {
+          const id = text(row.id);
+
+          const relationship = text(
+            row.level ||
+            row.relationship
+          ).toLowerCase();
+
+          check(
+            id &&
+            id !== session.member.id &&
+            !allowed.has(id) &&
+            [
+              "direct",
+              "team",
+            ].includes(relationship)
+          );
+
+          if (relationship === "direct") {
+            directCount++;
+          } else {
+            teamCount++;
           }
 
-          for (const id of ["directEarnings", "teamEarnings", "growthPoolCredit", "totalEarned"]) {
-            els[id].textContent = money(summary[id]);
-          }
+          allowed.set(id, {
+            id,
 
-          els.leaderboardTotal.textContent = money(summary.totalEarned);
-          els.cardRewardSnapshot.textContent = validMoney(summary.totalEarned)
-            ? money(summary.totalEarned) + " Recorded" : "Rewards unavailable";
+            name:
+              nameOf(row),
+
+            relationship,
+
+            status:
+              text(row.status, "pending"),
+
+            amount:
+              row.rewardAmountAvailable === true &&
+              validMoney(row.amount)
+                ? row.amount
+                : null,
+          });
         }
 
-        function validateReferrals(payload, session) {
-          const summary = payload?.summary;
-          if (
-            payload?.authenticated !== true ||
-            payload.member?.id !== session.member.id ||
-            !accessReady(payload.entitlements) ||
-            payload.entitlements.membershipType !== session.entitlements.membershipType ||
-            summary?.ledgerSource !== "clr" ||
-            summary.periodBasis !== "lifetime" ||
-            summary.approvalIsDisplayOnly !== true ||
-            summary.earningsIncludeHeldAwards !== true ||
-            summary.growthPoolCreditIsAwardedFounderShare !== true ||
-            !["totalReferrals", "directReferrals", "teamReferrals"].every(key =>
-              validCount(summary[key])) ||
-            summary.directReferrals + summary.teamReferrals !== summary.totalReferrals ||
-            !["directEarnings", "teamEarnings", "totalEarned", "growthPoolCredit"].every(key =>
-              validMoney(summary[key])) ||
-            Math.round(summary.directEarnings * 100) + Math.round(summary.teamEarnings * 100) !==
-              Math.round(summary.totalEarned * 100) ||
-            !Array.isArray(payload.referrals) ||
-            payload.referrals.length !== summary.totalReferrals ||
-            !Array.isArray(payload.tower?.floors) ||
-            payload.tower.floors.length !== 12
-          ) throw new Error("Referral totals unavailable.");
+        check(
+          directCount === s.directReferrals &&
+          teamCount === s.teamReferrals &&
+          (
+            teamCount === 0 ||
+            directCount > 0
+          )
+        );
 
-          const ranks = new Set();
-          for (const floor of payload.tower.floors) {
-            if (!Number.isSafeInteger(floor.floor) || floor.floor < 1 ||
-                floor.floor > 12 || ranks.has(floor.floor)) {
-              throw new Error("Referral tower unavailable.");
+        const floors = new Set();
+
+        for (const floor of payload.tower.floors) {
+          check(
+            Number.isInteger(floor.floor) &&
+            floor.floor >= 1 &&
+            floor.floor <= 12 &&
+            !floors.has(floor.floor)
+          );
+
+          floors.add(floor.floor);
+
+          const referralId =
+            floor.referral?.id ||
+            floor.memberId ||
+            floor.recruited_signup_id;
+
+          if (referralId) {
+            check(allowed.has(referralId));
+          }
+        }
+
+        return {
+          payload,
+          allowed,
+        };
+      }
+
+
+      /* ========================================================
+         PRIVATE LEADERBOARD VALIDATION
+
+         Reject global leaderboard responses.
+
+         Verify every displayed member ID against
+         the authenticated member's own referral records.
+      ======================================================== */
+
+      function validateLeaderboard(
+        payload,
+        session,
+        allowed
+      ) {
+        check(
+          payload?.authenticated === true &&
+          payload.privateLeaderboard === true &&
+          payload.globalLeaderboard === false &&
+          payload.leaderboardScope === PRIVATE_SCOPE &&
+          payload.historicalLeaderboardScope ===
+            PRIVATE_SCOPE &&
+          payload.maximumVisibleReferralLevels === 2 &&
+          payload.leaderboardBasis === CURRENT_BASIS &&
+          payload.historicalLeaderboardBasis ===
+            HISTORY_BASIS &&
+          payload.earningsPeriod === "lifetime" &&
+          payload.membershipType ===
+            session.entitlements.membershipType &&
+          Array.isArray(payload.leaderboard)
+        );
+
+        check(
+          payload.network?.totalMembers ===
+            allowed.size &&
+          payload.summary?.totalMembers ===
+            allowed.size
+        );
+
+        check(
+          payload.leaderboard.length ===
+            Math.min(allowed.size, 100)
+        );
+
+        const seen = new Set();
+
+        const rows = [];
+
+        for (
+          let index = 0;
+          index < payload.leaderboard.length;
+          index++
+        ) {
+          const row =
+            payload.leaderboard[index];
+
+          const id = text(
+            row.id || row.member_id
+          );
+
+          check(
+            id &&
+            id !== session.member.id &&
+            allowed.has(id) &&
+            !seen.has(id)
+          );
+
+          const verifiedMember =
+            allowed.get(id);
+
+          check(
+            row.relationship ===
+              verifiedMember.relationship &&
+            row.rank === index + 1 &&
+            validCount(row.approvedReferrals) &&
+            validCount(row.totalReferrals) &&
+            validCount(row.pendingReferrals) &&
+            row.approvedReferrals +
+              row.pendingReferrals ===
+              row.totalReferrals &&
+            validMoney(row.directEarnings) &&
+            validMoney(row.teamEarnings) &&
+            validMoney(row.totalEarned) &&
+            row.earningsIncludeHeldAwards === true
+          );
+
+          check(
+            cents(row.directEarnings) +
+              cents(row.teamEarnings) ===
+              cents(row.totalEarned)
+          );
+
+          seen.add(id);
+
+          rows.push({
+            id,
+
+            rank:
+              row.rank,
+
+            // Use the verified personal referral record.
+            name:
+              verifiedMember.name,
+
+            relationship:
+              verifiedMember.relationship,
+
+            qualified:
+              row.approvedReferrals,
+
+            directEarnings:
+              row.directEarnings,
+
+            teamEarnings:
+              row.teamEarnings,
+
+            totalEarned:
+              row.totalEarned,
+
+            historical:
+              validateHistoricalRow(
+                row,
+                payload.historicalLeaderboardStatus
+              ),
+          });
+        }
+
+        return rows;
+      }
+
+
+      /* ========================================================
+         HISTORICAL EARNINGS
+
+         Use historical fields from ID-verified current rows.
+
+         Do not trust a separate list of names without
+         matching member identities.
+      ======================================================== */
+
+      function validateHistoricalRow(
+        row,
+        historyStatus
+      ) {
+        if (historyStatus !== "available") {
+          return null;
+        }
+
+        if (
+          row.historicalStatus === "not_recorded" ||
+          row.historicalTotalReferralEarnings == null
+        ) {
+          return null;
+        }
+
+        if (
+          row.historicalOnly !== true ||
+          ![
+            "pending_review",
+            "reconciled",
+          ].includes(
+            row.reconciliationStatus
+          )
+        ) {
+          return null;
+        }
+
+        const direct =
+          row.historicalDirectEarnings;
+
+        const team =
+          row.historicalTeamEarnings;
+
+        const total =
+          row.historicalTotalReferralEarnings;
+
+        if (
+          !validMoney(direct) ||
+          !validMoney(team) ||
+          !validMoney(total) ||
+          cents(direct) + cents(team) !== cents(total) ||
+          total <= 0
+        ) {
+          return null;
+        }
+
+        return {
+          direct,
+          team,
+          total,
+
+          status:
+            row.reconciliationStatus,
+        };
+      }
+
+
+      /* ========================================================
+         PERSONAL STATISTICS
+      ======================================================== */
+
+      function renderStats(summary) {
+        put(
+          "totalReferrals",
+          summary.totalReferrals
+        );
+
+        put(
+          "directReferrals",
+          summary.directReferrals
+        );
+
+        put(
+          "teamReferrals",
+          summary.teamReferrals
+        );
+
+        put(
+          "directEarnings",
+          money(summary.directEarnings)
+        );
+
+        put(
+          "teamEarnings",
+          money(summary.teamEarnings)
+        );
+
+        put(
+          "growthPoolCredit",
+          money(summary.growthPoolCredit)
+        );
+
+        put(
+          "totalEarned",
+          money(summary.totalEarned)
+        );
+
+        put(
+          "leaderboardTotal",
+          money(summary.totalEarned)
+        );
+
+        put(
+          "cardRewardSnapshot",
+          money(summary.totalEarned) +
+          " Recorded"
+        );
+      }
+
+
+      /* ========================================================
+         TEAM BUILDING BONUS AND PERSONAL HISTORY
+      ======================================================== */
+
+      function renderAdditionalInformation(
+        payload,
+        session
+      ) {
+        verifyOwner(payload, session);
+
+        check(
+          payload.leaderboardScope ===
+            PRIVATE_SCOPE
+        );
+
+        const bonus =
+          payload.recruitmentBonus;
+
+        const qualified =
+          bonus?.qualifyingPersonalRecruits;
+
+        if (
+          bonus?.memberId === session.member.id &&
+          bonus.qualificationPolicyReady === true &&
+          validCount(qualified)
+        ) {
+          const remaining =
+            10 - (qualified % 10);
+
+          put(
+            "bonusProgress",
+
+            `${qualified} qualifying recruits. ` +
+            `${remaining} more until your next ` +
+            "$100 milestone."
+          );
+
+        } else {
+          put(
+            "bonusProgress",
+            "Recruitment bonus qualification is awaiting verification."
+          );
+        }
+
+        const opening =
+          payload.summary
+            ?.historicalOpeningBalance;
+
+        if (
+          !opening ||
+          opening.status !== "recorded" ||
+          opening.memberId !== session.member.id ||
+          opening.historicalOnly !== true ||
+          opening.mergedIntoCurrentLedger !== false ||
+          opening.payoutEligible !== null ||
+          opening.payableCents !== null ||
+          opening.currency !== "USD" ||
+          !validCount(opening.directCents) ||
+          !validCount(opening.teamCents) ||
+          !validCount(opening.totalCents) ||
+          opening.directCents +
+            opening.teamCents !==
+            opening.totalCents ||
+          ![
+            "pending_review",
+            "reconciled",
+          ].includes(
+            opening.reconciliationStatus
+          )
+        ) {
+          return;
+        }
+
+        put(
+          "legacyHistoricalDirect",
+          money(opening.directCents / 100)
+        );
+
+        put(
+          "legacyHistoricalTeam",
+          money(opening.teamCents / 100)
+        );
+
+        put(
+          "legacyHistoricalTotal",
+          money(opening.totalCents / 100)
+        );
+
+        put(
+          "personalHistoryStatus",
+
+          opening.reconciliationStatus ===
+            "reconciled"
+            ? "Reconciled"
+            : "Pending review"
+        );
+
+        $("personalHistoryPanel").hidden = false;
+      }
+
+
+      /* ========================================================
+         REFERRAL TOWER
+      ======================================================== */
+
+      function renderFloors(floors) {
+        const container =
+          $("towerFloors");
+
+        const fragment =
+          document.createDocumentFragment();
+
+        const sorted = [...floors].sort(
+          (a, b) => b.floor - a.floor
+        );
+
+        for (const floor of sorted) {
+          const approved =
+            floor.status === "approved";
+
+          const pending =
+            floor.status === "pending";
+
+          const type = pending
+            ? "pending"
+            : approved && floor.type === "team"
+              ? "team"
+              : approved && floor.type === "direct"
+                ? "direct"
+                : "locked";
+
+          const referralId =
+            floor.referral?.id ||
+            floor.memberId ||
+            floor.recruited_signup_id;
+
+          const linkedMember =
+            state.allowedMembers.get(referralId);
+
+          let label = "Open Floor";
+
+          if (linkedMember) {
+            label = linkedMember.name;
+
+          } else if (approved || pending) {
+            label = floor.type === "team"
+              ? "Team Referral"
+              : "Direct Referral";
+          }
+
+          const amount =
+            floor.earningsVerifiedForThisFloor ===
+              true &&
+            validMoney(floor.amount) &&
+            floor.amount > 0
+              ? "+" + money(floor.amount)
+              : approved
+                ? "Registered"
+                : pending
+                  ? "Pending"
+                  : "Open";
+
+          const row = node(
+            "div",
+            `tower-floor ${type}`
+          );
+
+          row.append(
+            node(
+              "span",
+              "floor-number",
+              floor.floor
+            ),
+
+            node(
+              "span",
+              "floor-name",
+              label
+            ),
+
+            node(
+              "span",
+              "floor-money",
+              amount
+            )
+          );
+
+          fragment.append(row);
+        }
+
+        container.replaceChildren(fragment);
+      }
+
+
+      /* ========================================================
+         SAFE TABLE ELEMENTS
+      ======================================================== */
+
+      function createHeader(
+        labels,
+        className = "network-row"
+      ) {
+        const row = node(
+          "div",
+          `${className} header`
+        );
+
+        for (const label of labels) {
+          row.append(
+            node("span", "", label)
+          );
+        }
+
+        return row;
+      }
+
+      function cell(
+        label,
+        value,
+        className = "network-detail"
+      ) {
+        const element = node(
+          "div",
+          className,
+          value
+        );
+
+        element.dataset.label = label;
+
+        return element;
+      }
+
+      function memberCell(name) {
+        const element = node(
+          "div",
+          "network-member"
+        );
+
+        element.append(
+          node(
+            "span",
+            "network-avatar",
+            initials(name)
+          ),
+
+          node(
+            "span",
+            "network-member-name",
+            name
+          )
+        );
+
+        return element;
+      }
+
+      function relationshipCell(relationship) {
+        const element = node("div");
+
+        element.dataset.label =
+          "Relationship";
+
+        element.append(
+          node(
+            "span",
+
+            relationship === "team"
+              ? "relationship-tag team"
+              : "relationship-tag",
+
+            relationship === "team"
+              ? "Team"
+              : "Direct"
+          )
+        );
+
+        return element;
+      }
+
+
+      /* ========================================================
+         EMPTY NETWORK
+      ======================================================== */
+
+      function createEmptyNetwork() {
+        const box = node(
+          "div",
+          "network-empty"
+        );
+
+        const logo = document.createElement(
+          "img"
+        );
+
+        logo.src =
+          "/assets/img/white-lions-logo.png";
+
+        logo.alt =
+          "Card Leo Rewards";
+
+        const copyButton = node(
+          "button",
+          "network-button",
+          "Copy My Referral Link"
+        );
+
+        copyButton.type = "button";
+
+        copyButton.disabled =
+          !state.referralLink;
+
+        copyButton.addEventListener(
+          "click",
+          copyReferralLink
+        );
+
+        box.append(
+          logo,
+
+          node(
+            "h3",
+            "",
+            "Start Building Your Team"
+          ),
+
+          node(
+            "p",
+            "",
+
+            "You have not referred any members yet. " +
+            "Share your personal referral link to " +
+            "invite your first member and start " +
+            "building your private network."
+          ),
+
+          copyButton
+        );
+
+        return box;
+      }
+
+
+      /* ========================================================
+         CURRENT PRIVATE NETWORK
+      ======================================================== */
+
+      function renderLeaderboard() {
+        const table =
+          $("leaderboardTable");
+
+        const rows = state.rows.filter(
+          row =>
+            state.filter === "all" ||
+            row.relationship === state.filter
+        );
+
+        if (state.totalNetwork === 0) {
+          table.replaceChildren(
+            createEmptyNetwork()
+          );
+
+          $("networkFilters").hidden = true;
+
+          put("leaderboardNote", "");
+
+          return;
+        }
+
+        $("networkFilters").hidden = false;
+
+        if (!rows.length) {
+          table.replaceChildren(
+            empty(
+              "No members match this filter."
+            )
+          );
+
+          put(
+            "leaderboardNote",
+            "Choose another referral category to view your network."
+          );
+
+          return;
+        }
+
+        const fragment =
+          document.createDocumentFragment();
+
+        fragment.append(
+          createHeader([
+            "Rank",
+            "Member",
+            "Relationship",
+            "Qualified",
+            "Earnings",
+          ])
+        );
+
+        for (const row of rows) {
+          check(
+            state.allowedMembers.has(row.id)
+          );
+
+          const line = node(
+            "div",
+            "network-row"
+          );
+
+          const rank = node("div");
+
+          rank.append(
+            node(
+              "span",
+              "rank-medal",
+              row.rank
+            )
+          );
+
+          line.append(
+            rank,
+
+            memberCell(row.name),
+
+            relationshipCell(
+              row.relationship
+            ),
+
+            cell(
+              "Qualified",
+              row.qualified
+            ),
+
+            cell(
+              "Earnings",
+              money(row.totalEarned),
+              "network-money"
+            )
+          );
+
+          fragment.append(line);
+        }
+
+        table.replaceChildren(fragment);
+
+        put(
+          "leaderboardNote",
+
+          state.totalNetwork > 100
+
+            ? "Showing members from the highest-ranked 100 records in your network. Rankings include recorded held rewards."
+
+            : "Rankings reflect lifetime recorded referral rewards within your private network. Payout eligibility is verified separately."
+        );
+      }
+
+
+      /* ========================================================
+         PRIVATE HISTORICAL NETWORK
+      ======================================================== */
+
+      function renderHistoricalLeaderboard() {
+        const panel = $("historyPanel");
+
+        const table =
+          $("historicalLeaderboardTable");
+
+        const rows = state.rows
+          .filter(
+            row =>
+              row.historical &&
+              state.allowedMembers.has(row.id) &&
+              (
+                state.filter === "all" ||
+                row.relationship === state.filter
+              )
+          )
+          .sort(
+            (a, b) =>
+              b.historical.total -
+                a.historical.total ||
+              a.id.localeCompare(b.id)
+          );
+
+        table.replaceChildren();
+
+        if (!rows.length) {
+          panel.hidden = true;
+
+          return;
+        }
+
+        const fragment =
+          document.createDocumentFragment();
+
+        fragment.append(
+          createHeader([
+            "Rank",
+            "Member",
+            "Relationship",
+            "Direct / Team",
+            "Total",
+          ])
+        );
+
+        rows.forEach((row, index) => {
+          const history = row.historical;
+
+          const line = node(
+            "div",
+            "network-row"
+          );
+
+          const total = cell(
+            "Historical Total",
+            money(history.total),
+            "network-money"
+          );
+
+          total.append(
+            node(
+              "small",
+              "history-note",
+
+              history.status === "reconciled"
+                ? "Reconciled"
+                : "Pending review"
+            )
+          );
+
+          line.append(
+            node(
+              "span",
+              "rank-medal",
+              index + 1
+            ),
+
+            memberCell(row.name),
+
+            relationshipCell(
+              row.relationship
+            ),
+
+            cell(
+              "Direct / Team",
+
+              `${money(history.direct)} / ` +
+              `${money(history.team)}`
+            ),
+
+            total
+          );
+
+          fragment.append(line);
+        });
+
+        table.replaceChildren(fragment);
+
+        panel.hidden = false;
+      }
+
+
+      /* ========================================================
+         RECENT PERSONAL REFERRALS
+      ======================================================== */
+
+      function renderRecentReferrals() {
+        const table =
+          $("recentReferralsTable");
+
+        const rows = [
+          ...state.allowedMembers.values(),
+        ].slice(0, 10);
+
+        if (!rows.length) {
+          table.replaceChildren(
+            empty(
+              "You have no referral activity yet."
+            )
+          );
+
+          return;
+        }
+
+        const fragment =
+          document.createDocumentFragment();
+
+        fragment.append(
+          createHeader(
+            [
+              "Member",
+              "Type",
+              "Status",
+              "Reward",
+            ],
+
+            "recent-row"
+          )
+        );
+
+        for (const row of rows) {
+          const line = node(
+            "div",
+            "recent-row"
+          );
+
+          line.append(
+            memberCell(row.name),
+
+            relationshipCell(
+              row.relationship
+            ),
+
+            cell(
+              "Status",
+
+              row.status === "approved"
+                ? "Registered"
+                : "Pending"
+            ),
+
+            cell(
+              "Recorded Reward",
+
+              validMoney(row.amount)
+                ? money(row.amount)
+                : "Not itemized"
+            )
+          );
+
+          fragment.append(line);
+        }
+
+        table.replaceChildren(fragment);
+      }
+
+
+      /* ========================================================
+         FILTERS
+      ======================================================== */
+
+      function applyFilter(filter) {
+        if (
+          ![
+            "all",
+            "direct",
+            "team",
+          ].includes(filter)
+        ) {
+          return;
+        }
+
+        state.filter = filter;
+
+        document
+          .querySelectorAll("[data-filter]")
+          .forEach(button => {
+            button.setAttribute(
+              "aria-pressed",
+
+              String(
+                button.dataset.filter === filter
+              )
+            );
+          });
+
+        renderLeaderboard();
+
+        renderHistoricalLeaderboard();
+      }
+
+
+      /* ========================================================
+         PRIVATE DATA CLEANUP
+      ======================================================== */
+
+      function clearAll(
+        message = "Checking your private network…"
+      ) {
+        state.member = null;
+
+        state.entitlements = null;
+
+        state.referralLink = "";
+
+        state.allowedMembers = new Map();
+
+        state.rows = [];
+
+        state.history = [];
+
+        state.totalNetwork = 0;
+
+        state.filter = "all";
+
+        $("copyReferralButton").disabled = true;
+
+        $("historyPanel").hidden = true;
+
+        $("personalHistoryPanel").hidden = true;
+
+        $("founderSeat").hidden = true;
+
+        $("networkFilters").hidden = true;
+
+        $("cardMemberStatus").className = "";
+
+        for (
+          const id of [
+            "totalReferrals",
+            "directReferrals",
+            "teamReferrals",
+            "totalEarned",
+            "directEarnings",
+            "teamEarnings",
+            "growthPoolCredit",
+            "leaderboardTotal",
+            "cardMemberTier",
+            "cardMemberStatus",
+            "cardRewardSnapshot",
+            "legacyHistoricalDirect",
+            "legacyHistoricalTeam",
+            "legacyHistoricalTotal",
+            "personalHistoryStatus",
+          ]
+        ) {
+          put(id, "—");
+        }
+
+        put(
+          "cardMemberName",
+          "Card Leo Member"
+        );
+
+        put("founderSeat", "");
+
+        put("bonusProgress", "");
+
+        put("leaderboardNote", "");
+
+        $("towerFloors").replaceChildren(
+          empty(message)
+        );
+
+        $("leaderboardTable").replaceChildren(
+          empty(message)
+        );
+
+        $("recentReferralsTable").replaceChildren(
+          empty(message)
+        );
+
+        $("historicalLeaderboardTable")
+          .replaceChildren();
+
+        document
+          .querySelectorAll("[data-filter]")
+          .forEach(button => {
+            button.setAttribute(
+              "aria-pressed",
+
+              String(
+                button.dataset.filter === "all"
+              )
+            );
+          });
+      }
+
+      function cancel() {
+        state.generation++;
+
+        state.controller?.abort();
+
+        state.controller = null;
+
+        state.loading = null;
+
+        clearAll(
+          "Private referral information cleared."
+        );
+
+        showStatus("");
+
+        $("refreshButton").disabled = false;
+      }
+
+
+      /* ========================================================
+         LOAD PRIVATE MEMBER NETWORK
+      ======================================================== */
+
+      async function loadLeaderboard() {
+        if (
+          state.loading ||
+          state.loggingOut
+        ) {
+          return state.loading;
+        }
+
+        const generation =
+          ++state.generation;
+
+        const controller =
+          new AbortController();
+
+        state.controller = controller;
+
+        const timer = setTimeout(
+          () => controller.abort(),
+          30000
+        );
+
+        clearAll();
+
+        $("refreshButton").disabled = true;
+
+        showStatus(
+          "Checking your private referral network…"
+        );
+
+        const request = (async () => {
+          try {
+            const session = await fetchJson(
+              API.me,
+              controller.signal
+            );
+
+            if (!current(generation)) {
+              return;
             }
-            ranks.add(floor.floor);
-          }
-          return payload;
-        }
 
-        function renderFloors(floors) {
-          els.towerFloors.innerHTML = [...floors]
-            .sort((a, b) => b.floor - a.floor)
-            .map(floor => {
-              const status = floor.status === "approved" ? "Registered" :
-                floor.status === "pending" ? "Pending" : "Locked";
-              const type = status === "Pending" ? "pending" :
-                status === "Registered" && floor.type === "team" ? "team" :
-                status === "Registered" && floor.type === "direct" ? "direct" : "locked";
-              const amount = floor.earningsVerifiedForThisFloor === true &&
-                validMoney(floor.amount) && floor.amount > 0
-                ? "+" + money(floor.amount) : status;
-              return `<div class="tower-floor ${type}">
-                <span class="floor-number">${escapeHtml(floor.floor)}</span>
-                <span class="floor-name">${escapeHtml(floor.label || "Open Floor")}</span>
-                <span class="floor-money">${escapeHtml(amount)}</span>
-              </div>`;
-            }).join("");
-        }
+            check(
+              session?.member?.id &&
+              session?.entitlements
+            );
 
-        const currentHeader = `<div class="table-row header">
-          <span>Rank</span><span>Member</span><span>Qualified</span><span>Recorded earnings</span>
-        </div>`;
-        const historyHeader = `<div class="table-row header">
-          <span>Rank</span><span>Member</span><span>Direct / Team</span><span>Historical total</span>
-        </div>`;
-        const activityHeader = `<div class="table-row header">
-          <span>Type</span><span>Member</span><span>Status</span><span>Recorded reward</span>
-        </div>`;
-        const empty = message => `<div class="empty-box">${escapeHtml(message)}</div>`;
-        const memberCell = name => `<span class="member-cell">
-          <span class="avatar">${escapeHtml(initials(name))}</span>
-          <span class="member-name">${escapeHtml(name)}</span></span>`;
+            if (
+              session.authenticated !== true &&
+              session.requiresPayment !== true &&
+              session.requires_payment !== true
+            ) {
+              throw Object.assign(
+                new Error("Sign in required."),
+                { status: 401 }
+              );
+            }
 
-        function renderLeaderboard(payload) {
-          if (
-            payload?.authenticated !== true ||
-            payload.leaderboardBasis !== "recorded_direct_and_second_level_awards" ||
-            payload.earningsPeriod !== "lifetime" ||
-            !Array.isArray(payload.leaderboard)
-          ) throw new Error("Leaderboard unavailable.");
+            state.member = session.member;
 
-          const rows = payload.leaderboard.slice(0, 10);
-          if (rows.some(row => !validCount(row.rank) || row.rank < 1 ||
-            !validCount(row.approvedReferrals) || !validMoney(row.earnedAmount) ||
-            row.earningsIncludeHeldAwards !== true)) {
-            throw new Error("Leaderboard unavailable.");
-          }
+            state.entitlements =
+              session.entitlements;
 
-          els.leaderboardTable.innerHTML = currentHeader + (
-            rows.length ? rows.map(row => `<div class="table-row">
-              <span><span class="rank-medal">${escapeHtml(row.rank)}</span></span>
-              ${memberCell(nameOf(row))}
-              <span>${escapeHtml(row.approvedReferrals)}</span>
-              <span class="green-money">${escapeHtml(money(row.earnedAmount))}</span>
-            </div>`).join("") : empty("No recorded leaderboard activity yet.")
-          );
-        }
+            renderMember(
+              session.member,
+              session.entitlements
+            );
 
-        function renderHistoricalLeaderboard(payload) {
-          const rows = payload?.historicalLeaderboard;
-          if (
-            payload?.authenticated !== true ||
-            payload.historicalLeaderboardBasis !== "legacy_opening_balance_total" ||
-            payload.historicalLeaderboardStatus !== "available" ||
-            !Array.isArray(rows) || rows.length > 100 ||
-            rows.some(row => !validCount(row.rank) || row.rank < 1 ||
-              row.historicalOnly !== true || row.payoutEligible !== null ||
-              !["pending_review", "reconciled"].includes(row.reconciliationStatus) ||
-              !validMoney(row.historicalDirectEarnings) ||
-              !validMoney(row.historicalTeamEarnings) ||
-              !validMoney(row.historicalTotalReferralEarnings) ||
-              Math.round(row.historicalDirectEarnings * 100) +
-                Math.round(row.historicalTeamEarnings * 100) !==
-                Math.round(row.historicalTotalReferralEarnings * 100))
-          ) {
-            els.historicalLeaderboardTable.innerHTML = historyHeader +
-              empty("Historical leaderboard is temporarily unavailable.");
-            return;
-          }
+            if (
+              !accessReady(session.entitlements)
+            ) {
+              $("leaderboardTable")
+                .replaceChildren(
+                  empty(
+                    "An active membership is required to view your referral network."
+                  )
+                );
 
-          els.historicalLeaderboardTable.innerHTML = historyHeader + (
-            rows.length ? rows.slice(0, 10).map(row => `<div class="table-row">
-              <span><span class="rank-medal">${escapeHtml(row.rank)}</span></span>
-              ${memberCell(nameOf(row))}
-              <span>${escapeHtml(money(row.historicalDirectEarnings))} /
-                ${escapeHtml(money(row.historicalTeamEarnings))}</span>
-              <span class="green-money">
-                ${escapeHtml(money(row.historicalTotalReferralEarnings))}
-                <small style="display:block;color:#edc86c">
-                  ${row.reconciliationStatus === "pending_review" ? "Pending review" : "Reconciled"}
-                </small>
-              </span>
-            </div>`).join("") : empty("No historical earnings recorded.")
-          );
-        }
+              $("towerFloors")
+                .replaceChildren(
+                  empty(
+                    "Referral tower access requires membership verification."
+                  )
+                );
 
-        function renderRecentReferrals(rows) {
-          els.recentReferralsTable.innerHTML = activityHeader + (
-            rows.length ? rows.slice(0, 10).map(row => {
-              const team = row.level === "team";
-              const approved = row.status === "approved";
-              const amount = row.rewardAmountAvailable === true && validMoney(row.amount)
-                ? money(row.amount) : "Not itemized";
-              return `<div class="table-row">
-                <span>${team ? "Team" : "Direct"}</span>
-                ${memberCell(nameOf(row))}
-                <span><span class="status-tag ${approved ? "approved" : "pending"}">
-                  ${approved ? "Registered" : "Pending"}
-                </span></span>
-                <span class="${team ? "blue-money" : "green-money"}">${escapeHtml(amount)}</span>
-              </div>`;
-            }).join("") : empty("No referral activity yet.")
-          );
-        }
+              $("recentReferralsTable")
+                .replaceChildren(
+                  empty(
+                    "Your referral team remains saved."
+                  )
+                );
 
-        function clearReferralDisplay(message) {
-          currentReferralLink = "";
-          els.copyReferralButton.disabled = true;
-          renderStats();
-          els.towerFloors.textContent = message;
-          els.recentReferralsTable.innerHTML = activityHeader + empty(message);
-        }
+              showStatus(
+                "Your membership requires review. Your existing referral relationships remain saved.",
+                "error"
+              );
 
-        function clearAll(message) {
-          currentMember = null;
-          clearReferralDisplay(message);
-          els.cardMemberName.textContent = "Card Leo Member";
-          els.cardMemberTier.textContent = "Allowance Card";
-          els.cardMemberStatus.textContent = "Verification required";
-          els.leaderboardTable.innerHTML = currentHeader + empty(message);
-          els.historicalLeaderboardTable.innerHTML = historyHeader + empty(message);
-        }
+              return;
+            }
 
-        function cancel() {
-          generation += 1;
-          activeController?.abort();
-          loading = null;
-          clearAll("Verification required.");
-        }
 
-        function loadLeaderboard() {
-          if (loading) return loading;
-          clearAll("Checking saved records…");
-          showTowerStatus("Loading referral tower…");
-          const requestGeneration = ++generation;
-          const controller = new AbortController();
-          activeController = controller;
-          const timer = setTimeout(() => controller.abort(), 25000);
-          const current = () => requestGeneration === generation;
+            /* --------------------------------------------------
+               REQUEST AUTHENTICATED REFERRAL DATA
+            -------------------------------------------------- */
 
-          loading = (async () => {
-            try {
-              const session = await fetchJson(API.me, controller.signal);
-              if (!current()) return;
-              if (!session.member?.id || !session.entitlements) {
-                throw new Error("Membership unavailable.");
+            const [
+              referralsResult,
+              boardResult,
+              towerResult,
+            ] = await Promise.allSettled([
+              fetchJson(
+                API.referrals,
+                controller.signal
+              ),
+
+              fetchJson(
+                API.leaderboard,
+                controller.signal
+              ),
+
+              fetchJson(
+                API.tower,
+                controller.signal
+              ),
+            ]);
+
+            if (!current(generation)) {
+              return;
+            }
+
+            /*
+             * Stop if the authenticated session ended while
+             * the dashboard requests were running.
+             */
+
+            for (
+              const result of [
+                referralsResult,
+                boardResult,
+                towerResult,
+              ]
+            ) {
+              if (
+                result.status === "rejected" &&
+                result.reason?.status === 401
+              ) {
+                throw result.reason;
               }
-              currentMember = session.member;
-              renderMember(currentMember, session.entitlements);
+            }
 
-              if (session.authenticated !== true || !accessReady(session.entitlements)) {
-                showTowerStatus("Membership review required. Your saved referral team is preserved.", "error");
+
+            /* --------------------------------------------------
+               PERSONAL REFERRAL RECORDS ARE REQUIRED
+            -------------------------------------------------- */
+
+            if (
+              referralsResult.status !==
+              "fulfilled"
+            ) {
+              throw referralsResult.reason;
+            }
+
+            const verified =
+              validateReferrals(
+                referralsResult.value,
+                session
+              );
+
+            state.allowedMembers =
+              verified.allowed;
+
+            state.totalNetwork =
+              verified.allowed.size;
+
+            state.referralLink =
+              referralLink(
+                verified.payload.member
+              );
+
+            $("copyReferralButton").disabled =
+              !state.referralLink;
+
+            renderStats(
+              verified.payload.summary
+            );
+
+            renderFloors(
+              verified.payload.tower.floors
+            );
+
+            renderRecentReferrals();
+
+
+            /* --------------------------------------------------
+               PERSONAL BONUS AND HISTORICAL RECORDS
+            -------------------------------------------------- */
+
+            let towerReady = false;
+
+            if (
+              towerResult.status === "fulfilled"
+            ) {
+              try {
+                renderAdditionalInformation(
+                  towerResult.value,
+                  session
+                );
+
+                towerReady = true;
+
+              } catch {
+                $("personalHistoryPanel")
+                  .hidden = true;
+              }
+            }
+
+            if (!towerReady) {
+              put(
+                "bonusProgress",
+                "Bonus verification is temporarily unavailable."
+              );
+            }
+
+
+            /* --------------------------------------------------
+               MEMBERS WITHOUT REFERRALS
+            -------------------------------------------------- */
+
+            if (state.totalNetwork === 0) {
+              state.rows = [];
+
+              renderLeaderboard();
+
+              renderHistoricalLeaderboard();
+
+              showStatus(
+                "Your private network is ready. Share your referral link to invite your first member.",
+                "success"
+              );
+
+              return;
+            }
+
+
+            /* --------------------------------------------------
+               VERIFY PRIVATE LEADERBOARD
+            -------------------------------------------------- */
+
+            if (
+              boardResult.status !== "fulfilled"
+            ) {
+              $("leaderboardTable")
+                .replaceChildren(
+                  empty(
+                    "Your private rankings are temporarily unavailable."
+                  )
+                );
+
+              showStatus(
+                "Your personal referral totals loaded. Private rankings could not be verified.",
+                "error"
+              );
+
+              return;
+            }
+
+            try {
+              state.rows =
+                validateLeaderboard(
+                  boardResult.value,
+                  session,
+                  state.allowedMembers
+                );
+
+              renderLeaderboard();
+
+              renderHistoricalLeaderboard();
+
+            } catch {
+              state.rows = [];
+
+              $("networkFilters").hidden = true;
+
+              $("historyPanel").hidden = true;
+
+              $("leaderboardTable")
+                .replaceChildren(
+                  empty(
+                    "Your private leaderboard could not be verified. Please refresh."
+                  )
+                );
+
+              showStatus(
+                "Your referral records are available, but private rankings require verification.",
+                "error"
+              );
+
+              return;
+            }
+
+            showStatus(
+              towerReady
+
+                ? "Your private referral network is up to date."
+
+                : "Your network is up to date. Additional bonus information is temporarily unavailable.",
+
+              towerReady
+                ? "success"
+                : ""
+            );
+
+          } catch (error) {
+            if (!current(generation)) {
+              return;
+            }
+
+            clearAll(
+              "Private referral information is temporarily unavailable."
+            );
+
+            if (error.status === 401) {
+              window.location.replace(
+                "/login.html?next=" +
+                encodeURIComponent(
+                  "/portal/leaderboard.html"
+                )
+              );
+
+              return;
+            }
+
+            showStatus(
+              error.status === 403
+
+                ? "Your membership requires verification before you can view your referral network."
+
+                : "Unable to verify your private referral network. Please refresh or contact support.",
+
+              "error"
+            );
+
+          } finally {
+            clearTimeout(timer);
+
+            if (current(generation)) {
+              $("refreshButton").disabled =
+                false;
+            }
+          }
+        })();
+
+        state.loading = request;
+
+        try {
+          await request;
+
+        } finally {
+          if (state.loading === request) {
+            state.loading = null;
+          }
+        }
+      }
+
+
+      /* ========================================================
+         COPY PERSONAL REFERRAL LINK
+      ======================================================== */
+
+      async function copyReferralLink() {
+        const link = state.referralLink;
+
+        const generation = state.generation;
+
+        if (
+          !link ||
+          !state.member ||
+          !accessReady(state.entitlements)
+        ) {
+          showStatus(
+            "Your personal referral link is unavailable.",
+            "error"
+          );
+
+          return;
+        }
+
+        try {
+          let copied = false;
+
+          if (
+            navigator.clipboard &&
+            window.isSecureContext
+          ) {
+            try {
+              await navigator.clipboard.writeText(
+                link
+              );
+
+              copied = true;
+
+            } catch {
+              // Use browser fallback.
+            }
+          }
+
+          if (
+            !copied &&
+            current(generation)
+          ) {
+            const input =
+              document.createElement("textarea");
+
+            input.value = link;
+
+            input.readOnly = true;
+
+            input.style.position = "fixed";
+
+            input.style.left = "-9999px";
+
+            document.body.append(input);
+
+            try {
+              input.select();
+
+              copied =
+                document.execCommand("copy");
+
+            } finally {
+              input.remove();
+            }
+          }
+
+          check(copied);
+
+          if (current(generation)) {
+            showStatus(
+              "Your personal referral link has been copied.",
+              "success"
+            );
+          }
+
+        } catch {
+          if (current(generation)) {
+            showStatus(
+              "Unable to copy your referral link. Please try again.",
+              "error"
+            );
+          }
+        }
+      }
+
+
+      /* ========================================================
+         LOGOUT
+      ======================================================== */
+
+      async function handleLogout() {
+        if (state.loggingOut) {
+          return;
+        }
+
+        state.loggingOut = true;
+
+        cancel();
+
+        $("logoutButton").disabled = true;
+
+        $("logoutButton").textContent =
+          "Signing Out…";
+
+        const controller =
+          new AbortController();
+
+        const timer = setTimeout(
+          () => controller.abort(),
+          12000
+        );
+
+        try {
+          await fetchJson(
+            API.logout,
+            controller.signal,
+            "POST"
+          );
+
+          window.location.replace(
+            "/login.html"
+          );
+
+        } catch {
+          state.loggingOut = false;
+
+          $("logoutButton").disabled = false;
+
+          $("logoutButton").textContent =
+            "Sign Out";
+
+          showStatus(
+            "Sign out could not be confirmed. Please try again.",
+            "error"
+          );
+
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+
+      /* ========================================================
+         EVENT LISTENERS
+      ======================================================== */
+
+      $("copyReferralButton")
+        .addEventListener(
+          "click",
+          copyReferralLink
+        );
+
+      $("refreshButton")
+        .addEventListener(
+          "click",
+          loadLeaderboard
+        );
+
+      $("logoutButton")
+        .addEventListener(
+          "click",
+          handleLogout
+        );
+
+      document
+        .querySelectorAll("[data-filter]")
+        .forEach(button => {
+          button.addEventListener(
+            "click",
+
+            () => {
+              if (
+                state.loading ||
+                state.loggingOut ||
+                !state.member
+              ) {
                 return;
               }
 
-              const [referrals, board] = await Promise.allSettled([
-                fetchJson(API.referrals, controller.signal),
-                fetchJson(API.leaderboard, controller.signal),
-              ]);
-              if (!current()) return;
-              let referralOk = false;
-              let boardOk = false;
-
-              try {
-                if (referrals.status !== "fulfilled") throw referrals.reason;
-                const payload = validateReferrals(referrals.value, session);
-                currentReferralLink = referralLink(payload.member);
-                els.copyReferralButton.disabled = !currentReferralLink;
-                renderStats(payload.summary);
-                renderFloors(payload.tower.floors);
-                renderRecentReferrals(payload.referrals);
-                referralOk = true;
-              } catch {
-                clearReferralDisplay("Referral data is temporarily unavailable.");
-              }
-
-              if (board.status === "fulfilled") {
-                try {
-                  renderLeaderboard(board.value);
-                  boardOk = true;
-                } catch {
-                  els.leaderboardTable.innerHTML = currentHeader + empty("Leaderboard data is temporarily unavailable.");
-                }
-                renderHistoricalLeaderboard(board.value);
-              } else {
-                els.leaderboardTable.innerHTML = currentHeader + empty("Leaderboard data is temporarily unavailable.");
-                renderHistoricalLeaderboard(null);
-              }
-
-              showTowerStatus(referralOk && boardOk
-                ? "Referral tower updated."
-                : "Some referral records could not be verified. Please refresh.",
-                referralOk && boardOk ? "success" : "error");
-            } catch (error) {
-              if (!current()) return;
-              clearAll("Referral data is temporarily unavailable.");
-              showTowerStatus("Unable to verify your membership. Please refresh.", "error");
-              if (error.status === 401) {
-                window.location.href = "/login.html?next=" +
-                  encodeURIComponent(window.location.pathname + window.location.search);
-              }
-            } finally {
-              clearTimeout(timer);
-              if (current()) loading = null;
+              applyFilter(
+                button.dataset.filter
+              );
             }
-          })();
-          return loading;
-        }
-
-        async function copyReferralLink() {
-          if (!currentReferralLink) {
-            showTowerStatus("Referral link is unavailable.", "error");
-            return;
-          }
-          try {
-            await navigator.clipboard.writeText(currentReferralLink);
-            showTowerStatus("Referral link copied.", "success");
-          } catch {
-            const input = document.createElement("input");
-            input.value = currentReferralLink;
-            document.body.appendChild(input);
-            input.select();
-            const copied = document.execCommand("copy");
-            input.remove();
-            showTowerStatus(copied ? "Referral link copied." : "Unable to copy referral link.",
-              copied ? "success" : "error");
-          }
-        }
-
-        async function handleLogout() {
-          cancel();
-          els.logoutButton.disabled = true;
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 12000);
-          try {
-            await fetchJson(API.logout, controller.signal, "POST");
-            window.location.href = "/login.html";
-          } catch {
-            els.logoutButton.disabled = false;
-            showTowerStatus("Unable to sign out. Please try again.", "error");
-          } finally {
-            clearTimeout(timer);
-          }
-        }
-
-        els.copyReferralButton.addEventListener("click", copyReferralLink);
-        els.logoutButton.addEventListener("click", handleLogout);
-        window.addEventListener("cardleo:auth-ready", () => {
-          if (!currentMember && !loading) loadLeaderboard();
-        });
-        window.addEventListener("cardleo:auth-failed", cancel);
-        window.addEventListener("pagehide", cancel);
-        window.addEventListener("pageshow", event => {
-          if (event.persisted) loadLeaderboard();
+          );
         });
 
-        loadLeaderboard();
-      })();
-    </script>
-    <script src="/assets/js/portal-legacy-history.js" defer></script>
-  </body>
+
+      /* ========================================================
+         AUTHENTICATION EVENTS
+      ======================================================== */
+
+      window.addEventListener(
+        "cardleo:auth-ready",
+
+        () => {
+          if (
+            !state.loading &&
+            !state.loggingOut
+          ) {
+            cancel();
+
+            void loadLeaderboard();
+          }
+        }
+      );
+
+      window.addEventListener(
+        "cardleo:auth-failed",
+        cancel
+      );
+
+
+      /* ========================================================
+         PAGE HISTORY AND PRIVATE DATA PROTECTION
+      ======================================================== */
+
+      window.addEventListener(
+        "pagehide",
+        cancel
+      );
+
+      window.addEventListener(
+        "pageshow",
+
+        event => {
+          if (
+            event.persisted &&
+            !state.loggingOut
+          ) {
+            cancel();
+
+            void loadLeaderboard();
+          }
+        }
+      );
+
+
+      /* ========================================================
+         INITIAL PAGE LOAD
+      ======================================================== */
+
+      void loadLeaderboard();
+
+    })();
+  </script>
+
+</body>
 </html>

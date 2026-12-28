@@ -1,8 +1,14 @@
 // assets/js/portal-referral-tower.js
-// File 86: verified referral tower, recorded rewards, and historical earnings.
+// FILE 86 — CARD LEO REWARDS
+// PRIVATE REFERRAL TOWER
+// DIRECT AND SECOND-LEVEL MEMBER NETWORK
 
 (function bootReferralTower() {
   "use strict";
+
+  /* ============================================================
+     DOCUMENT INITIALIZATION
+  ============================================================ */
 
   if (document.readyState === "loading") {
     document.addEventListener(
@@ -10,31 +16,49 @@
       bootReferralTower,
       { once: true }
     );
+
     return;
   }
 
-  if (window.CardLeoReferralTower?.version === "86") return;
+  if (
+    window.CardLeoReferralTower?.version === "86"
+  ) {
+    return;
+  }
 
-  // Files 34 and 85 control the dashboard tower.
-  // This controller preserves the original data-referral-* widget.
+
+  /* ============================================================
+     PREVENT DUPLICATE DASHBOARD CONTROLLERS
+  ============================================================ */
+
   const dashboardOwnsTower =
     document.body.dataset.dashboardVersion === "34" ||
+    document.body.dataset.dashboardController === "external" ||
     window.CardLeoDashboard?.mode === "external";
 
+  const externalTower =
+    document.body.dataset.referralTowerController ===
+    "external";
+
+  const towerExists = Boolean(
+    document.querySelector(
+      "[data-referral-tower-floors]"
+    )
+  );
+
   if (
-    (
-      dashboardOwnsTower &&
-      document.body.dataset.referralTowerController !== "external"
-    ) ||
-    !document.querySelector("[data-referral-tower-floors]")
+    (dashboardOwnsTower && !externalTower) ||
+    !towerExists
   ) {
     window.CardLeoReferralTower = Object.freeze({
       version: "86",
+
       mode: dashboardOwnsTower
         ? "dashboard-owned"
         : "no-widget",
 
       init: async () => false,
+
       reload: async () => false,
 
       getState: () => ({
@@ -46,29 +70,89 @@
     return;
   }
 
+
+  /* ============================================================
+     CONFIGURATION
+  ============================================================ */
+
   const CONFIG = Object.freeze({
-    endpoint: "/api/portal/referral-tower",
-    meEndpoint: "/api/auth/me",
-    loginPage: "/login.html",
-    unauthorizedPage: "/unauthorized.html",
-    maxFloors: 12,
+    endpoint:
+      "/api/portal/referral-tower",
+
+    meEndpoint:
+      "/api/auth/me",
+
+    loginPage:
+      "/login.html",
+
+    maxFloors:
+      12,
+
+    maxLeaderboardRows:
+      10,
+
+    privateScope:
+      "private_two_level_network",
+
+    leaderboardBasis:
+      "recorded_direct_referral_awards",
+
+    historicalBasis:
+      "legacy_opening_balance_total",
+
+    directReward:
+      7,
+
+    teamReward:
+      1,
+
+    founderPoolContribution:
+      2,
+
+    bonusAmount:
+      100,
+
+    bonusMilestone:
+      10,
+
+    requestTimeout:
+      25000,
   });
+
+
+  /* ============================================================
+     STATE
+  ============================================================ */
 
   const state = {
     loading: false,
     payload: null,
+    member: null,
+    entitlements: null,
+    sessionVerified: false,
+    generation: 0,
+    controller: null,
   };
 
-  let member = null;
-  let entitlements = null;
-  let sessionVerified = false;
-  let loadingPromise = null;
   let initialized = false;
+
   let eventsBound = false;
+
   let copying = false;
+
   let redirecting = false;
 
+  let loadingPromise = null;
+
   const verifiedPayloads = new WeakSet();
+
+  const USD = new Intl.NumberFormat(
+    "en-US",
+    {
+      style: "currency",
+      currency: "USD",
+    }
+  );
 
   const entitlementKeys = [
     "membershipType",
@@ -82,41 +166,59 @@
     "founderSeatNumber",
   ];
 
+
+  /* ============================================================
+     GENERAL HELPERS
+  ============================================================ */
+
   function isObject(value) {
     return (
-      !!value &&
+      value !== null &&
       typeof value === "object" &&
       !Array.isArray(value)
     );
   }
 
-  function normalizeText(value, fallback = "") {
-    const text = String(value ?? "").trim();
-    return text || fallback;
+  function normalizeText(
+    value,
+    fallback = ""
+  ) {
+    const result =
+      String(value ?? "").trim();
+
+    return result || fallback;
   }
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
+  function check(condition) {
+    if (!condition) {
+      throw new Error(
+        "Referral information could not be verified."
+      );
+    }
+  }
+
+  function count(value) {
+    check(
+      Number.isSafeInteger(value) &&
+      value >= 0
+    );
+
+    return value;
   }
 
   function recordedAmount(value) {
-    if (
-      typeof value !== "number" ||
-      !Number.isFinite(value) ||
-      value < 0 ||
-      !Number.isSafeInteger(Math.round(value * 100)) ||
-      Math.abs(value * 100 - Math.round(value * 100)) >
-        0.000001
-    ) {
-      throw new Error(
-        "Reward information could not be verified."
-      );
-    }
+    check(
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      Number.isSafeInteger(
+        Math.round(value * 100)
+      ) &&
+      Math.abs(
+        value * 100 -
+        Math.round(value * 100)
+      ) < 0.000001
+    );
 
     return value;
   }
@@ -124,48 +226,140 @@
   function money(value) {
     if (
       typeof value !== "number" ||
-      !Number.isFinite(value)
+      !Number.isFinite(value) ||
+      value < 0
     ) {
       return "—";
     }
 
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-    }).format(value);
-  }
-
-  function count(value) {
-    if (!Number.isSafeInteger(value) || value < 0) {
-      throw new Error(
-        "Referral counts could not be verified."
-      );
-    }
-
-    return value;
+    return USD.format(value);
   }
 
   function unwrap(payload) {
-    if (!isObject(payload)) return {};
+    if (!isObject(payload)) {
+      return {};
+    }
 
     return isObject(payload.data)
       ? payload.data
       : payload;
   }
 
-  async function fetchJson(url) {
-    const controller = new AbortController();
+  function initials(name) {
+    return normalizeText(name)
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(part => part[0])
+      .join("")
+      .toUpperCase();
+  }
+
+  function selectAll(selector) {
+    return Array.from(
+      document.querySelectorAll(selector)
+    );
+  }
+
+  function createNode(
+    tag,
+    className = "",
+    value = null
+  ) {
+    const element =
+      document.createElement(tag);
+
+    if (className) {
+      element.className = className;
+    }
+
+    if (value !== null && value !== undefined) {
+      element.textContent = String(value);
+    }
+
+    return element;
+  }
+
+  function setText(selector, value) {
+    selectAll(selector).forEach(element => {
+      element.textContent =
+        normalizeText(value);
+    });
+  }
+
+  function setStatus(
+    message,
+    type = "info"
+  ) {
+    selectAll(
+      "[data-referral-tower-status]"
+    ).forEach(element => {
+      element.hidden = !message;
+
+      element.textContent =
+        message || "";
+
+      element.dataset.state =
+        message ? type : "";
+    });
+  }
+
+  function setRefreshDisabled(disabled) {
+    selectAll(
+      "[data-referral-tower-refresh]"
+    ).forEach(button => {
+      button.disabled = Boolean(disabled);
+    });
+  }
+
+  function currentRequest(generation) {
+    return (
+      generation === state.generation &&
+      !redirecting
+    );
+  }
+
+
+  /* ============================================================
+     SECURE API REQUESTS
+  ============================================================ */
+
+  async function fetchJson(
+    url,
+    parentSignal = null
+  ) {
+    const controller =
+      new AbortController();
+
+    const abort = () => {
+      controller.abort();
+    };
+
+    if (parentSignal?.aborted) {
+      controller.abort();
+    }
+
+    parentSignal?.addEventListener(
+      "abort",
+      abort,
+      { once: true }
+    );
+
     const timer = setTimeout(
-      () => controller.abort(),
-      25000
+      abort,
+      CONFIG.requestTimeout
     );
 
     try {
       const response = await fetch(url, {
         method: "GET",
+
         credentials: "same-origin",
+
         cache: "no-store",
+
         redirect: "error",
+
         signal: controller.signal,
 
         headers: {
@@ -184,127 +378,166 @@
         payload.success === false
       ) {
         const error = new Error(
-          "Referral information could not be verified. Please refresh."
+          "Referral information is unavailable."
         );
 
         error.status = response.status;
+
         throw error;
       }
 
       return unwrap(payload);
+
     } finally {
       clearTimeout(timer);
+
+      parentSignal?.removeEventListener(
+        "abort",
+        abort
+      );
     }
   }
+
+
+  /* ============================================================
+     MEMBERSHIP ENTITLEMENT VALIDATION
+  ============================================================ */
 
   function readEntitlements(data) {
     const e =
       data?.entitlements ||
       data?.member?.entitlements;
 
-    if (
-      !e ||
-      !["regular", "founder"].includes(
-        e.membershipType
-      ) ||
+    check(
+      isObject(e) &&
       [
+        "regular",
+        "founder",
+      ].includes(e.membershipType)
+    );
+
+    for (
+      const key of [
         "membershipActive",
         "canAccessPortal",
         "canUseBenefits",
         "canRecruit",
         "isLifetimeFounder",
         "requiresMonthlyPayment",
-      ].some((key) => typeof e[key] !== "boolean")
+      ]
     ) {
-      throw new Error(
-        "Membership verification is unavailable."
+      check(
+        typeof e[key] === "boolean"
       );
     }
 
-    if (
-      e.membershipType === "regular" &&
-      (
-        e.isLifetimeFounder ||
+    if (e.membershipType === "regular") {
+      check(
+        !e.isLifetimeFounder &&
+        e.requiresMonthlyPayment
+      );
+    }
+
+    if (e.membershipType === "founder") {
+      check(
         !e.requiresMonthlyPayment
-      )
-    ) {
-      throw new Error(
-        "Membership verification is unavailable."
       );
+
+      if (e.membershipActive) {
+        check(
+          e.isLifetimeFounder === true &&
+          /^[A-Z]{2}$/.test(
+            e.founderState || ""
+          ) &&
+          Number.isInteger(
+            e.founderSeatNumber
+          ) &&
+          e.founderSeatNumber >= 1 &&
+          e.founderSeatNumber <= 100
+        );
+      }
     }
 
-    if (
-      e.membershipType === "founder" &&
-      (
-        e.requiresMonthlyPayment ||
-        (
-          e.membershipActive &&
-          (
-            !e.isLifetimeFounder ||
-            !/^[A-Z]{2}$/.test(e.founderState || "") ||
-            !Number.isInteger(e.founderSeatNumber) ||
-            e.founderSeatNumber < 1 ||
-            e.founderSeatNumber > 100
-          )
-        )
-      )
-    ) {
-      throw new Error(
-        "Founder membership could not be verified."
-      );
-    }
-
-    return { ...e };
+    return {
+      ...e,
+    };
   }
 
-  async function loadSession() {
-    const data = await fetchJson(CONFIG.meEndpoint);
 
-    const ownMember =
+  /* ============================================================
+     AUTHENTICATED MEMBER SESSION
+  ============================================================ */
+
+  async function loadSession(
+    generation,
+    signal
+  ) {
+    const data = await fetchJson(
+      CONFIG.meEndpoint,
+      signal
+    );
+
+    if (!currentRequest(generation)) {
+      return false;
+    }
+
+    const member =
       data.member ||
       data.profile ||
       data.user;
 
-    if (!ownMember?.id) {
-      throw new Error(
-        "Membership identity could not be verified."
+    if (!member?.id) {
+      const error = new Error(
+        "Membership identity unavailable."
       );
+
+      if (data.authenticated === false) {
+        error.status = 401;
+      }
+
+      throw error;
     }
 
     const e = readEntitlements(data);
 
-    if (
-      data.authenticated !== true &&
-      data.requiresPayment !== true &&
-      data.requires_payment !== true &&
-      e.membershipType !== "founder"
-    ) {
-      throw new Error(
-        "Membership identity could not be verified."
-      );
-    }
+    check(
+      data.authenticated === true ||
+      data.requiresPayment === true ||
+      data.requires_payment === true ||
+      e.membershipType === "founder"
+    );
 
-    member = {
-      id: ownMember.id,
+    state.member = {
+      id: member.id,
 
       referralCode: normalizeText(
-        ownMember.referral_code ||
-        ownMember.referralCode
+        member.referral_code ||
+        member.referralCode
       ),
     };
 
-    entitlements = e;
-    sessionVerified = true;
+    state.entitlements = e;
+
+    state.sessionVerified = true;
 
     return (
-      e.membershipActive &&
-      e.canAccessPortal &&
-      e.canRecruit
+      e.membershipActive === true &&
+      e.canAccessPortal === true &&
+      e.canRecruit === true
     );
   }
 
-  async function redirectIfSessionEnded() {
-    if (redirecting) return;
+
+  /* ============================================================
+     CONFIRM EXPIRED SESSION
+  ============================================================ */
+
+  async function redirectIfSessionEnded(
+    generation
+  ) {
+    if (redirecting) {
+      return;
+    }
 
     let ended = false;
 
@@ -317,15 +550,20 @@
         data.authenticated === false &&
         data.requiresPayment !== true &&
         data.requires_payment !== true &&
-        (
-          data.entitlements ||
-          data.member?.entitlements
-        )?.membershipType !== "founder";
+        !(
+          data.member ||
+          data.profile ||
+          data.user
+        )?.id;
+
     } catch (error) {
       ended = error.status === 401;
     }
 
-    if (ended) {
+    if (
+      ended &&
+      currentRequest(generation)
+    ) {
       redirecting = true;
 
       window.location.replace(
@@ -339,14 +577,19 @@
     }
   }
 
+
+  /* ============================================================
+     VERIFIED PERSONAL REFERRAL LINK
+  ============================================================ */
+
   function validatedReferralLink(payload) {
     const code = normalizeText(
-      payload.member.referralCode
+      payload.member?.referralCode
     );
 
     if (
       !code ||
-      code !== member?.referralCode
+      code !== state.member?.referralCode
     ) {
       return "";
     }
@@ -357,7 +600,7 @@
       );
 
       const allowedOrigins = new Set([
-        new URL(window.location.href).origin,
+        window.location.origin,
         "https://cardleorewards.com",
         "https://www.cardleorewards.com",
       ]);
@@ -372,44 +615,262 @@
         url.searchParams.getAll("ref").length !== 1 ||
         url.searchParams.get("ref") !== code ||
         [...url.searchParams.keys()].some(
-          (key) => key !== "ref"
+          key => key !== "ref"
         )
       ) {
         return "";
       }
 
       return url.href;
+
     } catch {
       return "";
     }
   }
 
+
+  /* ============================================================
+     PRIVATE NETWORK VALIDATION
+
+     Reject:
+     - Global leaderboard responses
+     - Wrong member responses
+     - Unsupported referral levels
+     - Invalid referral counts
+     - Duplicate referral identities
+     - Unverified historical leaderboard responses
+  ============================================================ */
+
+  function validatePrivateNetwork(payload) {
+    check(
+      state.sessionVerified &&
+      state.member?.id &&
+      payload.authenticated === true &&
+      payload.simulated === false &&
+      payload.member?.id === state.member.id &&
+      payload.leaderboardScope ===
+        CONFIG.privateScope &&
+      payload.historicalLeaderboardScope ===
+        CONFIG.privateScope &&
+      payload.leaderboardBasis ===
+        CONFIG.leaderboardBasis &&
+      payload.historicalLeaderboardBasis ===
+        CONFIG.historicalBasis
+    );
+
+    check(
+      Array.isArray(payload.referrals) &&
+      Array.isArray(payload.teamReferrals) &&
+      Array.isArray(payload.leaderboard) &&
+      Array.isArray(payload.historicalLeaderboard)
+    );
+
+    const directIds = new Set();
+
+    const teamIds = new Set();
+
+    const allIds = new Set();
+
+    for (const row of payload.referrals) {
+      check(
+        typeof row?.id === "string" &&
+        row.id.trim() &&
+        row.id !== state.member.id &&
+        !allIds.has(row.id) &&
+        row.relationship === "direct" &&
+        row.rewardAmountAvailable === false &&
+        row.approvalIsDisplayOnly === true
+      );
+
+      directIds.add(row.id);
+
+      allIds.add(row.id);
+    }
+
+    for (const row of payload.teamReferrals) {
+      check(
+        typeof row?.id === "string" &&
+        row.id.trim() &&
+        row.id !== state.member.id &&
+        !allIds.has(row.id) &&
+        row.relationship === "team" &&
+        row.rewardAmountAvailable === false &&
+        row.approvalIsDisplayOnly === true
+      );
+
+      teamIds.add(row.id);
+
+      allIds.add(row.id);
+    }
+
+    check(
+      teamIds.size === 0 ||
+      directIds.size > 0
+    );
+
+    check(
+      payload.leaderboardMemberCount ===
+        allIds.size
+    );
+
+    if (allIds.size === 0) {
+      check(
+        payload.leaderboard.length === 0 &&
+        payload.historicalLeaderboard.length === 0
+      );
+    }
+
+    /*
+     * The API determines ownership using permanent
+     * referral relationships in the database.
+     *
+     * When a leaderboard member ID is supplied,
+     * independently verify it against the network.
+     */
+
+    for (
+      const rows of [
+        payload.leaderboard,
+        payload.historicalLeaderboard,
+      ]
+    ) {
+      check(
+        rows.length <= Math.min(
+          CONFIG.maxLeaderboardRows,
+          allIds.size
+        )
+      );
+
+      const remaining = {
+        direct: directIds.size,
+        team: teamIds.size,
+      };
+
+      const usedIds = new Set();
+
+      for (
+        let index = 0;
+        index < rows.length;
+        index++
+      ) {
+        const row = rows[index];
+
+        check(
+          isObject(row) &&
+          row.rank === index + 1 &&
+          typeof row.referralName === "string" &&
+          row.referralName.trim() &&
+          [
+            "direct",
+            "team",
+          ].includes(row.relationship)
+        );
+
+        remaining[row.relationship]--;
+
+        check(
+          remaining[row.relationship] >= 0
+        );
+
+        const memberId =
+          row.memberId ||
+          row.member_id ||
+          row.id;
+
+        if (memberId) {
+          check(
+            memberId !== state.member.id &&
+            allIds.has(memberId) &&
+            !usedIds.has(memberId)
+          );
+
+          if (row.relationship === "direct") {
+            check(directIds.has(memberId));
+          }
+
+          if (row.relationship === "team") {
+            check(teamIds.has(memberId));
+          }
+
+          usedIds.add(memberId);
+        }
+      }
+    }
+
+    return {
+      directIds,
+      teamIds,
+      allIds,
+
+      directCount:
+        directIds.size,
+
+      teamCount:
+        teamIds.size,
+
+      totalCount:
+        allIds.size,
+    };
+  }
+
+
+  /* ============================================================
+     HISTORICAL EARNINGS VALIDATION
+  ============================================================ */
+
   function historicalBreakdown(row) {
-    if (!isObject(row)) return null;
+    if (!isObject(row)) {
+      return null;
+    }
 
     try {
-      const direct = recordedAmount(row.historicalDirectEarnings);
-      const team = recordedAmount(row.historicalTeamEarnings);
-      const total = recordedAmount(row.historicalTotalReferralEarnings);
+      const direct = recordedAmount(
+        row.historicalDirectEarnings
+      );
 
-      const directCents = Math.round(direct * 100);
-      const teamCents = Math.round(team * 100);
-      const totalCents = Math.round(total * 100);
+      const team = recordedAmount(
+        row.historicalTeamEarnings
+      );
+
+      const total = recordedAmount(
+        row.historicalTotalReferralEarnings
+      );
+
+      const directCents =
+        Math.round(direct * 100);
+
+      const teamCents =
+        Math.round(team * 100);
+
+      const totalCents =
+        Math.round(total * 100);
 
       if (
-        !Number.isSafeInteger(directCents + teamCents) ||
+        !Number.isSafeInteger(
+          directCents + teamCents
+        ) ||
         directCents + teamCents !== totalCents
-      ) return null;
+      ) {
+        return null;
+      }
 
-      return { direct, team, total };
+      return {
+        direct,
+        team,
+        total,
+      };
+
     } catch {
       return null;
     }
   }
 
   function normalizeHistoricalData(payload) {
-    const opening = payload.summary?.historicalOpeningBalance;
-    const own = historicalBreakdown(payload.summary);
+    const opening =
+      payload.summary?.historicalOpeningBalance;
+
+    const own =
+      historicalBreakdown(payload.summary);
 
     const validOwn =
       own &&
@@ -420,253 +881,310 @@
       opening.payoutEligible === null &&
       opening.payableCents === null &&
       opening.currency === "USD" &&
-      opening.directCents === Math.round(own.direct * 100) &&
-      opening.teamCents === Math.round(own.team * 100) &&
-      opening.totalCents === Math.round(own.total * 100) &&
-      ["pending_review", "reconciled"].includes(opening.reconciliationStatus);
-
-    const personal = validOwn
-      ? { ...own, reconciliationStatus: opening.reconciliationStatus }
-      : null;
+      opening.directCents ===
+        Math.round(own.direct * 100) &&
+      opening.teamCents ===
+        Math.round(own.team * 100) &&
+      opening.totalCents ===
+        Math.round(own.total * 100) &&
+      [
+        "pending_review",
+        "reconciled",
+      ].includes(
+        opening.reconciliationStatus
+      );
 
     const result = {
-      personal,
-      personalStatus: personal ? "recorded" :
-        opening?.status === "not_recorded" ? "not_recorded" : "unavailable",
+      personal: validOwn
+        ? {
+            ...own,
+
+            reconciliationStatus:
+              opening.reconciliationStatus,
+          }
+        : null,
+
+      personalStatus: validOwn
+        ? "recorded"
+        : opening?.status === "not_recorded"
+          ? "not_recorded"
+          : "unavailable",
+
       status: "unavailable",
+
       rows: [],
     };
 
     if (
-      payload.historicalLeaderboardBasis !== "legacy_opening_balance_total" ||
-      payload.historicalLeaderboardStatus !== "available" ||
-      !Array.isArray(payload.historicalLeaderboard) ||
-      payload.historicalLeaderboard.length > 10
-    ) return result;
+      payload.historicalLeaderboardStatus !==
+        "available"
+    ) {
+      return result;
+    }
 
-    const ranks = new Set();
     const rows = [];
 
-    for (const row of payload.historicalLeaderboard) {
-      const breakdown = historicalBreakdown(row);
+    for (
+      const row of payload.historicalLeaderboard
+    ) {
+      const amounts =
+        historicalBreakdown(row);
 
-      if (
-        !breakdown ||
-        row.historicalOnly !== true ||
-        row.payoutEligible !== null ||
-        !["pending_review", "reconciled"].includes(row.reconciliationStatus) ||
-        !Number.isSafeInteger(row.rank) ||
-        row.rank < 1 ||
-        ranks.has(row.rank)
-      ) return result;
+      check(
+        amounts &&
+        row.historicalOnly === true &&
+        [
+          "pending_review",
+          "reconciled",
+        ].includes(
+          row.reconciliationStatus
+        )
+      );
 
-      ranks.add(row.rank);
       rows.push({
-        ...breakdown,
         rank: row.rank,
-        name: normalizeText(row.referralName, "Member"),
-        reconciliationStatus: row.reconciliationStatus,
+
+        referralName:
+          normalizeText(
+            row.referralName,
+            "Card Leo Member"
+          ),
+
+        relationship:
+          row.relationship,
+
+        direct:
+          amounts.direct,
+
+        team:
+          amounts.team,
+
+        total:
+          amounts.total,
+
+        reconciliationStatus:
+          row.reconciliationStatus,
       });
     }
 
-    return {
-      ...result,
-      status: "available",
-      rows: rows.sort((a, b) => a.rank - b.rank),
-    };
+    result.status = "available";
+
+    result.rows = rows;
+
+    return result;
   }
 
   function historyStatusLabel(status) {
-    return status === "reconciled" ? "Reconciled" : "Pending review";
+    if (status === "pending_review") {
+      return "Pending review";
+    }
+
+    if (status === "reconciled") {
+      return "Reconciled";
+    }
+
+    if (status === "not_recorded") {
+      return "No historical earnings recorded";
+    }
+
+    return "Unavailable";
   }
 
-  function renderHistoricalSummary(history) {
-    const own = history?.personal;
 
-    setText("[data-referral-historical-direct]", money(own?.direct));
-    setText("[data-referral-historical-team]", money(own?.team));
-    setText("[data-referral-historical-total]", money(own?.total));
-    setText("[data-referral-historical-status]",
-      own ? historyStatusLabel(own.reconciliationStatus) :
-        history?.personalStatus === "not_recorded" ? "No saved opening balance" :
-        "Historical earnings unavailable");
-  }
-
-  function historicalLeaderboardMarkup(history) {
-    const personal = history?.personal;
-    const personalMarkup = personal ? `
-      <div class="tower-empty">
-        <strong>Your historical referral earnings</strong><br>
-        Direct: ${escapeHtml(money(personal.direct))} ·
-        Team: ${escapeHtml(money(personal.team))} ·
-        Total: ${escapeHtml(money(personal.total))}<br>
-        ${escapeHtml(historyStatusLabel(personal.reconciliationStatus))}
-      </div>` : "";
-
-    const rows = history?.rows || [];
-    const board = history?.status !== "available"
-      ? '<div class="tower-empty">Historical leaderboard is temporarily unavailable.</div>'
-      : rows.length ? rows.map(row => `
-        <div class="leaderboard-row">
-          <div class="leaderboard-rank">#${escapeHtml(row.rank)}</div>
-          <div class="leaderboard-member">
-            <strong>${escapeHtml(row.name)}</strong>
-            <span>Direct: ${escapeHtml(money(row.direct))} · Team: ${escapeHtml(money(row.team))}</span>
-            <span>${escapeHtml(historyStatusLabel(row.reconciliationStatus))}</span>
-          </div>
-          <div class="leaderboard-money">${escapeHtml(money(row.total))}</div>
-        </div>`).join("")
-      : '<div class="tower-empty">No historical earnings recorded.</div>';
-
-    return `
-      <section style="margin-top:18px" aria-label="Historical referral earnings">
-        <div class="tower-empty">
-          <strong>Historical Referral Earnings</strong><br>
-          Saved earnings before the ledger transition.
-        </div>
-        ${personalMarkup}
-        ${board}
-      </section>`;
-  }
+  /* ============================================================
+     COMPLETE PAYLOAD VERIFICATION
+  ============================================================ */
 
   function validatePayload(payload) {
     const e = readEntitlements(payload);
 
-    if (
-      !sessionVerified ||
-      payload.authenticated !== true ||
-      payload.member?.id !== member?.id ||
-      entitlementKeys.some(
-        (key) => e[key] !== entitlements[key]
-      ) ||
-      payload.leaderboardBasis !==
-        "recorded_direct_referral_awards"
+    check(
+      state.sessionVerified &&
+      payload.member?.id === state.member.id &&
+      e.canAccessPortal &&
+      e.canRecruit &&
+      e.membershipActive
+    );
+
+    for (const key of entitlementKeys) {
+      check(
+        e[key] === state.entitlements[key]
+      );
+    }
+
+    const network =
+      validatePrivateNetwork(payload);
+
+    const summary = payload.summary;
+
+    check(
+      isObject(summary) &&
+      summary.rewardBasis ===
+        "per_verified_monthly_payment" &&
+      summary.approvalIsDisplayOnly === true &&
+      summary.earningsIncludeHeldAwards === true &&
+      summary.payoutVerificationRequired === true
+    );
+
+    check(
+      count(summary.totalReferrals) ===
+        count(summary.approvedReferrals) +
+        count(summary.pendingReferrals)
+    );
+
+    check(
+      summary.totalReferrals ===
+        network.directCount
+    );
+
+    for (
+      const key of [
+        "earnedAmount",
+        "pendingAmount",
+        "teamEarnings",
+        "totalRecruitmentBonusEarned",
+      ]
     ) {
-      throw new Error(
-        "Referral ownership could not be verified."
-      );
+      recordedAmount(summary[key]);
     }
 
-    const s = payload.summary;
+    check(
+      summary.pendingAmount <=
+        summary.earnedAmount
+    );
 
-    if (
-      !isObject(s) ||
-      s.rewardBasis !== "per_verified_monthly_payment" ||
-      s.approvalIsDisplayOnly !== true ||
-      s.earningsIncludeHeldAwards !== true ||
-      s.payoutVerificationRequired !== true
-    ) {
-      throw new Error(
-        "Reward information could not be verified."
-      );
-    }
 
-    if (
-      count(s.totalReferrals) !==
-      count(s.approvedReferrals) +
-        count(s.pendingReferrals)
-    ) {
-      throw new Error(
-        "Referral counts could not be verified."
-      );
-    }
+    /* ----------------------------------------------------------
+       TOWER FLOOR VALIDATION
+    ---------------------------------------------------------- */
 
-    for (const key of [
-      "earnedAmount",
-      "pendingAmount",
-      "teamEarnings",
-      "totalRecruitmentBonusEarned",
-    ]) {
-      recordedAmount(s[key]);
-    }
+    check(
+      Array.isArray(payload.tower?.floors) &&
+      payload.tower.floors.length ===
+        CONFIG.maxFloors
+    );
 
-    if (s.pendingAmount > s.earnedAmount) {
-      throw new Error(
-        "Reward information could not be verified."
-      );
-    }
+    const floorNumbers = new Set();
 
-    if (
-      s.leaderboardRank != null &&
-      count(s.leaderboardRank) < 1
-    ) {
-      throw new Error(
-        "Rank could not be verified."
-      );
-    }
+    const floorMembers = new Set();
 
-    if (
-      !Array.isArray(payload.referrals) ||
-      payload.referrals.length !== s.totalReferrals ||
-      !Array.isArray(payload.leaderboard) ||
-      !Array.isArray(payload.tower?.floors) ||
-      payload.tower.floors.length !== CONFIG.maxFloors
-    ) {
-      throw new Error(
-        "Referral records could not be verified."
-      );
-    }
+    const directById = new Map(
+      payload.referrals.map(
+        referral => [
+          referral.id,
+          referral,
+        ]
+      )
+    );
 
-    const ids = new Set();
-
-    for (const row of payload.referrals) {
-      if (
-        !row.id ||
-        row.id === member.id ||
-        ids.has(row.id) ||
-        row.rewardAmountAvailable !== false ||
-        row.approvalIsDisplayOnly !== true
-      ) {
-        throw new Error(
-          "Referral records could not be verified."
+    const floors = payload.tower.floors.map(
+      floor => {
+        check(
+          Number.isInteger(floor.floor) &&
+          floor.floor >= 1 &&
+          floor.floor <= CONFIG.maxFloors &&
+          !floorNumbers.has(floor.floor) &&
+          typeof floor.filled === "boolean"
         );
-      }
 
-      ids.add(row.id);
-    }
+        floorNumbers.add(floor.floor);
 
-    const floors = new Set();
+        if (!floor.filled) {
+          return {
+            floor: floor.floor,
+            filled: false,
+            state: "empty",
+            label: "Open floor",
+          };
+        }
 
-    for (const floor of payload.tower.floors) {
-      if (
-        !Number.isInteger(floor.floor) ||
-        floor.floor < 1 ||
-        floor.floor > CONFIG.maxFloors ||
-        floors.has(floor.floor) ||
-        typeof floor.filled !== "boolean" ||
-        (
-          floor.filled &&
-          !ids.has(floor.referral?.id)
-        )
-      ) {
-        throw new Error(
-          "Tower floors could not be verified."
+        const id = floor.referral?.id;
+
+        check(
+          network.directIds.has(id) &&
+          !floorMembers.has(id)
         );
+
+        floorMembers.add(id);
+
+        const referral =
+          directById.get(id);
+
+        return {
+          floor: floor.floor,
+
+          filled: true,
+
+          state:
+            floor.state === "pending"
+              ? "pending"
+              : floor.state === "closed"
+                ? "closed"
+                : "registered",
+
+          label: normalizeText(
+            referral.name,
+            "New Member"
+          ),
+        };
       }
+    );
 
-      floors.add(floor.floor);
-    }
 
-    const ranks = new Set();
+    /* ----------------------------------------------------------
+       VERIFIED CURRENT LEADERBOARD
+    ---------------------------------------------------------- */
 
-    for (const row of payload.leaderboard) {
-      if (
-        count(row.rank) < 1 ||
-        ranks.has(row.rank) ||
-        count(row.totalReferrals) !==
-          count(row.approvedReferrals) +
-            count(row.pendingReferrals) ||
-        recordedAmount(row.pendingAmount) >
-          recordedAmount(row.earnedAmount) ||
-        row.earningsIncludeHeldAwards !== true
-      ) {
-        throw new Error(
-          "Leaderboard records could not be verified."
+    const leaderboard =
+      payload.leaderboard.map(row => {
+        check(
+          count(row.totalReferrals) ===
+            count(row.approvedReferrals) +
+            count(row.pendingReferrals)
         );
-      }
 
-      ranks.add(row.rank);
-    }
+        check(
+          recordedAmount(row.pendingAmount) <=
+            recordedAmount(row.earnedAmount)
+        );
+
+        check(
+          row.earningsIncludeHeldAwards === true
+        );
+
+        return {
+          rank: row.rank,
+
+          referralName:
+            normalizeText(
+              row.referralName,
+              "Card Leo Member"
+            ),
+
+          relationship:
+            row.relationship,
+
+          totalReferrals:
+            row.totalReferrals,
+
+          approvedReferrals:
+            row.approvedReferrals,
+
+          pendingReferrals:
+            row.pendingReferrals,
+
+          earnedAmount:
+            row.earnedAmount,
+
+          pendingAmount:
+            row.pendingAmount,
+        };
+      });
+
+
+    /* ----------------------------------------------------------
+       VERIFIED DISPLAY DATA
+    ---------------------------------------------------------- */
 
     const safe = {
       member: {
@@ -681,23 +1199,80 @@
           payload.member.referralCode
         ),
 
-        referralLink: validatedReferralLink(payload),
+        referralLink:
+          validatedReferralLink(payload),
       },
 
-      entitlements: { ...e },
-      summary: { ...s },
+      entitlements: {
+        ...e,
+      },
+
+      summary: {
+        ...summary,
+
+        // Never display the old company-wide ranking.
+        leaderboardRank: null,
+      },
 
       recruitmentBonus:
         payload.recruitmentBonus || null,
 
-      tower: {
-        floors: payload.tower.floors,
+      network: {
+        directCount:
+          network.directCount,
+
+        teamCount:
+          network.teamCount,
+
+        totalCount:
+          network.totalCount,
       },
 
-      referrals: payload.referrals,
-      leaderboard: payload.leaderboard,
-      leaderboardBasis: payload.leaderboardBasis,
-      historical: normalizeHistoricalData(payload),
+      tower: {
+        floors,
+      },
+
+      referrals:
+        payload.referrals.map(row => ({
+          id: row.id,
+
+          name: normalizeText(
+            row.name,
+            "New Member"
+          ),
+
+          statusLabel: normalizeText(
+            row.statusLabel,
+            "Registered"
+          ),
+
+          relationship: "direct",
+        })),
+
+      teamReferrals:
+        payload.teamReferrals.map(row => ({
+          id: row.id,
+
+          name: normalizeText(
+            row.name,
+            "New Member"
+          ),
+
+          statusLabel: normalizeText(
+            row.statusLabel,
+            "Registered"
+          ),
+
+          relationship: "team",
+        })),
+
+      leaderboard,
+
+      leaderboardScope:
+        CONFIG.privateScope,
+
+      historical:
+        normalizeHistoricalData(payload),
     };
 
     verifiedPayloads.add(safe);
@@ -705,43 +1280,54 @@
     return safe;
   }
 
-  function setText(selector, value) {
-    document.querySelectorAll(selector).forEach(
-      (node) => {
-        node.textContent = normalizeText(value);
-      }
+
+  /* ============================================================
+     PERSONAL HISTORICAL EARNINGS
+  ============================================================ */
+
+  function renderHistoricalSummary(history) {
+    const personal = history.personal;
+
+    setText(
+      "[data-referral-historical-direct]",
+      personal ? money(personal.direct) : "—"
+    );
+
+    setText(
+      "[data-referral-historical-team]",
+      personal ? money(personal.team) : "—"
+    );
+
+    setText(
+      "[data-referral-historical-total]",
+      personal ? money(personal.total) : "—"
+    );
+
+    setText(
+      "[data-referral-historical-status]",
+
+      historyStatusLabel(
+        personal?.reconciliationStatus ||
+        history.personalStatus
+      )
     );
   }
 
-  function setStatus(message, type = "info") {
-    document
-      .querySelectorAll("[data-referral-tower-status]")
-      .forEach((node) => {
-        node.hidden = !message;
-        node.textContent = message || "";
-        node.dataset.state = message ? type : "";
-      });
-  }
 
-  function getFloorClass(floor) {
-    if (!floor.filled) return "tower-floor empty";
-
-    if (floor.state === "closed") {
-      return "tower-floor closed";
-    }
-
-    if (floor.state === "pending") {
-      return "tower-floor pending";
-    }
-
-    // Registration and signup approval do not establish an earned reward.
-    return "tower-floor registered";
-  }
+  /* ============================================================
+     MEMBER SUMMARY
+  ============================================================ */
 
   function renderSummary(payload) {
     const summary = payload.summary;
 
-    renderHistoricalSummary(payload.historical);
+    const network = payload.network;
+
+    const e = payload.entitlements;
+
+    renderHistoricalSummary(
+      payload.historical
+    );
 
     setText(
       "[data-referral-member-name]",
@@ -764,6 +1350,21 @@
     );
 
     setText(
+      "[data-referral-direct-count]",
+      network.directCount
+    );
+
+    setText(
+      "[data-referral-team-count]",
+      network.teamCount
+    );
+
+    setText(
+      "[data-referral-network-count]",
+      network.totalCount
+    );
+
+    setText(
       "[data-referral-earned]",
       money(summary.earnedAmount)
     );
@@ -780,345 +1381,941 @@
 
     setText(
       "[data-referral-bonus-earned]",
-      money(summary.totalRecruitmentBonusEarned)
+      money(
+        summary.totalRecruitmentBonusEarned
+      )
     );
 
     setText(
       "[data-referral-rank]",
-      summary.leaderboardRank
-        ? `#${summary.leaderboardRank}`
-        : "Unranked"
+      "Private network"
     );
 
-    const bonus = payload.recruitmentBonus;
-    const qualified = bonus?.qualifyingPersonalRecruits;
+
+    /* ----------------------------------------------------------
+       TEAM-BUILDING BONUS
+    ---------------------------------------------------------- */
+
+    const bonus =
+      payload.recruitmentBonus;
+
+    const qualified =
+      bonus?.qualifyingPersonalRecruits;
 
     const bonusVerified =
-      bonus?.memberId === member.id &&
-      bonus.qualificationPolicyReady === true &&
+      bonus?.memberId === payload.member.id &&
+      bonus?.qualificationPolicyReady === true &&
       Number.isSafeInteger(qualified) &&
       qualified >= 0 &&
-      qualified === summary.qualifyingPersonalRecruits;
+      qualified ===
+        summary.qualifyingPersonalRecruits;
 
-    setText(
-      "[data-referral-next]",
-      bonusVerified
-        ? `${10 - (qualified % 10)} qualifying personal recruits to the next $100 milestone (${(Math.floor(qualified / 10) + 1) * 10} total). Only recorded awards are earnings.`
-        : "Recruitment bonus qualification is awaiting verification. Signup approval alone does not confirm a bonus."
-    );
+    if (bonusVerified) {
+      const remaining =
+        CONFIG.bonusMilestone -
+        (
+          qualified %
+          CONFIG.bonusMilestone
+        );
 
-    setText(
-      "[data-referral-earnings-basis]",
-      "Recorded direct rewards, including held awards. Held amounts are part of earned rewards, not an additional balance or confirmed payout."
-    );
+      const next =
+        qualified + remaining;
 
-    setText(
-      "[data-referral-membership]",
-      entitlements.membershipType === "founder"
-        ? `Lifetime Founder · ${entitlements.founderState} · Seat ${entitlements.founderSeatNumber} of 100. No regular $25 enrollment or $20 monthly charge. Founders may recruit.`
-        : "Active regular membership. Recruiting rewards require verified qualifying payments."
-    );
+      setText(
+        "[data-referral-next]",
 
-    setText(
-      "[data-referral-pool-info]",
-      "The shared founder pool receives $2 from each paid $20 membership. Founder distributions occur every three months; contributions are not personal earnings."
-    );
+        `${qualified} qualifying personal recruits. ` +
+        `${remaining} more until your next ` +
+        `$${CONFIG.bonusAmount} team-building milestone ` +
+        `(${next} total). ` +
+        "Eligible bonuses are paid every three months."
+      );
 
-    document
-      .querySelectorAll("[data-referral-link]")
-      .forEach((node) => {
-        node.value = payload.member.referralLink;
-        node.textContent = payload.member.referralLink;
-      });
+    } else {
+      setText(
+        "[data-referral-next]",
 
-    document
-      .querySelectorAll("[data-referral-copy]")
-      .forEach((button) => {
-        button.disabled = !payload.member.referralLink;
-      });
-  }
-
-  function renderTower(payload) {
-    const container = document.querySelector(
-      "[data-referral-tower-floors]"
-    );
-
-    if (!container) return;
-
-    const floors = [...payload.tower.floors].sort(
-      (a, b) => b.floor - a.floor
-    );
-
-    container.innerHTML = floors
-      .map(
-        (floor) => `
-          <div
-            class="${getFloorClass(floor)}"
-            title="${escapeHtml(floor.label || "Open floor")}"
-          >
-            <span class="tower-floor-number">${escapeHtml(floor.floor)}</span>
-
-            <span class="tower-floor-name">
-              ${escapeHtml(floor.label || "Open floor")}
-            </span>
-
-            <span class="tower-floor-money">
-              ${floor.filled ? "Not itemized" : "—"}
-            </span>
-          </div>
-        `
-      )
-      .join("");
-  }
-
-  function renderLeaderboard(payload) {
-    const container = document.querySelector(
-      "[data-referral-leaderboard]"
-    );
-
-    if (!container) return;
-
-    const rows = payload.leaderboard;
-
-    container.innerHTML = rows.length
-      ? `
-          <div class="tower-empty">
-            Ranked by recorded direct rewards, including held awards.
-            These amounts do not confirm payout eligibility.
-          </div>
-        ` +
-        rows
-          .map(
-            (row) => `
-              <div class="leaderboard-row">
-                <div class="leaderboard-rank">
-                  #${escapeHtml(row.rank)}
-                </div>
-
-                <div class="leaderboard-member">
-                  <strong>
-                    ${escapeHtml(row.referralName || "Member")}
-                  </strong>
-
-                  <span>
-                    ${escapeHtml(row.totalReferrals)} referrals
-                    •
-                    ${escapeHtml(row.approvedReferrals)} approved
-                  </span>
-
-                  <span>
-                    Recorded direct rewards • includes held awards
-                  </span>
-                </div>
-
-                <div class="leaderboard-money">
-                  ${escapeHtml(money(row.earnedAmount))}
-                </div>
-              </div>
-            `
-          )
-          .join("")
-      : `
-          <div class="tower-empty">
-            No recorded leaderboard activity yet.
-          </div>
-        `;
-
-    container.innerHTML += historicalLeaderboardMarkup(payload.historical);
-  }
-
-  function renderRecentReferrals(payload) {
-    const container = document.querySelector(
-      "[data-referral-recent]"
-    );
-
-    if (!container) return;
-
-    container.innerHTML = payload.referrals.length
-      ? payload.referrals
-          .slice(0, 8)
-          .map(
-            (referral) => `
-              <div class="recent-referral-row">
-                <div>
-                  <strong>
-                    ${escapeHtml(referral.name || "New Member")}
-                  </strong>
-
-                  <span>
-                    ${escapeHtml(referral.statusLabel || "Registered")}
-                  </span>
-                </div>
-
-                <div class="recent-referral-money">
-                  Reward not itemized
-                </div>
-              </div>
-            `
-          )
-          .join("")
-      : `
-          <div class="tower-empty">
-            No personal referrals recorded yet.
-            Your referral team stays saved when a payment is missed.
-          </div>
-        `;
-  }
-
-  function render(payload) {
-    if (
-      !verifiedPayloads.has(payload) ||
-      !sessionVerified ||
-      payload.member.id !== member?.id
-    ) {
-      throw new Error(
-        "Reload to verify current referral records."
+        "Recruit 10 qualifying new members to reach a " +
+        "$100 team-building bonus milestone. " +
+        "Qualification is verified separately. " +
+        "Eligible bonuses are paid every three months."
       );
     }
 
-    state.payload = payload;
+
+    /* ----------------------------------------------------------
+       REWARD INFORMATION
+    ---------------------------------------------------------- */
+
+    setText(
+      "[data-referral-earnings-basis]",
+
+      "$7 direct referral rewards and $1 team referral " +
+      "rewards are based on qualifying membership payments. " +
+      "Recorded earnings include held rewards. " +
+      "Payout eligibility is verified separately."
+    );
+
+
+    /* ----------------------------------------------------------
+       MEMBERSHIP INFORMATION
+    ---------------------------------------------------------- */
+
+    if (e.membershipType === "founder") {
+      setText(
+        "[data-referral-membership]",
+
+        `Lifetime Founder · ${e.founderState} · ` +
+        `Seat ${e.founderSeatNumber} of 100. ` +
+        "No additional activation fee or monthly " +
+        "membership charge. Founders can recruit " +
+        "and earn qualifying referral rewards."
+      );
+
+    } else {
+      setText(
+        "[data-referral-membership]",
+
+        "Active regular membership · " +
+        "$25 one-time activation fee · " +
+        "$20 monthly membership."
+      );
+    }
+
+    setText(
+      "[data-referral-pool-info]",
+
+      "The Founder company-building pool receives " +
+      "$2 from every qualifying $20 monthly membership " +
+      "payment. Eligible Founder distributions are " +
+      "paid every three months, subject to program rules."
+    );
+
+
+    /* ----------------------------------------------------------
+       PERSONAL REFERRAL LINK
+    ---------------------------------------------------------- */
+
+    selectAll(
+      "[data-referral-link]"
+    ).forEach(element => {
+      const link =
+        payload.member.referralLink;
+
+      if ("value" in element) {
+        element.value = link;
+
+      } else {
+        element.textContent = link;
+      }
+
+      if (element.tagName === "A") {
+        if (link) {
+          element.href = link;
+        } else {
+          element.removeAttribute("href");
+        }
+      }
+    });
+
+    selectAll(
+      "[data-referral-copy]"
+    ).forEach(button => {
+      button.disabled =
+        !payload.member.referralLink;
+    });
+  }
+
+
+  /* ============================================================
+     REFERRAL TOWER FLOOR DISPLAY
+  ============================================================ */
+
+  function getFloorClass(floor) {
+    if (!floor.filled) {
+      return "tower-floor empty";
+    }
+
+    if (floor.state === "closed") {
+      return "tower-floor closed";
+    }
+
+    if (floor.state === "pending") {
+      return "tower-floor pending";
+    }
+
+    return "tower-floor registered";
+  }
+
+  function renderTower(payload) {
+    const floors = [
+      ...payload.tower.floors,
+    ].sort(
+      (a, b) => b.floor - a.floor
+    );
+
+    selectAll(
+      "[data-referral-tower-floors]"
+    ).forEach(container => {
+      const fragment =
+        document.createDocumentFragment();
+
+      for (const floor of floors) {
+        const row = createNode(
+          "div",
+          getFloorClass(floor)
+        );
+
+        row.title = floor.label;
+
+        row.append(
+          createNode(
+            "span",
+            "tower-floor-number",
+            floor.floor
+          ),
+
+          createNode(
+            "span",
+            "tower-floor-name",
+            floor.label
+          ),
+
+          createNode(
+            "span",
+            "tower-floor-money",
+
+            !floor.filled
+              ? "Open"
+              : floor.state === "pending"
+                ? "Pending"
+                : floor.state === "closed"
+                  ? "Closed"
+                  : "Registered"
+          )
+        );
+
+        fragment.append(row);
+      }
+
+      container.replaceChildren(fragment);
+    });
+  }
+
+
+  /* ============================================================
+     EMPTY PRIVATE NETWORK
+  ============================================================ */
+
+  function createEmptyNetwork() {
+    const box = createNode(
+      "div",
+      "tower-empty private-network-empty"
+    );
+
+    box.append(
+      createNode(
+        "div",
+        "private-network-icon",
+        "♛"
+      ),
+
+      createNode(
+        "h3",
+        "private-network-title",
+        "Start Building Your Team"
+      ),
+
+      createNode(
+        "p",
+        "private-network-description",
+
+        "Your referral network is empty. " +
+        "Share your personal referral link " +
+        "to invite your first member."
+      )
+    );
+
+    return box;
+  }
+
+
+  /* ============================================================
+     PRIVATE CURRENT LEADERBOARD ROW
+  ============================================================ */
+
+  function createLeaderboardRow(row) {
+    const line = createNode(
+      "div",
+      "leaderboard-row"
+    );
+
+    const rank = createNode(
+      "span",
+      "leaderboard-rank",
+      `#${row.rank}`
+    );
+
+    const details = createNode(
+      "div",
+      "leaderboard-member"
+    );
+
+    const avatar = createNode(
+      "span",
+      "leaderboard-avatar",
+      initials(row.referralName)
+    );
+
+    const identity = createNode(
+      "div",
+      "leaderboard-identity"
+    );
+
+    identity.append(
+      createNode(
+        "strong",
+        "leaderboard-name",
+        row.referralName
+      ),
+
+      createNode(
+        "span",
+        "leaderboard-relationship",
+
+        row.relationship === "direct"
+          ? "Direct Referral"
+          : "Team Referral"
+      ),
+
+      createNode(
+        "span",
+        "leaderboard-detail",
+
+        `${row.approvedReferrals} qualified · ` +
+        `${row.pendingReferrals} pending`
+      )
+    );
+
+    details.append(
+      avatar,
+      identity
+    );
+
+    const earnings = createNode(
+      "div",
+      "leaderboard-money",
+      money(row.earnedAmount)
+    );
+
+    if (row.pendingAmount > 0) {
+      earnings.append(
+        createNode(
+          "small",
+          "leaderboard-held",
+
+          `${money(row.pendingAmount)} held`
+        )
+      );
+    }
+
+    line.append(
+      rank,
+      details,
+      earnings
+    );
+
+    return line;
+  }
+
+
+  /* ============================================================
+     PRIVATE HISTORICAL LEADERBOARD
+  ============================================================ */
+
+  function createHistoricalLeaderboard(
+    history
+  ) {
+    const section = createNode(
+      "section",
+      "private-historical-section"
+    );
+
+    section.append(
+      createNode(
+        "h3",
+        "private-network-title",
+        "Historical Referral Earnings"
+      ),
+
+      createNode(
+        "p",
+        "private-network-description",
+
+        "Historical earnings recorded for your " +
+        "direct and second-level referral network."
+      )
+    );
+
+    for (const row of history.rows) {
+      const line = createNode(
+        "div",
+        "leaderboard-row historical-row"
+      );
+
+      const identity = createNode(
+        "div",
+        "leaderboard-identity"
+      );
+
+      identity.append(
+        createNode(
+          "strong",
+          "leaderboard-name",
+          row.referralName
+        ),
+
+        createNode(
+          "span",
+          "leaderboard-relationship",
+
+          row.relationship === "direct"
+            ? "Direct Referral"
+            : "Team Referral"
+        ),
+
+        createNode(
+          "span",
+          "leaderboard-detail",
+
+          `Direct ${money(row.direct)} · ` +
+          `Team ${money(row.team)}`
+        )
+      );
+
+      const total = createNode(
+        "div",
+        "leaderboard-money",
+        money(row.total)
+      );
+
+      total.append(
+        createNode(
+          "small",
+          "leaderboard-held",
+
+          historyStatusLabel(
+            row.reconciliationStatus
+          )
+        )
+      );
+
+      line.append(
+        createNode(
+          "span",
+          "leaderboard-rank",
+          `#${row.rank}`
+        ),
+
+        identity,
+
+        total
+      );
+
+      section.append(line);
+    }
+
+    return section;
+  }
+
+
+  /* ============================================================
+     PRIVATE LEADERBOARD RENDERER
+  ============================================================ */
+
+  function renderLeaderboard(payload) {
+    check(
+      verifiedPayloads.has(payload) &&
+      payload.member.id === state.member?.id &&
+      payload.leaderboardScope ===
+        CONFIG.privateScope
+    );
+
+    selectAll(
+      "[data-referral-leaderboard]"
+    ).forEach(container => {
+      container.replaceChildren();
+
+      const fragment =
+        document.createDocumentFragment();
+
+      const network = payload.network;
+
+      if (network.totalCount === 0) {
+        fragment.append(
+          createEmptyNetwork()
+        );
+
+        container.replaceChildren(fragment);
+
+        return;
+      }
+
+      const summary = createNode(
+        "div",
+        "private-network-summary"
+      );
+
+      summary.append(
+        createNode(
+          "span",
+          "private-network-count",
+
+          `${network.directCount} Direct`
+        ),
+
+        createNode(
+          "span",
+          "private-network-count",
+
+          `${network.teamCount} Team`
+        ),
+
+        createNode(
+          "span",
+          "private-network-count",
+
+          `${network.totalCount} Total`
+        )
+      );
+
+      fragment.append(summary);
+
+      if (payload.leaderboard.length) {
+        for (const row of payload.leaderboard) {
+          fragment.append(
+            createLeaderboardRow(row)
+          );
+        }
+
+      } else {
+        fragment.append(
+          createNode(
+            "div",
+            "tower-empty",
+            "No recorded referral rewards yet."
+          )
+        );
+      }
+
+      if (
+        payload.historical.status === "available" &&
+        payload.historical.rows.length > 0
+      ) {
+        fragment.append(
+          createHistoricalLeaderboard(
+            payload.historical
+          )
+        );
+      }
+
+      container.replaceChildren(fragment);
+    });
+
+
+    /* ----------------------------------------------------------
+       HIDE VIEW ALL WHEN NETWORK IS EMPTY
+    ---------------------------------------------------------- */
+
+    selectAll(
+      "[data-referral-view-all]"
+    ).forEach(element => {
+      element.hidden =
+        payload.network.totalCount === 0;
+    });
+  }
+
+
+  /* ============================================================
+     RECENT PERSONAL REFERRALS
+  ============================================================ */
+
+  function renderRecentReferrals(payload) {
+    check(
+      verifiedPayloads.has(payload)
+    );
+
+    selectAll(
+      "[data-referral-recent]"
+    ).forEach(container => {
+      const fragment =
+        document.createDocumentFragment();
+
+      if (!payload.referrals.length) {
+        fragment.append(
+          createNode(
+            "div",
+            "tower-empty",
+            "No personal referrals recorded yet."
+          )
+        );
+
+        container.replaceChildren(fragment);
+
+        return;
+      }
+
+      for (
+        const referral of
+        payload.referrals.slice(0, 8)
+      ) {
+        const row = createNode(
+          "div",
+          "recent-referral-row"
+        );
+
+        const details = createNode("div");
+
+        details.append(
+          createNode(
+            "strong",
+            "",
+            referral.name
+          ),
+
+          createNode(
+            "span",
+            "leaderboard-detail",
+            referral.statusLabel
+          )
+        );
+
+        row.append(
+          details,
+
+          createNode(
+            "div",
+            "recent-referral-money",
+            "Reward not itemized"
+          )
+        );
+
+        fragment.append(row);
+      }
+
+      container.replaceChildren(fragment);
+    });
+  }
+
+
+  /* ============================================================
+     COMPLETE PRIVATE RENDER
+  ============================================================ */
+
+  function render(payload) {
+    check(
+      verifiedPayloads.has(payload) &&
+      state.sessionVerified &&
+      payload.member.id === state.member?.id
+    );
 
     renderSummary(payload);
+
     renderTower(payload);
+
     renderLeaderboard(payload);
+
     renderRecentReferrals(payload);
+
+    state.payload = payload;
   }
 
-  function clearDisplay(
-    message =
-      "Referral information could not be verified. Please refresh."
-  ) {
+
+  /* ============================================================
+     CLEAR PRIVATE MEMBER INFORMATION
+  ============================================================ */
+
+  function clearDisplay(message = "") {
     state.payload = null;
 
-    renderHistoricalSummary(null);
+    const fields = [
+      "member-name",
+      "total",
+      "approved",
+      "pending",
+      "direct-count",
+      "team-count",
+      "network-count",
+      "earned",
+      "pending-money",
+      "team-earned",
+      "bonus-earned",
+      "historical-direct",
+      "historical-team",
+      "historical-total",
+      "historical-status",
+      "rank",
+      "next",
+      "membership",
+      "pool-info",
+      "earnings-basis",
+    ];
 
-    setText(
-      "[data-referral-total], [data-referral-approved], [data-referral-pending], [data-referral-earned], [data-referral-pending-money], [data-referral-team-earned], [data-referral-bonus-earned], [data-referral-rank]",
-      "—"
-    );
+    for (const field of fields) {
+      setText(
+        `[data-referral-${field}]`,
+        "—"
+      );
+    }
 
-    setText(
-      "[data-referral-member-name], [data-referral-membership], [data-referral-earnings-basis], [data-referral-pool-info]",
-      "Verification required"
-    );
+    selectAll(
+      "[data-referral-link]"
+    ).forEach(element => {
+      if ("value" in element) {
+        element.value = "";
+      }
 
-    setText(
-      "[data-referral-next]",
-      "Recruitment bonus qualification is awaiting verification."
-    );
+      if (element.tagName === "A") {
+        element.removeAttribute("href");
+      }
 
-    setText(
-      "[data-referral-tower-floors], [data-referral-leaderboard], [data-referral-recent]",
-      message
-    );
+      if (
+        element.tagName !== "INPUT" &&
+        element.tagName !== "TEXTAREA"
+      ) {
+        element.textContent = "";
+      }
+    });
 
-    document
-      .querySelectorAll("[data-referral-link]")
-      .forEach((node) => {
-        node.value = "";
-        node.textContent = "";
+    selectAll(
+      "[data-referral-copy]"
+    ).forEach(button => {
+      button.disabled = true;
+    });
+
+    selectAll(
+      "[data-referral-view-all]"
+    ).forEach(element => {
+      element.hidden = true;
+    });
+
+    for (
+      const selector of [
+        "[data-referral-tower-floors]",
+        "[data-referral-leaderboard]",
+        "[data-referral-recent]",
+      ]
+    ) {
+      selectAll(selector).forEach(container => {
+        container.replaceChildren();
+
+        if (message) {
+          container.append(
+            createNode(
+              "div",
+              "tower-empty",
+              message
+            )
+          );
+        }
       });
-
-    document
-      .querySelectorAll("[data-referral-copy]")
-      .forEach((button) => {
-        button.disabled = true;
-      });
+    }
   }
 
+  function invalidateSession() {
+    state.generation++;
+
+    state.controller?.abort();
+
+    state.controller = null;
+
+    state.member = null;
+
+    state.entitlements = null;
+
+    state.sessionVerified = false;
+
+    state.loading = false;
+
+    loadingPromise = null;
+
+    clearDisplay();
+
+    setRefreshDisabled(false);
+
+    setStatus("");
+  }
+
+
+  /* ============================================================
+     COPY PERSONAL REFERRAL LINK
+  ============================================================ */
+
   async function copyReferralLink() {
-    if (copying) return;
-
-    const link = state.payload?.member?.referralLink;
-
     if (
-      !sessionVerified ||
-      !entitlements?.canRecruit ||
-      !link
+      copying ||
+      state.loading ||
+      !state.sessionVerified ||
+      !state.payload ||
+      !verifiedPayloads.has(state.payload) ||
+      state.payload.member.id !== state.member?.id
     ) {
+      return false;
+    }
+
+    const link =
+      state.payload.member.referralLink;
+
+    const generation =
+      state.generation;
+
+    if (!link) {
       setStatus(
-        "Referral link is not available yet. Refresh to verify your membership.",
-        "error"
+        "Your referral link is unavailable.",
+        "warning"
       );
-      return;
+
+      return false;
     }
 
     copying = true;
 
     try {
-      try {
-        if (!navigator.clipboard?.writeText) {
-          throw new Error("Clipboard unavailable");
-        }
+      let copied = false;
 
-        await navigator.clipboard.writeText(link);
-      } catch {
-        const field = document.createElement("textarea");
-
-        field.value = link;
-        field.readOnly = true;
-        field.style.position = "fixed";
-        field.style.opacity = "0";
-
-        const previous = document.activeElement;
-
+      if (
+        navigator.clipboard &&
+        window.isSecureContext
+      ) {
         try {
-          document.body.appendChild(field);
-          field.select();
+          await navigator.clipboard.writeText(
+            link
+          );
 
-          if (document.execCommand("copy") !== true) {
-            throw new Error("Copy not confirmed");
-          }
-        } finally {
-          field.remove();
-          previous?.focus?.();
+          copied = true;
+
+        } catch {
+          // Attempt manual browser fallback.
         }
       }
 
-      setStatus("Referral link copied.", "success");
+      if (
+        !copied &&
+        currentRequest(generation)
+      ) {
+        const field =
+          document.createElement("textarea");
+
+        field.value = link;
+
+        field.readOnly = true;
+
+        field.style.position = "fixed";
+
+        field.style.left = "-9999px";
+
+        document.body.append(field);
+
+        try {
+          field.select();
+
+          copied =
+            document.execCommand("copy");
+
+        } finally {
+          field.remove();
+        }
+      }
+
+      check(copied);
+
+      if (currentRequest(generation)) {
+        setStatus(
+          "Your personal referral link has been copied.",
+          "success"
+        );
+      }
+
+      return true;
+
     } catch {
-      setStatus(
-        "Copy failed. Highlight and copy the verified referral link manually.",
-        "error"
-      );
+      if (currentRequest(generation)) {
+        setStatus(
+          "Unable to copy automatically. Select your referral link and copy it manually.",
+          "warning"
+        );
+      }
+
+      return false;
+
     } finally {
       copying = false;
     }
   }
 
+
+  /* ============================================================
+     LOAD VERIFIED PRIVATE REFERRAL TOWER
+  ============================================================ */
+
   async function loadTower() {
     if (loadingPromise || redirecting) {
-      return loadingPromise;
+      return loadingPromise || false;
     }
 
-    loadingPromise = (async () => {
-      state.loading = true;
+    state.controller?.abort();
 
-      sessionVerified = false;
-      member = null;
-      entitlements = null;
+    const controller =
+      new AbortController();
 
-      clearDisplay("Checking verified referral records…");
+    state.controller = controller;
 
-      setStatus(
-        "Loading your referral tower…",
-        "info"
-      );
+    const generation =
+      ++state.generation;
 
-      document
-        .querySelectorAll("[data-referral-tower-refresh]")
-        .forEach((button) => {
-          button.disabled = true;
-        });
+    state.loading = true;
 
+    state.sessionVerified = false;
+
+    state.member = null;
+
+    state.entitlements = null;
+
+    clearDisplay(
+      "Checking your private referral records…"
+    );
+
+    setStatus(
+      "Loading your referral network…",
+      "info"
+    );
+
+    setRefreshDisabled(true);
+
+    const request = (async () => {
       try {
-        const eligible = await loadSession();
+        const eligible = await loadSession(
+          generation,
+          controller.signal
+        );
+
+        if (!currentRequest(generation)) {
+          return false;
+        }
 
         if (!eligible) {
+          clearDisplay(
+            "An active membership is required."
+          );
+
           setStatus(
-            entitlements.membershipType === "founder"
-              ? "Your founder membership needs review. Regular enrollment and monthly charges do not apply. Your referral team remains saved."
+            state.entitlements?.membershipType ===
+              "founder"
+
+              ? "Your Founder membership needs review. Regular activation and monthly charges do not apply. Your referral team remains saved."
+
               : "Your membership needs review before recruiting is available. Your referral team remains saved.",
+
             "warning"
           );
 
@@ -1126,424 +2323,529 @@
         }
 
         const payload = await fetchJson(
-          CONFIG.endpoint
+          CONFIG.endpoint,
+          controller.signal
         );
 
-        render(validatePayload(payload));
-
-        setStatus(
-          "Referral tower verified. Signup approvals are not earnings; recorded direct rewards include held awards. Payout eligibility is checked separately.",
-          "success"
-        );
-
-        return true;
-      } catch (error) {
-        clearDisplay();
-        sessionVerified = false;
-
-        if (error.status === 401) {
-          await redirectIfSessionEnded();
+        if (!currentRequest(generation)) {
+          return false;
         }
 
-        setStatus(
-          error.status === 403
-            ? "Referral access needs review. Your team remains saved. Refresh your membership or contact support."
-            : "Referral information is temporarily unavailable. Please refresh; your saved records have not been changed.",
-          "error"
+        const verified =
+          validatePayload(payload);
+
+        if (!currentRequest(generation)) {
+          return false;
+        }
+
+        render(verified);
+
+        if (
+          verified.network.totalCount === 0
+        ) {
+          setStatus(
+            "Your private referral network is ready. Invite your first member to get started.",
+            "info"
+          );
+
+        } else {
+          setStatus(
+            "Your private referral network is up to date. Recorded rewards include held awards. Payout eligibility is verified separately.",
+            "success"
+          );
+        }
+
+        return true;
+
+      } catch (error) {
+        if (!currentRequest(generation)) {
+          return false;
+        }
+
+        clearDisplay(
+          "Your private referral information is temporarily unavailable."
         );
 
-        return false;
-      } finally {
-        state.loading = false;
+        state.sessionVerified = false;
 
-        document
-          .querySelectorAll("[data-referral-tower-refresh]")
-          .forEach((button) => {
-            button.disabled = false;
-          });
+        state.member = null;
+
+        state.entitlements = null;
+
+        if (error.status === 401) {
+          await redirectIfSessionEnded(
+            generation
+          );
+        }
+
+        if (currentRequest(generation)) {
+          setStatus(
+            error.status === 403
+
+              ? "Referral access requires membership verification. Your saved team has not changed."
+
+              : "Your private referral information could not be verified. Please refresh or contact support.",
+
+            "error"
+          );
+        }
+
+        return false;
+
+      } finally {
+        if (currentRequest(generation)) {
+          state.loading = false;
+
+          setRefreshDisabled(false);
+        }
       }
     })();
 
+    loadingPromise = request;
+
     try {
-      return await loadingPromise;
+      return await request;
+
     } finally {
-      loadingPromise = null;
+      if (loadingPromise === request) {
+        loadingPromise = null;
+      }
     }
   }
+
+
+  /* ============================================================
+     BLACK AND GOLD RESPONSIVE STYLING
+  ============================================================ */
 
   function injectStyles() {
     if (
       document.getElementById(
-        "cardleo-referral-tower-styles"
+        "cardleo-referral-tower-v86"
       )
     ) {
       return;
     }
 
-    const style = document.createElement("style");
+    const style =
+      document.createElement("style");
 
-    style.id = "cardleo-referral-tower-styles";
+    style.id =
+      "cardleo-referral-tower-v86";
 
     style.textContent = `
-      .referral-tower-section {
-        margin: 0 0 22px;
-      }
+      [data-referral-tower-floors],
+      [data-referral-leaderboard],
+      [data-referral-recent] {
+        --clr-gold: #edc86c;
+        --clr-gold-light: #ffe6a1;
+        --clr-white: #f7f4eb;
+        --clr-muted: #b8b5ac;
+        --clr-green: #62e99a;
+        --clr-border: rgba(237, 200, 108, 0.19);
 
-      .referral-tower-shell {
-        display: grid;
-        grid-template-columns: 0.95fr 1.05fr;
-        gap: 22px;
-        align-items: stretch;
-      }
-
-      .referral-tower-card,
-      .referral-board-card {
-        position: relative;
-        border: 1px solid rgba(255,255,255,0.08);
-        border-radius: 30px;
-        background:
-          radial-gradient(circle at top, rgba(215,179,106,0.13), transparent 34%),
-          linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018)),
-          rgba(10,19,35,0.84);
-        box-shadow: 0 24px 70px rgba(0,0,0,0.34);
-        padding: 28px;
-        overflow: hidden;
-      }
-
-      .referral-tower-card::before,
-      .referral-board-card::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        background: linear-gradient(135deg, rgba(255,255,255,0.055), transparent 34%, rgba(215,179,106,0.045));
-      }
-
-      .referral-tower-top,
-      .referral-board-top {
-        position: relative;
-        z-index: 1;
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 16px;
-        margin-bottom: 18px;
-      }
-
-      .referral-tower-title {
-        margin: 0;
-        font-size: clamp(1.35rem, 3vw, 2rem);
-        line-height: 1;
-        letter-spacing: -0.04em;
-      }
-
-      .referral-tower-copy {
-        margin: 8px 0 0;
-        color: rgba(245,247,251,0.72);
-        line-height: 1.65;
-      }
-
-      .referral-link-row {
-        position: relative;
-        z-index: 1;
-        display: grid;
-        grid-template-columns: 1fr auto;
-        gap: 10px;
-        margin: 18px 0;
-      }
-
-      .referral-link-input {
+        min-width: 0;
         width: 100%;
-        min-height: 46px;
-        border-radius: 999px;
-        border: 1px solid rgba(255,255,255,0.1);
-        background: rgba(255,255,255,0.04);
-        color: #f5f7fb;
-        padding: 0 16px;
-        outline: none;
+        box-sizing: border-box;
       }
 
-      .tower-visual {
-        position: relative;
-        z-index: 1;
-        max-width: 430px;
-        margin: 0 auto;
-        padding: 18px;
-        border-radius: 26px;
-        background:
-          radial-gradient(circle at top, rgba(241,208,141,0.12), transparent 34%),
-          rgba(255,255,255,0.025);
-        border: 1px solid rgba(255,255,255,0.06);
+      [data-referral-tower-floors] *,
+      [data-referral-leaderboard] *,
+      [data-referral-recent] * {
+        box-sizing: border-box;
       }
 
-      .referral-lions {
-        width: min(220px, 58vw);
-        margin: 0 auto 8px;
-        filter: drop-shadow(0 14px 32px rgba(215,179,106,0.34));
-      }
-
-      .tower-lions-fallback {
-        width: min(220px, 58vw);
-        margin: 0 auto 10px;
-        padding: 18px;
-        text-align: center;
-        border-radius: 24px;
-        border: 1px solid rgba(215,179,106,0.28);
-        color: #fff;
-        text-shadow:
-          0 0 8px rgba(215,179,106,0.95),
-          0 0 18px rgba(215,179,106,0.45);
-        font-size: 2rem;
-        font-weight: 900;
-        letter-spacing: 0.08em;
-        background: rgba(215,179,106,0.08);
-      }
-
-      .tower-spire {
-        width: 62%;
-        height: 34px;
-        margin: 0 auto;
-        clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
-        background: linear-gradient(135deg, #f1d08d, #b98625);
-        box-shadow: 0 14px 34px rgba(215,179,106,0.2);
-      }
-
-      .tower-base {
-        height: 22px;
-        width: 88%;
-        margin: 8px auto 0;
-        border-radius: 999px;
-        background: linear-gradient(135deg, #f1d08d, #8b6a2d);
-        box-shadow: 0 0 28px rgba(215,179,106,0.26);
-      }
-
-      .tower-floors {
-        display: flex;
-        flex-direction: column;
-        gap: 7px;
-        margin-top: 8px;
-      }
-
-      .tower-floor {
+      [data-referral-tower-floors] {
         display: grid;
-        grid-template-columns: 42px 1fr auto;
-        gap: 12px;
+        gap: 10px;
+      }
+
+      [data-referral-tower-floors] .tower-floor {
+        display: grid;
+        grid-template-columns: 42px minmax(0, 1fr) auto;
         align-items: center;
-        min-height: 42px;
-        padding: 8px 12px;
+        gap: 14px;
+
+        padding: 15px 18px;
+
+        border: 1px solid var(--clr-border);
         border-radius: 15px;
-        border: 1px solid rgba(255,255,255,0.08);
-        background: rgba(255,255,255,0.035);
+
+        background: linear-gradient(
+          115deg,
+          #11110f,
+          #1b1913
+        );
+
+        color: var(--clr-white);
       }
 
-      .tower-floor.earned {
-        background: linear-gradient(135deg, rgba(241,208,141,0.92), rgba(199,156,82,0.92));
-        border-color: rgba(241,208,141,0.5);
-        color: #1a1307;
-        box-shadow: 0 10px 24px rgba(215,179,106,0.18);
+      [data-referral-tower-floors] .tower-floor.empty {
+        background: rgba(255, 255, 255, 0.018);
+        border-style: dashed;
       }
 
-      .tower-floor.registered {
-        border-color: rgba(241,208,141,0.45);
-        background: rgba(215,179,106,0.12);
+      [data-referral-tower-floors] .tower-floor.registered {
+        border-color: rgba(237, 200, 108, 0.45);
+        background: linear-gradient(
+          115deg,
+          rgba(237, 200, 108, 0.07),
+          rgba(237, 200, 108, 0.14)
+        );
       }
 
-      .tower-floor.pending {
-        background: linear-gradient(135deg, rgba(255,255,255,0.2), rgba(255,255,255,0.08));
-        border-color: rgba(255,255,255,0.14);
+      [data-referral-tower-floors] .tower-floor.pending {
+        border-color: rgba(255, 190, 80, 0.4);
       }
 
-      .tower-floor.closed {
-        opacity: 0.5;
-      }
-
-      .tower-floor.empty {
-        opacity: 0.34;
+      [data-referral-tower-floors] .tower-floor.closed {
+        opacity: 0.65;
       }
 
       .tower-floor-number {
-        width: 31px;
-        height: 31px;
-        border-radius: 999px;
-        display: inline-grid;
+        display: grid;
         place-items: center;
-        font-size: 0.78rem;
-        font-weight: 900;
-        color: #120d05;
-        background: linear-gradient(135deg, #f1d08d, #c79c52);
-      }
 
-      .tower-floor.earned .tower-floor-number {
-        background: rgba(26,19,7,0.15);
-        color: #1a1307;
+        width: 36px;
+        height: 36px;
+
+        border-radius: 50%;
+
+        color: #edc86c;
+        background: rgba(237, 200, 108, 0.1);
+
+        font-size: 14px;
+        font-weight: 900;
       }
 
       .tower-floor-name {
         min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+        overflow-wrap: anywhere;
+        font-weight: 750;
       }
 
       .tower-floor-money {
-        font-weight: 900;
-        color: #f1d08d;
+        color: #edc86c;
+        font-weight: 800;
+        font-size: 13px;
       }
 
-      .tower-floor.earned .tower-floor-money {
-        color: #065f36;
-      }
-
-      .tower-stats-grid {
-        position: relative;
-        z-index: 1;
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 12px;
-        margin-top: 18px;
-      }
-
-      .tower-stat {
-        padding: 15px;
-        border-radius: 18px;
-        background: rgba(255,255,255,0.04);
-        border: 1px solid rgba(255,255,255,0.08);
-      }
-
-      .tower-stat span {
-        display: block;
-        color: rgba(245,247,251,0.58);
-        font-size: 0.72rem;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        margin-bottom: 6px;
-      }
-
-      .tower-stat strong {
-        display: block;
-        font-size: 1.2rem;
-        color: #f5f7fb;
-      }
-
-      .leaderboard-list,
-      .recent-referrals-list {
-        position: relative;
-        z-index: 1;
+      [data-referral-leaderboard] {
         display: grid;
         gap: 12px;
       }
 
-      .leaderboard-row,
-      .recent-referral-row {
-        display: grid;
-        grid-template-columns: auto 1fr auto;
-        gap: 14px;
+      .private-network-summary {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+
+      .private-network-count {
+        display: inline-flex;
         align-items: center;
-        padding: 14px;
-        border-radius: 18px;
-        background: rgba(255,255,255,0.035);
-        border: 1px solid rgba(255,255,255,0.08);
+
+        padding: 9px 15px;
+
+        color: #edc86c;
+        background: rgba(237, 200, 108, 0.07);
+
+        border: 1px solid rgba(237, 200, 108, 0.23);
+        border-radius: 999px;
+
+        font-size: 13px;
+        font-weight: 800;
       }
 
-      .recent-referral-row {
-        grid-template-columns: 1fr auto;
+      [data-referral-leaderboard] .leaderboard-row {
+        display: grid;
+        grid-template-columns: 48px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 15px;
+
+        padding: 17px 16px;
+
+        background: linear-gradient(
+          115deg,
+          #10100f,
+          #191712
+        );
+
+        border: 1px solid var(--clr-border);
+        border-radius: 16px;
       }
 
       .leaderboard-rank {
-        width: 42px;
-        height: 42px;
+        color: #edc86c;
+        font-size: 17px;
+        font-weight: 900;
+      }
+
+      .leaderboard-member {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        min-width: 0;
+      }
+
+      .leaderboard-avatar {
         display: grid;
         place-items: center;
-        border-radius: 14px;
-        background: linear-gradient(135deg, #f1d08d, #c79c52);
-        color: #120d05;
+
+        flex-shrink: 0;
+
+        width: 43px;
+        height: 43px;
+
+        border-radius: 50%;
+
+        color: #ffe6a1;
+        background: rgba(237, 200, 108, 0.13);
+
+        border: 1px solid rgba(237, 200, 108, 0.24);
+
+        font-size: 14px;
         font-weight: 900;
       }
 
-      .leaderboard-member span,
-      .recent-referral-row span {
+      .leaderboard-identity {
+        display: grid;
+        gap: 5px;
+        min-width: 0;
+      }
+
+      .leaderboard-name {
+        color: #f7f4eb;
+        font-size: 15px;
+        font-weight: 800;
+        overflow-wrap: anywhere;
+      }
+
+      .leaderboard-relationship {
+        color: #edc86c;
+        font-size: 12px;
+        font-weight: 750;
+      }
+
+      .leaderboard-detail {
         display: block;
-        margin-top: 4px;
-        color: rgba(245,247,251,0.62);
-        font-size: 0.9rem;
+        color: #b8b5ac;
+        font-size: 12px;
+        line-height: 1.5;
       }
 
-      .leaderboard-money,
-      .recent-referral-money {
-        color: #f1d08d;
+      .leaderboard-money {
+        color: #62e99a;
+        text-align: right;
         font-weight: 900;
+        font-size: 17px;
+      }
+
+      .leaderboard-held {
+        display: block;
+        margin-top: 5px;
+
+        color: #edc86c;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .private-historical-section {
+        display: grid;
+        gap: 12px;
+
+        margin-top: 24px;
+        padding-top: 22px;
+
+        border-top: 1px solid rgba(237, 200, 108, 0.2);
+      }
+
+      .private-network-title {
+        margin: 0;
+        color: #edc86c;
+        font-size: 21px;
+        font-weight: 850;
+        line-height: 1.3;
+      }
+
+      .private-network-description {
+        margin: 0;
+        color: #b8b5ac;
+        font-size: 14px;
+        line-height: 1.7;
       }
 
       .tower-empty {
-        padding: 16px;
-        border-radius: 18px;
-        border: 1px dashed rgba(255,255,255,0.16);
-        color: rgba(245,247,251,0.68);
+        padding: 25px 18px;
+
+        color: #b8b5ac;
         text-align: center;
+        line-height: 1.7;
+
+        background: rgba(255, 255, 255, 0.02);
+
+        border: 1px solid rgba(237, 200, 108, 0.15);
+        border-radius: 16px;
+      }
+
+      .private-network-empty {
+        display: grid;
+        justify-items: center;
+        gap: 12px;
+
+        padding: 35px 24px;
+
+        background: radial-gradient(
+          ellipse at top,
+          rgba(237, 200, 108, 0.09),
+          transparent 80%
+        );
+      }
+
+      .private-network-icon {
+        display: grid;
+        place-items: center;
+
+        width: 62px;
+        height: 62px;
+
+        color: #edc86c;
+        background: rgba(237, 200, 108, 0.08);
+
+        border: 1px solid rgba(237, 200, 108, 0.24);
+        border-radius: 50%;
+
+        font-size: 32px;
+      }
+
+      .private-network-empty .private-network-description {
+        max-width: 400px;
+      }
+
+      [data-referral-recent] .recent-referral-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+
+        padding: 16px 0;
+
+        border-bottom: 1px solid var(--clr-border);
+      }
+
+      .recent-referral-row strong {
+        display: block;
+        color: #f7f4eb;
+        overflow-wrap: anywhere;
+      }
+
+      .recent-referral-money {
+        color: #b8b5ac;
+        font-size: 13px;
+        text-align: right;
       }
 
       [data-referral-tower-status] {
-        position: relative;
-        z-index: 1;
-        margin-top: 16px;
-        padding: 14px 16px;
-        border-radius: 16px;
-        background: rgba(255,255,255,0.04);
-        border: 1px solid rgba(255,255,255,0.08);
-        color: rgba(245,247,251,0.72);
+        padding: 14px 18px;
+        margin: 15px 0;
+
+        border-radius: 14px;
+
+        line-height: 1.6;
+        font-size: 14px;
+      }
+
+      [data-referral-tower-status][data-state="info"] {
+        color: #edc86c;
+        background: rgba(237, 200, 108, 0.08);
+        border: 1px solid rgba(237, 200, 108, 0.22);
       }
 
       [data-referral-tower-status][data-state="success"] {
-        color: #bfffe5;
-        border-color: rgba(21,209,143,0.24);
-        background: rgba(21,209,143,0.1);
+        color: #73e5a2;
+        background: rgba(98, 233, 154, 0.07);
+        border: 1px solid rgba(98, 233, 154, 0.2);
+      }
+
+      [data-referral-tower-status][data-state="warning"] {
+        color: #ffda83;
+        background: rgba(255, 190, 80, 0.08);
+        border: 1px solid rgba(255, 190, 80, 0.24);
       }
 
       [data-referral-tower-status][data-state="error"] {
-        color: #ffd2d8;
-        border-color: rgba(255,111,125,0.24);
-        background: rgba(255,111,125,0.1);
+        color: #ffb4b4;
+        background: rgba(255, 100, 100, 0.08);
+        border: 1px solid rgba(255, 100, 100, 0.24);
       }
 
-      @media (max-width: 1120px) {
-        .referral-tower-shell {
-          grid-template-columns: 1fr;
-        }
+      [data-referral-tower-status][hidden],
+      [data-referral-view-all][hidden] {
+        display: none !important;
       }
 
-      @media (max-width: 760px) {
-        .referral-tower-card,
-        .referral-board-card {
-          padding: 22px;
-        }
+      [data-referral-copy]:disabled,
+      [data-referral-tower-refresh]:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
 
-        .referral-tower-top,
-        .referral-board-top {
-          flex-direction: column;
-        }
-
-        .referral-link-row {
-          grid-template-columns: 1fr;
-        }
-
-        .tower-stats-grid {
-          grid-template-columns: 1fr;
-        }
-
-        .tower-floor {
-          grid-template-columns: 34px 1fr;
+      @media (max-width: 640px) {
+        [data-referral-tower-floors] .tower-floor {
+          grid-template-columns: 34px minmax(0, 1fr);
+          gap: 10px;
+          padding: 13px;
         }
 
         .tower-floor-money {
           grid-column: 2;
         }
 
-        .leaderboard-row {
-          grid-template-columns: auto 1fr;
+        [data-referral-leaderboard] .leaderboard-row {
+          grid-template-columns: 36px minmax(0, 1fr);
+          gap: 12px;
+          padding: 14px;
         }
 
         .leaderboard-money {
           grid-column: 2;
+          text-align: left;
+        }
+
+        .leaderboard-avatar {
+          width: 36px;
+          height: 36px;
+          font-size: 12px;
+        }
+
+        .leaderboard-name {
+          font-size: 14px;
+        }
+
+        .private-network-summary {
+          gap: 7px;
+        }
+
+        .private-network-count {
+          padding: 8px 11px;
+          font-size: 12px;
+        }
+
+        .private-network-empty {
+          padding: 28px 16px;
+        }
+
+        .private-network-title {
+          font-size: 19px;
+        }
+
+        .private-network-description {
+          font-size: 13px;
+        }
+
+        .tower-stats-grid {
+          grid-template-columns: 1fr;
         }
       }
     `;
@@ -1551,91 +2853,214 @@
     document.head.appendChild(style);
   }
 
+
+  /* ============================================================
+     EVENT LISTENERS
+  ============================================================ */
+
   function bindEvents() {
-    if (eventsBound) return;
+    if (eventsBound) {
+      return;
+    }
 
     eventsBound = true;
 
-    document
-      .querySelectorAll("[data-referral-tower-refresh]")
-      .forEach((button) => {
-        if (
-          button.dataset.boundReferralRefresh === "true"
-        ) {
-          return;
+
+    /* ----------------------------------------------------------
+       REFRESH PRIVATE NETWORK
+    ---------------------------------------------------------- */
+
+    selectAll(
+      "[data-referral-tower-refresh]"
+    ).forEach(button => {
+      if (
+        button.dataset.boundReferralRefresh ===
+        "true"
+      ) {
+        return;
+      }
+
+      button.dataset.boundReferralRefresh =
+        "true";
+
+      button.addEventListener(
+        "click",
+
+        event => {
+          event.preventDefault();
+
+          void loadTower();
         }
+      );
+    });
 
-        button.dataset.boundReferralRefresh = "true";
 
-        button.addEventListener("click", (event) => {
-          event?.preventDefault?.();
-          return loadTower();
-        });
-      });
+    /* ----------------------------------------------------------
+       COPY REFERRAL LINK
+    ---------------------------------------------------------- */
 
-    document
-      .querySelectorAll("[data-referral-copy]")
-      .forEach((button) => {
-        if (
-          button.dataset.boundReferralCopy === "true"
-        ) {
-          return;
+    selectAll(
+      "[data-referral-copy]"
+    ).forEach(button => {
+      if (
+        button.dataset.boundReferralCopy ===
+        "true"
+      ) {
+        return;
+      }
+
+      button.dataset.boundReferralCopy =
+        "true";
+
+      button.addEventListener(
+        "click",
+
+        event => {
+          event.preventDefault();
+
+          void copyReferralLink();
         }
+      );
+    });
 
-        button.dataset.boundReferralCopy = "true";
 
-        button.addEventListener("click", (event) => {
-          event?.preventDefault?.();
-          return copyReferralLink();
-        });
-      });
+    /* ----------------------------------------------------------
+       AUTHENTICATION READY
+    ---------------------------------------------------------- */
 
     window.addEventListener(
       "cardleo:auth-ready",
+
       () => {
-        if (!state.loading) void loadTower();
+        invalidateSession();
+
+        void loadTower();
+      }
+    );
+
+
+    /* ----------------------------------------------------------
+       AUTHENTICATION FAILURE
+    ---------------------------------------------------------- */
+
+    window.addEventListener(
+      "cardleo:auth-failed",
+
+      () => {
+        invalidateSession();
+
+        setStatus(
+          "Please sign in to view your private referral network.",
+          "warning"
+        );
+      }
+    );
+
+
+    /* ----------------------------------------------------------
+       LOGOUT PRIVACY PROTECTION
+    ---------------------------------------------------------- */
+
+    document.addEventListener(
+      "click",
+
+      event => {
+        if (
+          event.target.closest?.(
+            "#logoutButton, [data-logout]"
+          )
+        ) {
+          invalidateSession();
+        }
+      },
+
+      true
+    );
+
+
+    /* ----------------------------------------------------------
+       PREVENT BROWSER HISTORY FROM DISPLAYING OLD MEMBER DATA
+    ---------------------------------------------------------- */
+
+    window.addEventListener(
+      "pagehide",
+
+      () => {
+        invalidateSession();
       }
     );
 
     window.addEventListener(
-      "cardleo:auth-failed",
-      () => {
-        if (!state.loading) void loadTower();
+      "pageshow",
+
+      event => {
+        if (event.persisted) {
+          invalidateSession();
+
+          void loadTower();
+        }
       }
     );
-
-    window.addEventListener("pageshow", (event) => {
-      if (event.persisted) void loadTower();
-    });
   }
 
+
+  /* ============================================================
+     INITIALIZATION
+  ============================================================ */
+
   async function init() {
-    if (initialized) return loadingPromise;
+    if (initialized) {
+      return loadingPromise ||
+        Boolean(state.payload);
+    }
 
     initialized = true;
 
     injectStyles();
+
     bindEvents();
 
     return loadTower();
   }
 
+
+  /* ============================================================
+     PUBLIC CONTROLLER INTERFACE
+  ============================================================ */
+
   window.CardLeoReferralTower = Object.freeze({
     version: "86",
+
     mode: "external",
 
+    leaderboardScope:
+      CONFIG.privateScope,
+
     init,
-    reload: loadTower,
+
+    reload:
+      loadTower,
 
     getState() {
       return JSON.parse(
         JSON.stringify({
-          loading: state.loading,
-          payload: state.payload,
+          loading:
+            state.loading,
+
+          payload:
+            state.sessionVerified
+              ? state.payload
+              : null,
         })
       );
     },
   });
 
+
+  /* ============================================================
+     START PRIVATE REFERRAL TOWER
+  ============================================================ */
+
   void init();
+
 })();

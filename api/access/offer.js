@@ -1,26 +1,31 @@
 // api/access/offer.js
 // ============================================================
 // CARD LEO REWARDS
-// INDIVIDUAL ACCESS OFFER DETAILS
+// ACCESS DEVELOPMENT — INDIVIDUAL OFFER DETAILS
 // FILE 4
 // ============================================================
 //
-// GET /api/access/offer?offer_key=...
-//
 // Supports:
-// - Regular members
-// - Lifetime Founders
+// - Regular memberships
+// - Verified Lifetime Founder memberships
+// - Server-side member authentication
+// - Private database snapshot verification
 // - Member-specific offer verification
-// - Participating locations
-// - Merchant images and logos
+// - Merchant information
+// - Participating merchant locations
 // - Redemption instructions
-// - Multiple catalog pages
-// - Direct Card Leo redemption
+// - Promotional offer details
+// - Direct redemption readiness
+// - Offer expiration validation
+// - Provider pagination
 //
-// No hosted Deals website dependency.
-// No CVT SSO generation.
-// No Travel SDK dependency.
+// No hosted Access Perks redirects.
+// No CVT generation.
+// No Stripe modifications.
+// No Travel SDK modifications.
 //
+// ============================================================
+
 // ============================================================
 // IMPORTS
 // ============================================================
@@ -29,10 +34,11 @@ import * as api from "../../lib/access-offers.js";
 
 import {
   getAuthenticatedMember,
+  membershipFieldChanged,
 } from "../../lib/member-entitlements.js";
 
 // ============================================================
-// INTERNAL CARD LEO ENDPOINTS
+// INTERNAL CARD LEO ROUTES
 // ============================================================
 
 const benefits =
@@ -42,7 +48,7 @@ const redeem =
   "/api/access/redeem-offer";
 
 // ============================================================
-// GENERAL HELPERS
+// BASIC HELPERS
 // ============================================================
 
 const text = value =>
@@ -58,29 +64,50 @@ const yes = value =>
     "YES",
     "ON",
     "ENABLED",
-  ].includes(upper(value));
+  ].includes(
+    upper(value)
+  );
+
+// ============================================================
+// BLOCKED MEMBERSHIP STATUSES
+// ============================================================
 
 const blocked = new Set([
   "BLOCKED",
+
   "BANNED",
+
   "DISABLED",
+
   "SUSPEND",
+
   "SUSPENDED",
+
   "PAUSED",
+
   "DENIED",
+
   "REJECTED",
+
   "CLOSED",
+
   "DELETED",
+
   "FRAUD",
+
   "CANCELED",
+
   "CANCELLED",
+
   "INACTIVE",
+
   "TERMINATED",
+
   "EXPIRED",
 ]);
 
 // ============================================================
-// SECURE JSON RESPONSE
+// PRIVATE JSON RESPONSE
 // ============================================================
 
 function send(
@@ -127,7 +154,7 @@ function send(
 }
 
 // ============================================================
-// CONTROLLED API ERRORS
+// SAFE APPLICATION ERROR
 // ============================================================
 
 class Failure extends Error {
@@ -145,15 +172,17 @@ class Failure extends Error {
 }
 
 // ============================================================
-// VALIDATE REQUESTED OFFER IDENTIFIER
+// READ AND VALIDATE OFFER IDENTIFIER
 // ============================================================
 //
-// The Benefits page can supply any supported offer ID alias.
+// Accepts compatible offer identifier field names.
 //
-// Conflicting identifiers are rejected.
-//
-// Automatically generated display IDs cannot authorize
-// provider requests.
+// Rejects:
+// - Missing identifiers
+// - Conflicting identifiers
+// - Synthetic offer identifiers
+// - Invalid identifier characters
+// - Oversized identifiers
 //
 // ============================================================
 
@@ -168,7 +197,9 @@ function readKey(query) {
     query.offerId,
 
     query.id,
-  ].filter(value => value != null);
+  ].filter(
+    value => value != null
+  );
 
   if (
     !ids.length ||
@@ -180,7 +211,7 @@ function readKey(query) {
     !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,255}$/
       .test(ids[0]) ||
 
-    /^access-offer-\d+$/.test(ids[0])
+    /^access-offer-\d+$/i.test(ids[0])
   ) {
     throw new Failure(
       400,
@@ -195,7 +226,7 @@ function readKey(query) {
 }
 
 // ============================================================
-// AUTHENTICATE AND VERIFY MEMBER
+// VERIFY AUTHENTICATED CARD LEO MEMBER
 // ============================================================
 
 async function verify(
@@ -204,6 +235,10 @@ async function verify(
   getClient
 ) {
   let context;
+
+  // ==========================================================
+  // AUTHENTICATE SESSION
+  // ==========================================================
 
   try {
     context = await authenticate(req);
@@ -242,6 +277,10 @@ async function verify(
     );
   }
 
+  // ==========================================================
+  // AUTHENTICATED MEMBER CONTEXT
+  // ==========================================================
+
   const identity =
     context?.member;
 
@@ -249,7 +288,7 @@ async function verify(
     context?.entitlements;
 
   // ==========================================================
-  // VERIFY SERVER-SIDE MEMBER PERMISSIONS
+  // VERIFY MEMBERSHIP ENTITLEMENTS
   // ==========================================================
 
   if (
@@ -264,8 +303,11 @@ async function verify(
 
     [
       "canAccessPortal",
+
       "canUseBenefits",
+
       "membershipActive",
+
       "isLifetimeFounder",
     ].some(
       key =>
@@ -283,7 +325,7 @@ async function verify(
   }
 
   // ==========================================================
-  // VERIFY ACTIVE MEMBERSHIP
+  // ACTIVE MEMBERSHIP REQUIRED
   // ==========================================================
 
   if (
@@ -294,7 +336,9 @@ async function verify(
     !entitlements.membershipActive ||
 
     (
-      entitlements.membershipType === "founder" &&
+      entitlements.membershipType ===
+        "founder" &&
+
       !entitlements.isLifetimeFounder
     )
   ) {
@@ -308,7 +352,7 @@ async function verify(
   }
 
   // ==========================================================
-  // LOAD THE CURRENT SUPABASE MEMBER RECORD
+  // LOAD CURRENT MEMBER RECORD
   // ==========================================================
 
   const db = await getClient();
@@ -323,6 +367,7 @@ async function verify(
 
   if (
     row.error ||
+
     member?.id !== identity.id
   ) {
     throw new Failure(
@@ -335,7 +380,7 @@ async function verify(
   }
 
   // ==========================================================
-  // VERIFY MEMBERSHIP SNAPSHOT
+  // PROTECTED MEMBERSHIP FIELDS
   // ==========================================================
 
   const fields = [
@@ -362,11 +407,27 @@ async function verify(
     "access_sync_error",
   ];
 
+  // ==========================================================
+  // UPDATED MEMBERSHIP SNAPSHOT VERIFICATION
+  //
+  // Uses the private database snapshot from File 1.
+  //
+  // Prevents false failures caused by normalized strings,
+  // nullable fields and converted member identifiers.
+  //
+  // Genuine membership changes remain protected.
+  // ==========================================================
+
   if (
     fields.some(
       key =>
-        (member[key] ?? null) !==
-        (identity[key] ?? null)
+        membershipFieldChanged(
+          identity,
+
+          member,
+
+          key
+        )
     )
   ) {
     throw new Failure(
@@ -379,12 +440,19 @@ async function verify(
   }
 
   // ==========================================================
-  // VERIFY ACCESS MEMBERSHIP STATUS
+  // ACCESS DEVELOPMENT MEMBERSHIP STATUS
   // ==========================================================
 
   const status =
-    upper(member.access_member_status) ||
+    upper(
+      member.access_member_status
+    ) ||
+
     "PENDING";
+
+  // ==========================================================
+  // SUSPENDED OR BLOCKED MEMBERSHIP
+  // ==========================================================
 
   if (
     blocked.has(status) ||
@@ -403,13 +471,16 @@ async function verify(
   }
 
   // ==========================================================
-  // VERIFY CARD LEO FEATURE FLAGS
+  // LOAD PORTAL FEATURE SETTINGS
   // ==========================================================
 
   const settings = await db
     .from("system_settings")
     .select("value")
-    .eq("key", "portal.features")
+    .eq(
+      "key",
+      "portal.features"
+    )
     .maybeSingle();
 
   if (
@@ -417,10 +488,15 @@ async function verify(
 
     ![
       "42P01",
+
       "42703",
+
       "PGRST204",
+
       "PGRST205",
-    ].includes(settings.error.code)
+    ].includes(
+      settings.error.code
+    )
   ) {
     throw new Failure(
       503,
@@ -432,15 +508,22 @@ async function verify(
   }
 
   const flags =
-    settings.data?.value || {};
+    settings.data?.value ||
+    {};
+
+  // ==========================================================
+  // VERIFY BENEFITS ARE ENABLED
+  // ==========================================================
 
   if (
     !yes(
-      flags.benefits_enabled ?? true
+      flags.benefits_enabled ??
+      true
     ) ||
 
     !yes(
-      flags.access_perks_enabled ?? true
+      flags.access_perks_enabled ??
+      true
     )
   ) {
     throw new Failure(
@@ -453,16 +536,9 @@ async function verify(
   }
 
   // ==========================================================
-  // RESOLVE MEMBER-SPECIFIC ACCESS IDENTITY
-  // ==========================================================
+  // RESOLVE MEMBER-SPECIFIC ACCESS IDENTIFIER
   //
-  // The Access membership identity comes exclusively
-  // from the authenticated database record.
-  //
-  // No browser-supplied member key is used.
-  //
-  // Preserve the exact identifier capitalization.
-  //
+  // Never use a member identifier supplied by the browser.
   // ==========================================================
 
   const key =
@@ -479,9 +555,15 @@ async function verify(
 
     member.memberCustomerIdentifier;
 
+  // ==========================================================
+  // VERIFY ACCESS IDENTITY CONSISTENCY
+  // ==========================================================
+
   if (
     !key ||
+
     !id ||
+
     key !== String(id)
   ) {
     throw new Failure(
@@ -494,7 +576,12 @@ async function verify(
   }
 
   // ==========================================================
-  // MEMBER REDEMPTION READINESS
+  // RETURN VERIFIED ACCESS MEMBER
+  //
+  // Active Card Leo members can browse eligible offers.
+  //
+  // Direct redemption additionally requires confirmed Access
+  // enrollment and a successful membership synchronization.
   // ==========================================================
 
   return {
@@ -507,26 +594,24 @@ async function verify(
 
       member.access_perks_ready === true &&
 
-      !text(member.access_sync_error),
+      !text(
+        member.access_sync_error
+      ),
   };
 }
 
 // ============================================================
-// VERIFY DIRECT REDEMPTION CONFIGURATION
-// ============================================================
-//
-// Browsing offers and submitting redemption requests
-// are handled independently.
-//
-// An offer may be visible before direct redemption
-// has been approved and enabled.
-//
+// DIRECT REDEMPTION CONFIGURATION
 // ============================================================
 
 function configured(
   env,
   environment
 ) {
+  // ==========================================================
+  // ENVIRONMENT VARIABLE HELPER
+  // ==========================================================
+
   const get = (
     key,
     fallback = ""
@@ -536,11 +621,21 @@ function configured(
       fallback
     );
 
-  if (!yes(get("ENABLED"))) {
+  // ==========================================================
+  // REDEMPTION ENABLED
+  // ==========================================================
+
+  if (
+    !yes(
+      get("ENABLED")
+    )
+  ) {
     return false;
   }
 
-  // Prevent real production claims from preview deployments.
+  // ==========================================================
+  // PRODUCTION ENVIRONMENT PROTECTION
+  // ==========================================================
 
   if (
     environment === "production" &&
@@ -553,20 +648,22 @@ function configured(
   }
 
   // ==========================================================
-  // VALIDATE PROVIDER ENDPOINT
+  // VALIDATE REDEMPTION ENDPOINT
   // ==========================================================
 
-  const path = get("ENDPOINT_PATH")
-    .replace(
-      /\{(?:offer_key|offer_id|member_key)\}/g,
-      "id"
-    );
+  const path = get(
+    "ENDPOINT_PATH"
+  ).replace(
+    /\{(?:offer_key|offer_id|member_key)\}/g,
+    "id"
+  );
 
   if (
     !/^\/(?!\/).+/.test(path) ||
 
-    /[{}\\?#\s\x00-\x1f\x7f]|%2e|%2f|%5c/i
-      .test(path) ||
+    /[{}\\?#\s\x00-\x1f\x7f%]/i.test(
+      path
+    ) ||
 
     path.split("/").some(
       part =>
@@ -576,11 +673,16 @@ function configured(
 
     ![
       "POST",
+
       "PUT",
+
       "PATCH",
     ].includes(
       upper(
-        get("METHOD", "POST")
+        get(
+          "METHOD",
+          "POST"
+        )
       )
     )
   ) {
@@ -588,13 +690,17 @@ function configured(
   }
 
   // ==========================================================
-  // VALIDATE PROVIDER REQUEST FIELDS
+  // VALIDATE REDEMPTION REQUEST FIELDS
   // ==========================================================
 
   const fields = [
-    get("OFFER_ID_FIELD"),
+    get(
+      "OFFER_ID_FIELD"
+    ),
 
-    get("MEMBER_ID_FIELD"),
+    get(
+      "MEMBER_ID_FIELD"
+    ),
 
     get(
       "PROGRAM_FIELD",
@@ -620,21 +726,30 @@ function configured(
   if (
     new Set(fields).size !== fields.length ||
 
-    fields.some(field =>
-      !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(field) ||
+    fields.some(
+      field =>
+        !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(
+          field
+        ) ||
 
-      [
-        "constructor",
-        "prototype",
-        "access_token",
-      ].includes(field.toLowerCase())
+        [
+          "constructor",
+
+          "prototype",
+
+          "access_token",
+
+          "authorization",
+        ].includes(
+          field.toLowerCase()
+        )
     )
   ) {
     return false;
   }
 
   // ==========================================================
-  // SUPPORTED REDEMPTION TYPES
+  // SUPPORTED REDEMPTION METHODS
   // ==========================================================
 
   const types = new Set([
@@ -669,33 +784,33 @@ function configured(
     "onlinelink",
   ]);
 
-  return get("SUPPORTED_TYPES")
+  return get(
+    "SUPPORTED_TYPES"
+  )
     .split(",")
-    .some(value =>
-      types.has(
-        value
-          .trim()
-          .toLowerCase()
-          .replace(/[\s-]+/g, "_")
-      )
+
+    .some(
+      value =>
+        types.has(
+          value
+            .trim()
+            .toLowerCase()
+            .replace(
+              /[\s-]+/g,
+              "_"
+            )
+        )
     );
 }
 
 // ============================================================
-// LOOK UP MEMBER-SPECIFIC OFFER
+// MEMBER-SPECIFIC OFFER LOOKUP
 // ============================================================
 //
-// Search the authenticated member's catalog.
+// Locate the requested offer within the authenticated member's
+// Access Development catalog.
 //
-// The prior implementation searched only the first
-// page of up to 100 offers.
-//
-// This implementation supports:
-// - Provider offer-key filtering
-// - Page-based pagination
-// - Cursor-based pagination
-// - Duplicate page protection
-// - Request timeout protection
+// A browser-provided offer ID alone does not grant access.
 //
 // ============================================================
 
@@ -704,6 +819,10 @@ async function lookup(
   memberKey,
   offerKey
 ) {
+  // ==========================================================
+  // GET SHARED OFFERS CONFIGURATION
+  // ==========================================================
+
   const config =
     api.getAccessOffersConfigForDebug();
 
@@ -715,6 +834,10 @@ async function lookup(
     cursorParam,
   } = config.pagination;
 
+  // ==========================================================
+  // LOOKUP DEADLINE
+  // ==========================================================
+
   const deadline =
     Date.now() + 20000;
 
@@ -725,16 +848,24 @@ async function lookup(
   let cursor = "";
 
   // ==========================================================
-  // SEARCH CATALOG PAGES
+  // SEARCH ACCESS OFFER PAGES
   // ==========================================================
 
   for (
     let index = 0;
+
     index < config.maxPages;
+
     index++
   ) {
+    // ========================================================
+    // PREVENT REPEATED PAGINATION
+    // ========================================================
+
     const marker = cursor
+
       ? "cursor:" + cursor
+
       : "page:" + page;
 
     if (seen.has(marker)) {
@@ -742,6 +873,10 @@ async function lookup(
     }
 
     seen.add(marker);
+
+    // ========================================================
+    // CHECK REMAINING REQUEST TIME
+    // ========================================================
 
     const timeoutMs =
       deadline - Date.now();
@@ -757,17 +892,21 @@ async function lookup(
     }
 
     // ========================================================
-    // BUILD PROVIDER QUERY
+    // MEMBER-SPECIFIC ACCESS REQUEST
     // ========================================================
 
     const query = {
-      member_key: memberKey,
+      member_key:
+        memberKey,
 
-      offer_key: offerKey,
+      offer_key:
+        offerKey,
 
-      all_offers: true,
+      all_offers:
+        true,
 
-      sanitize_html: true,
+      sanitize_html:
+        true,
 
       [pageSizeParam]:
         config.pageSize,
@@ -779,7 +918,7 @@ async function lookup(
     let result;
 
     // ========================================================
-    // REQUEST OFFER INFORMATION
+    // REQUEST ACCESS OFFERS API
     // ========================================================
 
     try {
@@ -800,6 +939,10 @@ async function lookup(
         error?.status
       );
 
+      // ======================================================
+      // PROVIDER RATE LIMIT
+      // ======================================================
+
       if (status === 429) {
         throw new Failure(
           429,
@@ -810,6 +953,10 @@ async function lookup(
         );
       }
 
+      // ======================================================
+      // PROVIDER TIMEOUT
+      // ======================================================
+
       if (status === 504) {
         throw new Failure(
           504,
@@ -819,6 +966,10 @@ async function lookup(
           "Access took too long to respond."
         );
       }
+
+      // ======================================================
+      // GENERIC PROVIDER FAILURE
+      // ======================================================
 
       throw new Failure(
         502,
@@ -861,18 +1012,23 @@ async function lookup(
     }
 
     // ========================================================
-    // EXTRACT AND VERIFY OFFER
+    // EXTRACT PROVIDER OFFERS
     // ========================================================
 
     const rows =
-      api.extractOfferRows(result);
+      api.extractOfferRows(
+        result
+      );
+
+    // ========================================================
+    // VERIFY EXACT PROVIDER OFFER IDENTIFIER
+    // ========================================================
 
     for (const row of rows) {
       const offer =
-        api.normalizeAccessOffer(row);
-
-      // Only the precise provider-issued offer ID
-      // can match the requested offer.
+        api.normalizeAccessOffer(
+          row
+        );
 
       if (
         offer?.accessOfferId !== offerKey
@@ -880,9 +1036,17 @@ async function lookup(
         continue;
       }
 
+      // ======================================================
+      // INACTIVE OFFER PROTECTION
+      // ======================================================
+
       if (offer.active === false) {
         return null;
       }
+
+      // ======================================================
+      // MATCHED VERIFIED OFFER
+      // ======================================================
 
       return {
         offer,
@@ -894,11 +1058,13 @@ async function lookup(
     }
 
     // ========================================================
-    // CHECK PROVIDER PAGINATION
+    // PROVIDER PAGINATION
     // ========================================================
 
     const pagination =
-      api.extractPaginationMeta(result);
+      api.extractPaginationMeta(
+        result
+      );
 
     if (
       !rows.length ||
@@ -908,11 +1074,20 @@ async function lookup(
       return null;
     }
 
+    // ========================================================
+    // CURSOR PAGINATION
+    // ========================================================
+
     if (pagination.nextCursor) {
-      cursor = pagination.nextCursor;
+      cursor =
+        pagination.nextCursor;
 
       continue;
     }
+
+    // ========================================================
+    // DETECT FINAL PAGE
+    // ========================================================
 
     if (
       !pagination.nextPage &&
@@ -926,6 +1101,10 @@ async function lookup(
       return null;
     }
 
+    // ========================================================
+    // MOVE TO NEXT PAGE
+    // ========================================================
+
     cursor = "";
 
     page =
@@ -937,7 +1116,12 @@ async function lookup(
       ) + 1;
   }
 
-  // A safety limit does not prove the offer is unavailable.
+  // ==========================================================
+  // LOOKUP INCOMPLETE
+  //
+  // Do not incorrectly report that an offer does not exist
+  // when pagination or verification could not finish.
+  // ==========================================================
 
   throw new Failure(
     503,
@@ -949,7 +1133,7 @@ async function lookup(
 }
 
 // ============================================================
-// FORMAT INDIVIDUAL OFFER FOR CARD LEO
+// FORMAT VERIFIED OFFER FOR CARD LEO
 // ============================================================
 
 function format(
@@ -957,16 +1141,22 @@ function format(
   key,
   direct
 ) {
-  // File 1 removes protected redemption material
-  // before the browser receives the offer.
+  // ==========================================================
+  // REMOVE PROTECTED REDEMPTION MATERIAL
+  // ==========================================================
 
   const safe =
     api.sanitizeAccessOfferForPortal(
       match.offer
     );
 
+  // ==========================================================
+  // MERCHANT INFORMATION
+  // ==========================================================
+
   const merchant =
-    safe.merchant || {};
+    safe.merchant ||
+    {};
 
   const name = text(
     safe.businessName ||
@@ -978,16 +1168,21 @@ function format(
 
   const logo =
     merchant.logo ||
+
     safe.logo ||
+
     "";
 
   const image =
     safe.image ||
+
     logo;
 
   const category =
     match.category ||
+
     safe.categoryName ||
+
     "";
 
   // ==========================================================
@@ -999,11 +1194,13 @@ function format(
   ).map(location => {
     const address = text(
       location.address1 ||
+
       location.address
     );
 
     const postalCode = text(
       location.postalCode ||
+
       location.postal_code
     );
 
@@ -1012,11 +1209,13 @@ function format(
 
       address,
 
-      address1: address,
+      address1:
+        address,
 
       postalCode,
 
-      postal_code: postalCode,
+      postal_code:
+        postalCode,
 
       fullAddress:
         location.fullAddress ||
@@ -1040,7 +1239,7 @@ function format(
   });
 
   // ==========================================================
-  // OFFER EXPIRATION AND REDEMPTION ELIGIBILITY
+  // OFFER DATE AND CLAIM ELIGIBILITY
   // ==========================================================
 
   const now = Date.now();
@@ -1050,75 +1249,114 @@ function format(
 
     Boolean(
       safe.redeemable ||
+
       safe.requiresClaim
     ) &&
 
     (
       !safe.startsAt ||
-      Date.parse(safe.startsAt) <= now
+
+      Date.parse(
+        safe.startsAt
+      ) <= now
     ) &&
 
     (
       !safe.expiresAt ||
-      Date.parse(safe.expiresAt) > now
+
+      Date.parse(
+        safe.expiresAt
+      ) > now
     );
 
+  // ==========================================================
+  // SAFE REDEMPTION METADATA
+  // ==========================================================
+
   const redemption =
-    safe.redemption || {};
+    safe.redemption ||
+    {};
 
   // ==========================================================
-  // FINAL MEMBER-SAFE OFFER
+  // FINAL OFFER DETAILS
   // ==========================================================
 
   return {
     ...safe,
 
-    // Provider-issued offer identifiers.
+    // ========================================================
+    // VERIFIED OFFER IDENTIFIERS
+    // ========================================================
 
-    id: key,
+    id:
+      key,
 
-    accessOfferId: key,
+    accessOfferId:
+      key,
 
-    offerKey: key,
+    offerKey:
+      key,
 
-    offer_key: key,
+    offer_key:
+      key,
 
-    // Offer information.
+    // ========================================================
+    // OFFER NAME AND DESCRIPTION
+    // ========================================================
 
-    name: safe.title,
+    name:
+      safe.title,
 
     description:
-      safe.description || "",
+      safe.description ||
+      "",
 
     shortDescription:
-      safe.shortDescription || "",
+      safe.shortDescription ||
+      "",
+
+    // ========================================================
+    // TERMS AND CONDITIONS
+    // ========================================================
 
     terms:
-      safe.terms || "",
+      safe.terms ||
+      "",
 
     termsAndConditions:
-      safe.terms || "",
+      safe.terms ||
+      "",
 
-    // Merchant images.
+    // ========================================================
+    // OFFER AND MERCHANT IMAGES
+    // ========================================================
 
     image,
 
-    imageUrl: image,
+    imageUrl:
+      image,
 
-    image_url: image,
+    image_url:
+      image,
 
     logo,
 
-    // Merchant information.
+    // ========================================================
+    // MERCHANT DISPLAY INFORMATION
+    // ========================================================
 
-    businessName: name,
+    businessName:
+      name,
 
-    merchantName: name,
+    merchantName:
+      name,
 
-    storeName: name,
+    storeName:
+      name,
 
     merchantDescription:
-      merchant.description || "",
+      merchant.description ||
+      "",
 
     merchant: {
       ...merchant,
@@ -1127,22 +1365,26 @@ function format(
 
       logo,
 
-      logoUrl: logo,
+      logoUrl:
+        logo,
 
       locations,
     },
 
-    // Offer categories.
+    // ========================================================
+    // CATEGORY AND LOCATIONS
+    // ========================================================
 
     category,
 
-    categoryName: category,
-
-    // Participating locations.
+    categoryName:
+      category,
 
     locations,
 
-    // Offer dates.
+    // ========================================================
+    // OFFER VALIDITY
+    // ========================================================
 
     startDate:
       safe.startsAt,
@@ -1150,16 +1392,21 @@ function format(
     endDate:
       safe.expiresAt,
 
-    // Public redemption instructions.
+    // ========================================================
+    // REDEMPTION INSTRUCTIONS
+    // ========================================================
 
     redemptionMethod:
-      redemption.method || "",
+      redemption.method ||
+      "",
 
     redemptionInstructions:
-      redemption.instructions || "",
+      redemption.instructions ||
+      "",
 
     redemptionTypes:
-      redemption.types || [],
+      redemption.types ||
+      [],
 
     redemption: {
       ...redemption,
@@ -1171,32 +1418,50 @@ function format(
         key,
     },
 
-    // Direct redemption through Card Leo Rewards.
+    // ========================================================
+    // DIRECT CARD LEO CLAIM REQUEST
+    // ========================================================
 
     claimable,
 
-    claimMethod: "POST",
+    claimMethod:
+      "POST",
 
-    claimEndpoint: redeem,
+    claimEndpoint:
+      redeem,
 
     claimPayload: claimable
-      ? {
-          offerId: key,
 
-          offer_key: key,
+      ? {
+          offerId:
+            key,
+
+          offer_key:
+            key,
         }
+
       : null,
 
-    // Internal Card Leo offer page.
+    // ========================================================
+    // INTERNAL CARD LEO OFFER PAGE
+    // ========================================================
 
     detailsUrl:
       "/portal/offer.html?offer_key=" +
+
       encodeURIComponent(key),
   };
 }
 
 // ============================================================
-// CREATE INDIVIDUAL OFFER HANDLER
+// MAIN OFFER HANDLER FACTORY
+// ============================================================
+//
+// File 5 imports createAccessOfferHandler directly to verify
+// the member and selected offer before requesting redemption.
+//
+// Keep this named export available.
+//
 // ============================================================
 
 export function createAccessOfferHandler({
@@ -1209,8 +1474,7 @@ export function createAccessOfferHandler({
       )
     ).supabaseAdmin,
 
-  requestAccess =
-    api.accessOffersRequest,
+  requestAccess = api.accessOffersRequest,
 
   env = process.env,
 
@@ -1221,7 +1485,7 @@ export function createAccessOfferHandler({
   ) {
     try {
       // ======================================================
-      // VERIFY REQUEST METHOD
+      // REQUEST METHOD
       // ======================================================
 
       if (req.method !== "GET") {
@@ -1240,11 +1504,12 @@ export function createAccessOfferHandler({
       }
 
       // ======================================================
-      // READ AND VALIDATE OFFER IDENTIFIER
+      // READ OFFER IDENTIFIER
       // ======================================================
 
       const key = readKey(
-        req.query || {}
+        req.query ||
+        {}
       );
 
       // ======================================================
@@ -1260,7 +1525,7 @@ export function createAccessOfferHandler({
       );
 
       // ======================================================
-      // VERIFY INDEPENDENT OFFERS API CONFIGURATION
+      // VERIFY OFFERS API CONFIGURATION
       // ======================================================
 
       const integration =
@@ -1283,7 +1548,7 @@ export function createAccessOfferHandler({
       }
 
       // ======================================================
-      // FETCH MEMBER-SPECIFIC OFFER
+      // VERIFY MEMBER-SPECIFIC OFFER
       // ======================================================
 
       const match = await lookup(
@@ -1293,6 +1558,10 @@ export function createAccessOfferHandler({
 
         key
       );
+
+      // ======================================================
+      // OFFER NOT AVAILABLE
+      // ======================================================
 
       if (!match) {
         throw new Failure(
@@ -1305,7 +1574,7 @@ export function createAccessOfferHandler({
       }
 
       // ======================================================
-      // VERIFY DIRECT REDEMPTION AVAILABILITY
+      // DIRECT REDEMPTION STATUS
       // ======================================================
 
       const direct =
@@ -1313,11 +1582,12 @@ export function createAccessOfferHandler({
 
         configured(
           env,
+
           integration.environment
         );
 
       // ======================================================
-      // FORMAT SAFE OFFER DETAILS
+      // FORMAT SAFE MEMBER OFFER
       // ======================================================
 
       const offer = format(
@@ -1338,13 +1608,14 @@ export function createAccessOfferHandler({
         200,
 
         {
-          authenticated: true,
+          authenticated:
+            true,
 
           message:
             "Access offer loaded.",
 
           // ==================================================
-          // ACCESS MEMBERSHIP STATUS
+          // ACCESS MEMBERSHIP INFORMATION
           // ==================================================
 
           access: {
@@ -1374,7 +1645,7 @@ export function createAccessOfferHandler({
           },
 
           // ==================================================
-          // INDIVIDUAL OFFER DETAILS
+          // VERIFIED OFFER
           // ==================================================
 
           offer,
@@ -1392,6 +1663,7 @@ export function createAccessOfferHandler({
 
             offer:
               "/api/access/offer?offer_key=" +
+
               encodeURIComponent(key),
 
             redeemOffer:
@@ -1411,6 +1683,10 @@ export function createAccessOfferHandler({
     } catch (error) {
       // ======================================================
       // SAFE ERROR HANDLING
+      //
+      // Raw provider responses, authentication tokens,
+      // database credentials and redemption material
+      // must never be exposed through errors.
       // ======================================================
 
       const failure =
@@ -1442,9 +1718,11 @@ export function createAccessOfferHandler({
             benefits,
 
           access: {
-            ready: false,
+            ready:
+              false,
 
-            catalogReady: false,
+            catalogReady:
+              false,
           },
         }
       );

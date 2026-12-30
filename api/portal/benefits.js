@@ -1,25 +1,38 @@
 // api/portal/benefits.js
 // ============================================================
 // CARD LEO REWARDS
-// MEMBER BENEFITS API
-// FILE 2
+// FILE 2 — MEMBER BENEFITS API
 // ============================================================
 //
-// Method: GET
+// Supports:
+// - Regular memberships
+// - Verified Lifetime Founders
+// - Server-side membership verification
+// - Original database snapshot comparison
+// - Access Development Offers API
+// - Direct Card Leo redemption readiness
+// - Member allowance cards
+// - Reward account information
+// - Member onboarding
+// - Search and category filtering
+// - ZIP code filtering
+// - Offer pagination
+// - Safe integration diagnostics
 //
-// Eat, Play and Shop use the Access Offers API.
+// No hosted Access Perks redirects.
+// No CVT generation.
+// No Stripe payment modifications.
+// No automatic membership activation.
 //
-// Travel uses the separate Travel SDK.
-//
-// This endpoint does not generate CVT tokens or redirect
-// members to the externally hosted Access Deals website.
-//
+// ============================================================
+
 // ============================================================
 // IMPORTS
 // ============================================================
 
 import {
-  getAuthenticatedMember as verifyAuthenticatedMember,
+  getAuthenticatedMember,
+  membershipFieldChanged,
 } from "../../lib/member-entitlements.js";
 
 import {
@@ -35,46 +48,47 @@ import {
   clearAuthCookies,
 } from "../../lib/cookies.js";
 
-import {
-  logRequestStart,
-  logRequestSuccess,
-  logRequestError,
-} from "../../lib/logger.js";
-
-import * as defaultAccessOffers
-  from "../../lib/access-offers.js";
+import * as api from "../../lib/access-offers.js";
 
 // ============================================================
-// DEFAULT CONFIGURATION
+// BASIC HELPERS
 // ============================================================
 
-const DEFAULT_TIMEZONE = "America/New_York";
+const str = value =>
+  String(value ?? "").trim();
 
-const DEFAULT_PORTAL_PATH =
-  "/portal/index.html";
+const low = value =>
+  str(value).toLowerCase();
 
-const DEFAULT_BENEFITS_PATH =
-  "/portal/benefits.html";
+const list = value =>
+  Array.isArray(value)
+    ? value
+    : [];
 
-const ACCESS_OFFERS_ENDPOINT =
-  "/api/access/offers";
+const yes = value =>
+  [
+    "true",
+    "1",
+    "yes",
+    "on",
+    "enabled",
+  ].includes(low(value));
 
-const ACCESS_OFFER_ENDPOINT =
-  "/api/access/offer";
+const num = value =>
+  Number.isFinite(Number(value))
+    ? Number(value)
+    : 0;
 
-const ACCESS_REDEEM_ENDPOINT =
-  "/api/access/redeem-offer";
+const title = value =>
+  value
+    ? value[0].toUpperCase() + value.slice(1)
+    : null;
 
-const ACCESS_SYNC_ENDPOINT =
-  "/api/access/sync-member";
+// ============================================================
+// MEMBERSHIP TIERS
+// ============================================================
 
-const DEFAULT_ACCESS_PAGE_SIZE = 100;
-const DEFAULT_ACCESS_MAX_PAGES = 100;
-
-const MAX_ACCESS_PAGE_SIZE = 100;
-const MAX_ACCESS_MAX_PAGES = 250;
-
-const MEMBERSHIP_TIERS = [
+const tiers = [
   "core",
   "silver",
   "gold",
@@ -82,36 +96,11 @@ const MEMBERSHIP_TIERS = [
   "vip",
 ];
 
-const ACTIVE_STATUSES = new Set([
-  "active",
-  "approved",
-  "invited",
-  "paid",
-  "current",
-  "complete",
-  "completed",
-  "succeeded",
-  "auto_approved",
-]);
+// ============================================================
+// INACTIVE ACCOUNT STATUSES
+// ============================================================
 
-const PAID_PAYMENT_STATUSES = new Set([
-  "paid",
-  "active",
-  "current",
-  "succeeded",
-  "complete",
-  "completed",
-]);
-
-const ACTIVE_MEMBERSHIP_STATUSES = new Set([
-  "active",
-  "activated",
-  "approved",
-  "paid",
-  "current",
-]);
-
-const INACTIVE_STATUSES = new Set([
+const inactive = new Set([
   "inactive",
   "disabled",
   "suspended",
@@ -128,1358 +117,154 @@ const INACTIVE_STATUSES = new Set([
   "blocked",
 ]);
 
-const BLOCKED_ACCESS_STATUSES = new Set([
-  "SUSPEND",
-  "SUSPENDED",
-  "CLOSED",
-  "INACTIVE",
-  "DISABLED",
-  "BLOCKED",
-  "BANNED",
-  "CANCELED",
-  "CANCELLED",
-  "TERMINATED",
-  "DELETED",
-  "EXPIRED",
-]);
-
 // ============================================================
-// DEFAULT FEATURE FLAGS
+// PROTECTED MEMBERSHIP SNAPSHOT FIELDS
 // ============================================================
 
-const DEFAULT_FEATURE_FLAGS = Object.freeze({
-  rewards_enabled: true,
-  referrals_enabled: true,
-  support_enabled: true,
-  benefits_enabled: true,
-  access_perks_enabled: true,
-  allowance_card_enabled: true,
-});
+const fields = [
+  "status",
 
-// ============================================================
-// CARD LEO INTERNAL BENEFITS
-// ============================================================
+  "payment_status",
 
-const BASE_BENEFITS = [
-  {
-    code: "member_portal",
+  "membership_status",
 
-    title: "Member Portal Access",
+  "account_status",
 
-    description:
-      "Access your Card Leo Rewards dashboard, profile, rewards, benefits and account settings.",
+  "approval_status",
 
-    category: "core",
+  "access_member_status",
 
-    tiers: MEMBERSHIP_TIERS,
+  "access_member_identifier",
 
-    badge: "Included",
+  "member_customer_identifier",
 
-    featured: true,
+  "access_member_key",
 
-    sortOrder: 10,
+  "access_perks_ready",
 
-    href: "/portal/index.html",
-  },
-
-  {
-    code: "access_perks_lifestyle",
-
-    title: "Card Leo Lifestyle Savings",
-
-    description:
-      "Explore restaurants, shopping, entertainment, fitness, groceries and local member discounts.",
-
-    category: "offers",
-
-    tiers: MEMBERSHIP_TIERS,
-
-    badge: "Member Savings",
-
-    featured: true,
-
-    sortOrder: 12,
-
-    href: "/portal/benefits.html",
-  },
-
-  {
-    code: "allowance_card",
-
-    title: "Card Leo Member Allowance Card",
-
-    description:
-      "View your member allowance card, card status and eligible allowance activity.",
-
-    category: "allowance",
-
-    tiers: MEMBERSHIP_TIERS,
-
-    badge: "Member Card",
-
-    featured: true,
-
-    sortOrder: 14,
-
-    href: "/portal/card.html",
-  },
-
-  {
-    code: "reward_tracking",
-
-    title: "Reward Tracking",
-
-    description:
-      "Track your direct referral rewards, team rewards and recorded reward activity.",
-
-    category: "rewards",
-
-    tiers: MEMBERSHIP_TIERS,
-
-    badge: "Included",
-
-    featured: true,
-
-    sortOrder: 20,
-
-    href: "/portal/rewards.html",
-  },
-
-  {
-    code: "support_access",
-
-    title: "Member Support",
-
-    description:
-      "Get assistance with your membership, rewards, benefits and account.",
-
-    category: "support",
-
-    tiers: MEMBERSHIP_TIERS,
-
-    badge: "Included",
-
-    featured: false,
-
-    sortOrder: 30,
-
-    href: "/portal/support.html",
-  },
-
-  {
-    code: "company_building",
-
-    title: "Growth Pool Tracking",
-
-    description:
-      "View eligible growth pool activity separately from your personal member allowance.",
-
-    category: "rewards",
-
-    tiers: MEMBERSHIP_TIERS,
-
-    badge: "Growth Pool",
-
-    featured: true,
-
-    sortOrder: 40,
-
-    href: "/portal/rewards.html",
-  },
-
-  {
-    code: "referral_access",
-
-    title: "Referral Program Access",
-
-    description:
-      "Share your personal referral link and track direct and team referral activity.",
-
-    category: "referrals",
-
-    tiers: MEMBERSHIP_TIERS,
-
-    badge: "Popular",
-
-    featured: true,
-
-    sortOrder: 50,
-
-    href: "/portal/referrals.html",
-  },
-
-  {
-    code: "priority_support",
-
-    title: "Priority Support Routing",
-
-    description:
-      "Priority routing for eligible membership and account support requests.",
-
-    category: "support",
-
-    tiers: [
-      "gold",
-      "platinum",
-      "vip",
-    ],
-
-    badge: "Priority",
-
-    featured: true,
-
-    sortOrder: 60,
-
-    href: "/portal/support.html",
-  },
-
-  {
-    code: "premium_offers",
-
-    title: "Premium Member Offers",
-
-    description:
-      "Explore eligible premium partner promotions and member savings.",
-
-    category: "offers",
-
-    tiers: [
-      "silver",
-      "gold",
-      "platinum",
-      "vip",
-    ],
-
-    badge: "Perk",
-
-    featured: true,
-
-    sortOrder: 70,
-
-    href: "/portal/benefits.html",
-  },
-
-  {
-    code: "vip_concierge",
-
-    title: "VIP Concierge Access",
-
-    description:
-      "Enhanced member assistance for eligible VIP members.",
-
-    category: "vip",
-
-    tiers: ["vip"],
-
-    badge: "VIP",
-
-    featured: true,
-
-    sortOrder: 80,
-
-    href: "/portal/support.html",
-  },
+  "access_sync_error",
 ];
 
 // ============================================================
-// GENERAL HELPERS
+// OPTIONAL DATABASE TABLES AND COLUMNS
 // ============================================================
 
-function isObject(value) {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value)
-  );
-}
-
-function normalizeText(value) {
-  return String(value ?? "").trim();
-}
-
-function normalizeStatus(value) {
-  return normalizeText(value).toLowerCase();
-}
-
-function upper(value) {
-  return normalizeText(value).toUpperCase();
-}
-
-function normalizeBoolean(
-  value,
-  fallback = false
-) {
-  if (typeof value === "boolean") {
-    return value;
-  }
-
-  if (typeof value === "number") {
-    return value !== 0;
-  }
-
-  const normalized = normalizeStatus(value);
-
-  if (
-    [
-      "true",
-      "1",
-      "yes",
-      "y",
-      "on",
-      "enabled",
-    ].includes(normalized)
-  ) {
-    return true;
-  }
-
-  if (
-    [
-      "false",
-      "0",
-      "no",
-      "n",
-      "off",
-      "disabled",
-    ].includes(normalized)
-  ) {
-    return false;
-  }
-
-  return fallback;
-}
-
-function normalizeInteger(
-  value,
-  fallback = 0
-) {
-  const parsed = Number.parseInt(
-    String(value ?? ""),
-    10
-  );
-
-  return Number.isFinite(parsed)
-    ? parsed
-    : fallback;
-}
-
-function normalizeNumber(
-  value,
-  fallback = null
-) {
-  if (
-    value === undefined ||
-    value === null ||
-    value === ""
-  ) {
-    return fallback;
-  }
-
-  const number = Number(value);
-
-  return Number.isFinite(number)
-    ? number
-    : fallback;
-}
-
-function clamp(value, minimum, maximum) {
-  return Math.min(
-    Math.max(value, minimum),
-    maximum
-  );
-}
-
-function money(value) {
-  const amount = Number(value || 0);
-
-  return Number.isFinite(amount)
-    ? Number(amount.toFixed(2))
-    : 0;
-}
-
-function titleCase(value) {
-  return normalizeText(value)
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .map(part =>
-      part.charAt(0).toUpperCase() +
-      part.slice(1).toLowerCase()
-    )
-    .join(" ");
-}
-
-function normalizeTier(value) {
-  const tier = normalizeStatus(value);
-
-  return MEMBERSHIP_TIERS.includes(tier)
-    ? tier
-    : "core";
-}
-
-function getNextTier(tier) {
-  const index = MEMBERSHIP_TIERS.indexOf(
-    normalizeTier(tier)
-  );
-
-  return MEMBERSHIP_TIERS[index + 1] || null;
-}
-
-function getDisplayName(member) {
-  const fullName = normalizeText(
-    member?.full_name
-  );
-
-  if (fullName) {
-    return fullName;
-  }
-
-  const name = [
-    member?.first_name,
-    member?.last_name,
-  ]
-    .map(normalizeText)
-    .filter(Boolean)
-    .join(" ");
-
-  return name || "Card Leo Member";
-}
-
-function validIdentifier(value, maximum = 256) {
-  if (
-    typeof value !== "string" &&
-    !Number.isSafeInteger(value)
-  ) {
-    return false;
-  }
-
-  const id = String(value);
-
-  return (
-    Boolean(id) &&
-    id.length <= maximum &&
-    id !== "." &&
-    id !== ".." &&
-    !/[\s\x00-\x1f\x7f]/.test(id)
-  );
-}
-
-function createMemberError(
-  code,
-  message,
-  status = 503
-) {
-  const error = new Error(message);
-
-  error.status = status;
-  error.code = code;
-
-  return error;
-}
-
-function isMissingOptionalTableOrColumn(error) {
-  const code = normalizeText(error?.code);
-
-  return [
+const missing = error =>
+  [
     "42P01",
     "42703",
     "PGRST204",
     "PGRST205",
-  ].includes(code);
+  ].includes(error?.code);
+
+// ============================================================
+// INTERNAL CARD LEO LINKS
+// ============================================================
+
+const links = {
+  portal: "/portal/index.html",
+
+  benefits: "/portal/benefits.html",
+
+  rewards: "/portal/rewards.html",
+
+  referrals: "/portal/referrals.html",
+
+  card: "/portal/card.html",
+
+  travel: "/portal/travel.html",
+
+  support: "/portal/support.html",
+
+  accessSync: "/api/access/sync-member",
+
+  accessOffers: "/api/access/offers",
+
+  accessOffer: "/api/access/offer",
+
+  redeemOffer: "/api/access/redeem-offer",
+};
+
+// ============================================================
+// SAFE SERVER ERRORS
+// ============================================================
+
+function fail(code) {
+  throw Object.assign(
+    new Error(code),
+    {
+      status: 503,
+      code,
+    }
+  );
 }
 
 // ============================================================
-// CREATE MEMBER BENEFITS HANDLER
+// PORTAL FEATURE SETTINGS
 // ============================================================
 
-export function createBenefitsHandler({
-  authenticate = verifyAuthenticatedMember,
-
-  getClient = async () =>
-    (
-      await import(
-        "../../lib/supabase-admin.js"
-      )
-    ).supabaseAdmin,
-
-  accessOffers = defaultAccessOffers,
-
-  env = process.env,
-
-} = {}) {
-  const verifiedMemberships = new WeakMap();
-
-  const {
-    buildPortalAccessCatalog,
-    fetchAllAccessOffers,
-    filterAccessOffers,
-    resolveAccessOffersMemberKey,
-    getAccessOffersIntegrationStatus,
-    validateAccessOffersConfiguration,
-  } = accessOffers;
-
-  // ==========================================================
-  // MEMBER ENTITLEMENTS
-  // ==========================================================
-
-  function hasPortalAccess(member) {
-    if (!member) {
-      return false;
-    }
-
-    const entitlements =
-      verifiedMemberships.get(member);
-
-    if (
-      !entitlements ||
-      entitlements.canAccessPortal !== true ||
-      entitlements.membershipActive !== true ||
-      entitlements.canUseBenefits !== true
-    ) {
-      return false;
-    }
-
-    if (
-      INACTIVE_STATUSES.has(
-        normalizeStatus(member.account_status)
-      )
-    ) {
-      return false;
-    }
-
-    if (
-      entitlements.membershipType === "founder"
-    ) {
-      return (
-        entitlements.isLifetimeFounder === true
-      );
-    }
-
-    if (
-      entitlements.membershipType !== "regular"
-    ) {
-      return false;
-    }
-
-    const status = normalizeStatus(
-      member.status
-    );
-
-    const paymentStatus = normalizeStatus(
-      member.payment_status
-    );
-
-    const membershipStatus = normalizeStatus(
-      member.membership_status
-    );
-
-    const approvalStatus = normalizeStatus(
-      member.approval_status
-    );
-
-    if (
-      [
-        status,
-        paymentStatus,
-        membershipStatus,
-        approvalStatus,
-      ].some(value =>
-        INACTIVE_STATUSES.has(value)
-      )
-    ) {
-      return false;
-    }
-
-    const paid = PAID_PAYMENT_STATUSES.has(
-      paymentStatus
-    );
-
-    const active =
-      ACTIVE_STATUSES.has(status) ||
-      ACTIVE_MEMBERSHIP_STATUSES.has(
-        membershipStatus
-      ) ||
-      ACTIVE_STATUSES.has(approvalStatus);
-
-    return paid && active;
-  }
-
-  function normalizeMemberStatus(member) {
-    if (!member) {
-      return "pending";
-    }
-
-    if (hasPortalAccess(member)) {
-      return "active";
-    }
-
-    const status = normalizeStatus(
-      member.status
-    );
-
-    if (
-      [
-        "disabled",
-        "suspended",
-        "paused",
-      ].includes(status)
-    ) {
-      return "suspended";
-    }
-
-    return status || "pending";
-  }
-
-  // ==========================================================
-  // ACCESS MEMBER IDENTITY
-  // ==========================================================
-
-  function getAccessCustomerIdentifier(member) {
-    const identifiers = [
-      member?.access_member_identifier,
-      member?.member_customer_identifier,
-      member?.accessMemberIdentifier,
-      member?.memberCustomerIdentifier,
-    ].filter(value =>
-      value !== undefined &&
-      value !== null &&
-      value !== ""
-    );
-
-    if (!identifiers.length) {
-      return "";
-    }
-
-    if (
-      identifiers.some(
-        value => !validIdentifier(value, 64)
-      )
-    ) {
-      return "";
-    }
-
-    const unique = new Set(
-      identifiers.map(String)
-    );
-
-    return unique.size === 1
-      ? String(identifiers[0])
-      : "";
-  }
-
-  function getStoredMemberKey(member) {
-    return resolveAccessOffersMemberKey(
-      member,
-
-      {
-        allowCustomerIdentifier: false,
-      }
-    );
-  }
-
-  function getCatalogMemberKey(member) {
-    return resolveAccessOffersMemberKey(
-      member,
-
-      {
-        allowCustomerIdentifier: true,
-      }
-    );
-  }
-
-  function getAccessMemberStatus(member) {
-    return upper(
-      member?.access_member_status ||
-      "PENDING"
-    );
-  }
-
-  function isAccessBlocked(member) {
-    return (
-      BLOCKED_ACCESS_STATUSES.has(
-        getAccessMemberStatus(member)
-      ) ||
-      BLOCKED_ACCESS_STATUSES.has(
-        upper(member?.account_status)
-      )
-    );
-  }
-
-  function getAccessPerksReady(member) {
-    return (
-      hasPortalAccess(member) &&
-      !isAccessBlocked(member) &&
-      getAccessMemberStatus(member) === "OPEN" &&
-      member?.access_perks_ready === true &&
-      !normalizeText(member?.access_sync_error) &&
-      Boolean(getCatalogMemberKey(member))
-    );
-  }
-
-  // ==========================================================
-  // ACCESS STATUS PAYLOAD
-  // ==========================================================
-
-  function buildAccessPayload(
-    member,
-    accessCatalog = null
-  ) {
-    const identifier =
-      getAccessCustomerIdentifier(member);
-
-    const status =
-      getAccessMemberStatus(member);
-
-    const memberReady =
-      getAccessPerksReady(member);
-
-    const catalogReady =
-      hasPortalAccess(member) &&
-      !isAccessBlocked(member) &&
-      accessCatalog?.loaded === true;
-
-    const syncError = normalizeText(
-      member?.access_sync_error
-    );
-
-    return {
-      member_identifier:
-        identifier || null,
-
-      member_customer_identifier:
-        identifier || null,
-
-      member_key_available: Boolean(
-        getStoredMemberKey(member)
-      ),
-
-      member_status: status,
-
-      status,
-
-      amt_member_status: status,
-
-      amt_perks_ready: memberReady,
-
-      member_ready: memberReady,
-
-      catalog_ready: catalogReady,
-
-      benefits_ready: catalogReady,
-
-      perks_ready: memberReady,
-
-      ready: catalogReady && memberReady,
-
-      synced_at:
-        member?.access_synced_at || null,
-
-      suspended_at:
-        member?.access_suspended_at || null,
-
-      sync_error: syncError
-        ? "Previous Access synchronization requires review."
-        : "",
-
-      sync_endpoint:
-        ACCESS_SYNC_ENDPOINT,
-
-      offers_endpoint:
-        ACCESS_OFFERS_ENDPOINT,
-
-      offer_endpoint:
-        ACCESS_OFFER_ENDPOINT,
-
-      redeem_endpoint:
-        ACCESS_REDEEM_ENDPOINT,
-    };
-  }
-
-  // ==========================================================
-  // SAFE MEMBER RESPONSE
-  // ==========================================================
-
-  function sanitizeMember(
-    member,
-    accessCatalog = null
-  ) {
-    if (!member) {
-      return null;
-    }
-
-    const entitlements =
-      verifiedMemberships.get(member);
-
-    const portalAccess =
-      hasPortalAccess(member);
-
-    const access = buildAccessPayload(
-      member,
-      accessCatalog
-    );
-
-    const founder =
-      entitlements?.membershipType === "founder";
-
-    const tier = normalizeTier(member.tier);
-
-    const fullName = getDisplayName(member);
-
-    const paymentStatus = normalizeStatus(
-      member.payment_status
-    );
-
-    const membershipStatus = portalAccess
-      ? "active"
-      : normalizeStatus(member.membership_status);
-
-    const approvalStatus = normalizeStatus(
-      member.approval_status
-    );
-
-    const activationFee = founder
-      ? 0
-      : normalizeNumber(
-          member.activation_fee_amount,
-          25
-        );
-
-    const monthlyFee = founder ? 0 : 20;
-
-    return {
-      id: member.id,
-
-      signupId: member.id,
-      signup_id: member.id,
-
-      entitlements,
-
-      membershipType:
-        entitlements?.membershipType || "regular",
-
-      membership_type:
-        entitlements?.membershipType || "regular",
-
-      isLifetimeFounder:
-        entitlements?.isLifetimeFounder === true,
-
-      is_lifetime_founder:
-        entitlements?.isLifetimeFounder === true,
-
-      founderState:
-        entitlements?.founderState || null,
-
-      founderSeatNumber:
-        entitlements?.founderSeatNumber || null,
-
-      activationFeeAmount: activationFee,
-      activation_fee_amount: activationFee,
-
-      monthlyFeeAmount: monthlyFee,
-      monthly_fee_amount: monthlyFee,
-
-      billingDay: founder ? null : 10,
-      billing_day: founder ? null : 10,
-
-      email: member.email || null,
-
-      firstName: member.first_name || "",
-      first_name: member.first_name || "",
-
-      lastName: member.last_name || "",
-      last_name: member.last_name || "",
-
-      fullName,
-      full_name: fullName,
-      name: fullName,
-
-      phone: member.phone || "",
-      city: member.city || "",
-      state: member.state || "",
-
-      interest: member.interest || "",
-      goals: member.goals || "",
-
-      status: normalizeMemberStatus(member),
-
-      memberStatus:
-        normalizeMemberStatus(member),
-
-      paymentStatus,
-      payment_status: paymentStatus,
-
-      membershipStatus,
-      membership_status: membershipStatus,
-
-      approvalStatus,
-      approval_status: approvalStatus,
-
-      tier,
-
-      tierLabel: titleCase(tier),
-
-      referralCode:
-        member.referral_code || "",
-
-      referral_code:
-        member.referral_code || "",
-
-      portalUserId:
-        member.portal_user_id || null,
-
-      portal_user_id:
-        member.portal_user_id || null,
-
-      portalLoginUrl: DEFAULT_PORTAL_PATH,
-      portal_login_url: DEFAULT_PORTAL_PATH,
-
-      portalAccess,
-      portal_access: portalAccess,
-
-      accessLevel: "member",
-      access_level: "member",
-
-      accessMemberIdentifier:
-        access.member_identifier,
-
-      access_member_identifier:
-        access.member_identifier,
-
-      accessMemberStatus:
-        access.amt_member_status,
-
-      access_member_status:
-        access.amt_member_status,
-
-      accessPerksReady:
-        access.amt_perks_ready,
-
-      access_perks_ready:
-        access.amt_perks_ready,
-
-      benefitsReady:
-        access.benefits_ready,
-
-      benefits_ready:
-        access.benefits_ready,
-
-      emailVerified: Boolean(
-        member.email_verified
-      ),
-
-      email_verified: Boolean(
-        member.email_verified
-      ),
-
-      emailVerifiedAt:
-        member.email_verified_at || null,
-
-      email_verified_at:
-        member.email_verified_at || null,
-
-      createdAt:
-        member.created_at || null,
-
-      updatedAt:
-        member.updated_at || null,
-
-      created_at:
-        member.created_at || null,
-
-      updated_at:
-        member.updated_at || null,
-
-      role: "member",
-    };
-  }
-
-  // ==========================================================
-  // AUTHENTICATE MEMBER
-  // ==========================================================
-
-  async function getAuthenticatedMember(
-    req,
-    res
-  ) {
-    const context = await authenticate(req);
-
-    const identity = context?.member;
-
-    const entitlement =
-      context?.entitlements;
-
-    const requiredBooleans = [
-      "membershipActive",
-      "canAccessPortal",
-      "canUseBenefits",
-      "isLifetimeFounder",
-      "requiresMonthlyPayment",
-    ];
-
-    if (
-      !identity?.id ||
-      !isObject(entitlement) ||
-      ![
-        "regular",
-        "founder",
-      ].includes(entitlement.membershipType) ||
-      requiredBooleans.some(
-        key =>
-          typeof entitlement[key] !== "boolean"
-      )
-    ) {
-      throw createMemberError(
-        "MEMBER_ENTITLEMENTS_UNAVAILABLE",
-        "Membership permissions could not be verified."
-      );
-    }
-
-    const client = await getClient();
-
-    const {
-      data: row,
-      error,
-    } = await client
-      .from("signups")
-      .select("*")
-      .eq("id", identity.id)
-      .limit(1)
-      .maybeSingle();
-
-    if (
-      error ||
-      !row ||
-      row.id !== identity.id
-    ) {
-      throw createMemberError(
-        "MEMBER_ACCESS_UNAVAILABLE",
-        "Unable to load your member account."
-      );
-    }
-
-    const snapshotFields = [
-      "status",
-      "payment_status",
-      "membership_status",
-      "account_status",
-      "approval_status",
-      "access_member_status",
-      "access_member_identifier",
-      "member_customer_identifier",
-      "access_member_key",
-      "access_perks_ready",
-      "access_sync_error",
-    ];
-
-    for (const field of snapshotFields) {
-      if (
-        (row[field] ?? null) !==
-        (identity[field] ?? null)
-      ) {
-        throw createMemberError(
-          "MEMBER_SNAPSHOT_CHANGED",
-          "Your membership changed. Please refresh."
-        );
-      }
-    }
-
-    const member = {
-      ...row,
-    };
-
-    const entitlements = Object.freeze({
-      ...entitlement,
-
-      payoutEligible: null,
-
-      requiresPayoutChecks: true,
-    });
-
-    verifiedMemberships.set(
-      member,
-      entitlements
-    );
-
-    if (
-      entitlements.membershipType === "founder" &&
-      entitlements.founderState
-    ) {
-      member.state =
-        entitlements.founderState;
-    }
-
-    if (!hasPortalAccess(member)) {
-      const founder =
-        entitlements.membershipType === "founder";
-
-      const requiresPayment =
-        !founder &&
-        entitlements.canAccessPortal &&
-        entitlements.requiresMonthlyPayment &&
-        !entitlements.membershipActive;
-
-      return {
-        member: null,
-
-        response: forbidden(
-          res,
-
-          founder
-            ? "Your Founder membership requires verification."
-            : "Your membership does not currently allow benefits access.",
-
-          {
-            authenticated: true,
-
-            member: sanitizeMember(member),
-
-            entitlements,
-
-            requiresPayment,
-
-            requires_payment:
-              requiresPayment,
-
-            founderReviewRequired:
-              founder &&
-              entitlements.canAccessPortal,
-
-            redirectTo: founder
-              ? "/founders.html"
-              : "/login.html?payment_required=1&next=%2Fportal%2Fbenefits.html",
-          }
-        ),
-      };
-    }
-
-    return {
-      member,
-      client,
-      response: null,
-    };
-  }
-
-  // ==========================================================
-  // FEATURE FLAGS
-  // ==========================================================
-
-  async function getFeatureFlags(client) {
-    const {
-      data,
-      error,
-    } = await client
+async function settings(db) {
+  let result;
+
+  try {
+    result = await db
       .from("system_settings")
       .select("value")
       .eq("key", "portal.features")
       .maybeSingle();
 
-    if (error) {
-      if (
-        isMissingOptionalTableOrColumn(error)
-      ) {
-        return {
-          ...DEFAULT_FEATURE_FLAGS,
-        };
-      }
-
-      throw createMemberError(
-        "FEATURE_CONFIGURATION_UNAVAILABLE",
-        "Unable to verify portal feature settings."
-      );
-    }
-
-    const configured = isObject(data?.value)
-      ? data.value
-      : {};
-
-    const flags = {};
-
-    for (const [name, fallback] of Object.entries(
-      DEFAULT_FEATURE_FLAGS
-    )) {
-      flags[name] = normalizeBoolean(
-        configured[name],
-        fallback
-      );
-    }
-
-    return flags;
+  } catch {
+    fail("FEATURE_CONFIGURATION_UNAVAILABLE");
   }
 
-  // ==========================================================
-  // OPTIONAL MEMBER TABLES
-  // ==========================================================
-
-  async function queryOptionalMemberRecord({
-    client,
-    table,
-    memberId,
-    columns = [
-      "member_id",
-      "signup_id",
-      "profile_id",
-    ],
-    select = "*",
-  }) {
-    for (const column of columns) {
-      const {
-        data,
-        error,
-      } = await client
-        .from(table)
-        .select(select)
-        .eq(column, memberId)
-        .maybeSingle();
-
-      if (!error) {
-        if (data) {
-          return data;
-        }
-
-        continue;
-      }
-
-      if (
-        isMissingOptionalTableOrColumn(error)
-      ) {
-        continue;
-      }
-
-      throw createMemberError(
-        "MEMBER_DATA_UNAVAILABLE",
-        "Unable to retrieve member information."
-      );
-    }
-
-    return null;
-  }
-
-  // ==========================================================
-  // DEFAULT ONBOARDING
-  // ==========================================================
-
-  function buildDefaultOnboarding(member) {
-    const emailVerified = Boolean(
-      member.email_verified ||
-      member.email_verified_at
-    );
-
-    const profileCompleted = Boolean(
-      normalizeText(member.first_name) &&
-      normalizeText(member.last_name) &&
-      normalizeText(member.email) &&
-      normalizeText(member.phone)
-    );
-
-    const rewardsActivated =
-      hasPortalAccess(member);
-
-    let percent = 0;
-
-    if (profileCompleted) {
-      percent += 40;
-    }
-
-    if (emailVerified) {
-      percent += 30;
-    }
-
-    if (rewardsActivated) {
-      percent += 30;
-    }
-
-    return {
-      signup_id: member.id,
-
-      member_id: member.id,
-
-      accepted_terms:
-        Boolean(member.agreed),
-
-      accepted_privacy:
-        Boolean(member.agreed),
-
-      profile_completed:
-        profileCompleted,
-
-      email_verified:
-        emailVerified,
-
-      first_login_completed: true,
-
-      rewards_activated:
-        rewardsActivated,
-
-      onboarding_percent: clamp(
-        percent,
-        0,
-        100
-      ),
-
-      onboarding_status: percent >= 100
-        ? "complete"
-        : "in_progress",
-    };
-  }
-
-  // ==========================================================
-  // DEFAULT REWARD ACCOUNT
-  // ==========================================================
-
-  function buildDefaultRewardAccount(member) {
-    return {
-      signup_id: member.id,
-
-      member_id: member.id,
-
-      account_status: hasPortalAccess(member)
-        ? "active"
-        : "pending",
-
-      total_cardleo_allocated: 0,
-
-      total_direct_referral_earned: 0,
-
-      total_override_earned: 0,
-
-      company_building_pending: 0,
-
-      company_building_released: 0,
-
-      company_building_forfeited: 0,
-
-      total_member_revenue_processed: 0,
-
-      total_rewards_earned: 0,
-
-      total_rewards_paid: 0,
-
-      last_membership_paid_at: null,
-
-      last_direct_referral_at: null,
-
-      last_override_at: null,
-
-      last_company_building_release_at: null,
-    };
-  }
-
-  // ==========================================================
-  // MEMBER ALLOWANCE CARD
-  // ==========================================================
-
-  async function getOptionalMemberCard(
-    client,
-    memberId
+  if (
+    result.error &&
+    !missing(result.error)
   ) {
-    return queryOptionalMemberRecord({
-      client,
+    fail("FEATURE_CONFIGURATION_UNAVAILABLE");
+  }
 
-      table: "member_cards",
+  const flags = {};
 
-      memberId,
+  for (const name of [
+    "benefits",
+    "access_perks",
+    "rewards",
+    "referrals",
+    "support",
+    "allowance_card",
+  ]) {
+    const key = name + "_enabled";
 
-      columns: ["member_id"],
+    flags[key] = yes(
+      result.data?.value?.[key] ?? true
+    );
+  }
 
-      select: [
+  return flags;
+}
+
+// ============================================================
+// OPTIONAL MEMBER RECORDS
+// ============================================================
+//
+// An unavailable optional member record should not prevent
+// authenticated members from loading their offer catalog.
+//
+// Required authentication and feature configuration checks
+// remain separate.
+//
+// ============================================================
+
+async function optional(
+  db,
+  table,
+  id
+) {
+  const card = table === "member_cards";
+
+  const select = card
+    ? [
         "id",
         "member_id",
         "provider",
@@ -1490,1796 +275,1680 @@ export function createBenefitsHandler({
         "total_allowance_loaded_cents",
         "total_allowance_spent_cents",
         "card_paused",
-        "created_at",
-        "updated_at",
-      ].join(", "),
-    });
-  }
+      ].join(",")
+    : "*";
 
-  function buildMemberCardPayload(card) {
-    if (!card) {
-      return {
-        exists: false,
+  try {
+    const columns = card
+      ? ["member_id"]
+      : [
+          "member_id",
+          "signup_id",
+          "profile_id",
+        ];
 
-        provider: "lithic",
+    for (const col of columns) {
+      const {
+        data,
+        error,
+      } = await db
+        .from(table)
+        .select(select)
+        .eq(col, id)
+        .maybeSingle();
 
-        cardStatus: "not_created",
-
-        cardType: "virtual",
-
-        lastFour: null,
-
-        maskedNumber: null,
-
-        cardPaused: false,
-
-        allowanceBalanceCents: 0,
-
-        allowanceBalance: 0,
-
-        totalAllowanceLoaded: 0,
-
-        totalAllowanceSpent: 0,
-
-        href: "/portal/card.html",
-      };
-    }
-
-    const lastFour = normalizeText(
-      card.last_four
-    );
-
-    const safeLastFour =
-      /^\d{4}$/.test(lastFour)
-        ? lastFour
-        : null;
-
-    const balanceCents = normalizeNumber(
-      card.allowance_balance_cents,
-      0
-    );
-
-    return {
-      exists: true,
-
-      id: card.id,
-
-      provider: normalizeText(
-        card.provider || "lithic"
-      ),
-
-      cardStatus: normalizeText(
-        card.card_status || "not_created"
-      ),
-
-      cardType: normalizeText(
-        card.card_type || "virtual"
-      ),
-
-      lastFour: safeLastFour,
-
-      maskedNumber: safeLastFour
-        ? `•••• •••• •••• ${safeLastFour}`
-        : null,
-
-      cardPaused: Boolean(
-        card.card_paused
-      ),
-
-      allowanceBalanceCents:
-        balanceCents,
-
-      allowanceBalance:
-        money(balanceCents / 100),
-
-      totalAllowanceLoaded: money(
-        normalizeNumber(
-          card.total_allowance_loaded_cents,
-          0
-        ) / 100
-      ),
-
-      totalAllowanceSpent: money(
-        normalizeNumber(
-          card.total_allowance_spent_cents,
-          0
-        ) / 100
-      ),
-
-      href: "/portal/card.html",
-    };
-  }
-
-  // ==========================================================
-  // ACCESS CATALOG REQUEST OPTIONS
-  // ==========================================================
-
-  function getAccessCatalogOptions(req) {
-    const query = req.query || {};
-
-    const first = value =>
-      Array.isArray(value)
-        ? value[0]
-        : value;
-
-    function optionalNumber(value) {
-      const raw = first(value);
-
-      if (
-        raw === undefined ||
-        raw === null ||
-        raw === ""
-      ) {
-        return null;
+      if (missing(error)) {
+        continue;
       }
 
-      return Number(raw);
-    }
-
-    function optionalBoolean(value) {
-      if (
-        value === undefined ||
-        value === null ||
-        value === ""
-      ) {
-        return undefined;
+      if (error) {
+        throw error;
       }
 
-      return normalizeBoolean(
-        first(value)
+      if (data) {
+        return data[col] === id
+          ? data
+          : null;
+      }
+    }
+
+  } catch {
+    console.warn(
+      "BENEFITS_OPTIONAL_RECORD_UNAVAILABLE",
+      {
+        table,
+      }
+    );
+  }
+
+  return null;
+}
+
+// ============================================================
+// ACCESS CATALOG SEARCH OPTIONS
+// ============================================================
+
+function options(q) {
+  const first = value =>
+    Array.isArray(value)
+      ? value[0]
+      : value;
+
+  const number = value =>
+    str(first(value))
+      ? Number(first(value))
+      : null;
+
+  const flag = value =>
+    str(first(value))
+      ? yes(first(value))
+      : undefined;
+
+  const limit = (value, max) =>
+    Math.min(
+      max,
+
+      Math.max(
+        1,
+
+        Math.trunc(
+          number(value) ?? 100
+        ) || 100
+      )
+    );
+
+  return {
+    pageSize: limit(
+      q.access_page_size ??
+      q.per_page ??
+      q.page_size ??
+      q.pageSize,
+
+      100
+    ),
+
+    maxPages: limit(
+      q.access_max_pages ??
+      q.max_pages ??
+      q.maxPages,
+
+      250
+    ),
+
+    search: str(
+      first(
+        q.search ??
+        q.q ??
+        q.query
+      )
+    ),
+
+    category: str(
+      first(
+        q.category_key ??
+        q.category
+      )
+    ),
+
+    postalCode: str(
+      first(
+        q.postal_code ??
+        q.postalCode ??
+        q.zip_code ??
+        q.zip
+      )
+    ),
+
+    latitude: number(
+      q.latitude ?? q.lat
+    ),
+
+    longitude: number(
+      q.longitude ??
+      q.lng ??
+      q.lon
+    ),
+
+    radius: number(
+      q.radius
+    ),
+
+    online: flag(
+      q.online
+    ),
+
+    local: flag(
+      q.local
+    ),
+
+    featured: flag(
+      q.featured
+    ),
+  };
+}
+
+// ============================================================
+// DIRECT REDEMPTION CONFIGURATION
+// ============================================================
+
+function redemption(
+  env,
+  info,
+  access,
+  key,
+  stored
+) {
+  const get = (
+    name,
+    fallback = ""
+  ) => str(
+    env["ACCESS_REDEMPTION_" + name] ??
+    fallback
+  );
+
+  const enabled = yes(
+    get("ENABLED")
+  );
+
+  // ==========================================================
+  // REDEMPTION ENDPOINT VALIDATION
+  // ==========================================================
+
+  const path = get(
+    "ENDPOINT_PATH"
+  ).replace(
+    /\{(?:offer_key|offer_id|member_key)\}/g,
+    "id"
+  );
+
+  const endpointConfigured =
+    /^\/(?!\/).+/.test(path) &&
+
+    !/[{}\\?#%\s\x00-\x1f\x7f]/.test(path) &&
+
+    !path.split("/").some(
+      part =>
+        part === "." ||
+        part === ".."
+    ) &&
+
+    [
+      "POST",
+      "PUT",
+      "PATCH",
+    ].includes(
+      get(
+        "METHOD",
+        "POST"
+      ).toUpperCase()
+    );
+
+  // ==========================================================
+  // PROVIDER REQUEST FIELD CONFIGURATION
+  // ==========================================================
+
+  const names = [
+    get("OFFER_ID_FIELD"),
+
+    get("MEMBER_ID_FIELD"),
+
+    get(
+      "PROGRAM_FIELD",
+      "program_customer_identifier"
+    ),
+
+    get(
+      "ORGANIZATION_FIELD",
+      "organization_customer_identifier"
+    ),
+
+    get(
+      "LOCATION_ID_FIELD",
+      "location_id"
+    ),
+
+    get(
+      "TYPE_FIELD",
+      "redemption_type"
+    ),
+  ];
+
+  const fieldsConfigured =
+    new Set(names).size === names.length &&
+
+    names.every(
+      name =>
+        /^[a-zA-Z][a-zA-Z0-9_]*$/.test(name) &&
+
+        ![
+          "constructor",
+          "prototype",
+          "access_token",
+          "authorization",
+        ].includes(low(name))
+    );
+
+  // ==========================================================
+  // SUPPORTED REDEMPTION TYPES
+  // ==========================================================
+
+  const types = low(
+    get("SUPPORTED_TYPES")
+  )
+    .split(",")
+    .map(
+      value =>
+        value
+          .trim()
+          .replace(/[\s-]+/g, "_")
+    );
+
+  const has = values =>
+    enabled &&
+    values
+      .split(" ")
+      .some(
+        value => types.includes(value)
       );
-    }
+
+  const supports = {
+    code: has(
+      "code coupon coupon_code promo promo_code"
+    ),
+
+    barcode: has(
+      "barcode bar_code"
+    ),
+
+    qrCode: has(
+      "qr qr_code qrcode"
+    ),
+
+    onlineUrl: has(
+      "online online_url onlineurl online_link onlinelink"
+    ),
+  };
+
+  // ==========================================================
+  // MEMBER REDEMPTION ELIGIBILITY
+  // ==========================================================
+
+  const memberReady =
+    access.amt_perks_ready &&
+    key === access.member_identifier;
+
+  const allowed =
+    info.environment !== "production" ||
+
+    !env.VERCEL_ENV ||
+
+    env.VERCEL_ENV === "production";
+
+  const ready =
+    memberReady &&
+
+    access.catalog_ready &&
+
+    enabled &&
+
+    endpointConfigured &&
+
+    fieldsConfigured &&
+
+    info.configured === true &&
+
+    allowed &&
+
+    Object.values(supports).some(Boolean);
+
+  return {
+    memberReady,
+
+    offersReady: access.catalog_ready,
+
+    enabled,
+
+    ready,
+
+    endpointConfigured,
+
+    fieldsConfigured,
+
+    memberKeyRequired: true,
+
+    memberKeyAvailable: Boolean(key),
+
+    storedMemberKeyAvailable:
+      Boolean(stored),
+
+    supports,
+
+    endpoint: links.redeemOffer,
+
+    method: "POST",
+
+    note: ready
+      ? "Eligible offers can be redeemed here."
+      : "Direct redemption is unavailable.",
+  };
+}
+
+// ============================================================
+// MAP ACCESS OFFER FOR CARD LEO BENEFITS
+// ============================================================
+//
+// Offers passed into this function must already be sanitized
+// through buildPortalAccessCatalog by lib/access-offers.js.
+//
+// ============================================================
+
+function mapOffer(
+  offer,
+  ready
+) {
+  const key = str(
+    offer.accessOfferId ||
+    offer.offerKey ||
+    offer.offer_key
+  );
+
+  const merchant =
+    offer.merchant || {};
+
+  const redemptionInfo =
+    offer.redemption || {};
+
+  const name = str(
+    offer.businessName ||
+    offer.merchantName ||
+    merchant.name
+  );
+
+  const logo = str(
+    merchant.logo ||
+    merchant.logoUrl ||
+    offer.logo
+  );
+
+  const image = str(
+    offer.image ||
+    offer.imageUrl ||
+    logo
+  );
+
+  const terms = str(
+    offer.terms ||
+    offer.termsAndConditions
+  );
+
+  // ==========================================================
+  // MERCHANT LOCATIONS
+  // ==========================================================
+
+  const locations = list(
+    offer.locations
+  ).map(location => {
+    const address = str(
+      location.address1 ||
+      location.address
+    );
+
+    const postalCode = str(
+      location.postalCode ||
+      location.postal_code
+    );
+
+    const fullAddress =
+      str(location.fullAddress) ||
+
+      [
+        address,
+        location.address2,
+        location.city,
+        location.state,
+        postalCode,
+        location.country,
+      ]
+        .map(str)
+        .filter(Boolean)
+        .join(", ");
 
     return {
-      pageSize: clamp(
-        normalizeInteger(
-          first(
-            query.access_page_size ??
-            query.per_page ??
-            query.page_size ??
-            query.pageSize
-          ),
+      ...location,
 
-          DEFAULT_ACCESS_PAGE_SIZE
-        ),
-        1,
-        MAX_ACCESS_PAGE_SIZE
-      ),
+      address,
 
-      maxPages: clamp(
-        normalizeInteger(
-          first(
-            query.access_max_pages ??
-            query.max_pages ??
-            query.maxPages
-          ),
+      address1: address,
 
-          DEFAULT_ACCESS_MAX_PAGES
-        ),
-        1,
-        MAX_ACCESS_MAX_PAGES
-      ),
+      postalCode,
 
-      search: normalizeText(
-        first(
-          query.search ??
-          query.q ??
-          query.query ??
-          ""
-        )
-      ),
+      postal_code: postalCode,
 
-      category: normalizeText(
-        first(
-          query.category_key ??
-          query.category ??
-          ""
-        )
-      ),
-
-      postalCode: normalizeText(
-        first(
-          query.postal_code ??
-          query.postalCode ??
-          query.zip_code ??
-          query.zip ??
-          ""
-        )
-      ),
-
-      latitude: optionalNumber(
-        query.latitude ?? query.lat
-      ),
-
-      longitude: optionalNumber(
-        query.longitude ??
-        query.lng ??
-        query.lon
-      ),
-
-      radius: optionalNumber(
-        query.radius
-      ),
-
-      online: optionalBoolean(
-        query.online
-      ),
-
-      local: optionalBoolean(
-        query.local
-      ),
-
-      featured: optionalBoolean(
-        query.featured
-      ),
-
-      debug: normalizeBoolean(
-        first(query.debug),
-        false
-      ),
+      fullAddress,
     };
-  }
+  });
 
   // ==========================================================
-  // VALIDATE CATALOG SEARCH OPTIONS
+  // OFFER CLAIM ELIGIBILITY
   // ==========================================================
 
-  function validateAccessCatalogOptions(options) {
-    if (
-      options.search.length > 150
-    ) {
-      return "Search must be 150 characters or fewer.";
-    }
+  const claimable =
+    ready &&
 
-    if (
-      options.category.length > 150
-    ) {
-      return "The selected category is invalid.";
-    }
+    /^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(
+      key
+    ) &&
 
-    if (
-      options.postalCode.length > 20
-    ) {
-      return "Enter a valid ZIP or postal code.";
-    }
+    !/^access-offer-\d+$/i.test(key) &&
 
-    if (
-      options.latitude !== null &&
-      (
-        !Number.isFinite(options.latitude) ||
-        options.latitude < -90 ||
-        options.latitude > 90
-      )
-    ) {
-      return "Latitude must be between -90 and 90.";
-    }
+    offer.active !== false &&
 
-    if (
-      options.longitude !== null &&
-      (
-        !Number.isFinite(options.longitude) ||
-        options.longitude < -180 ||
-        options.longitude > 180
-      )
-    ) {
-      return "Longitude must be between -180 and 180.";
-    }
+    (
+      !offer.startsAt ||
 
-    if (
-      (options.latitude === null) !==
-      (options.longitude === null)
-    ) {
-      return "Provide both latitude and longitude or use a ZIP code.";
-    }
+      Date.parse(
+        offer.startsAt
+      ) <= Date.now()
+    ) &&
 
-    if (
-      options.radius !== null &&
-      (
-        !Number.isFinite(options.radius) ||
-        options.radius <= 0
-      )
-    ) {
-      return "Radius must be greater than zero.";
-    }
+    (
+      !offer.expiresAt ||
 
-    return "";
-  }
+      Date.parse(
+        offer.expiresAt
+      ) > Date.now()
+    ) &&
 
+    Boolean(
+      offer.redeemable ||
+      offer.requiresClaim
+    );
+
+  // ==========================================================
+  // SAFE PORTAL OFFER RESPONSE
+  // ==========================================================
+
+  return {
+    ...offer,
+
+    offerKey: key || null,
+
+    offer_key: key || null,
+
+    accessOfferId: key || null,
+
+    name: offer.title,
+
+    businessName: name,
+
+    merchantName: name,
+
+    storeName: name,
+
+    merchantDescription: str(
+      merchant.description ||
+      offer.merchantDescription
+    ),
+
+    merchant: {
+      ...merchant,
+
+      name,
+
+      logo,
+
+      logoUrl: logo,
+
+      locations,
+    },
+
+    logo,
+
+    image,
+
+    imageUrl: image,
+
+    image_url: image,
+
+    terms,
+
+    termsAndConditions: terms,
+
+    locations,
+
+    // ========================================================
+    // REDEMPTION INFORMATION
+    // ========================================================
+
+    redemptionInstructions: str(
+      redemptionInfo.instructions
+    ),
+
+    redemptionTypes: list(
+      redemptionInfo.types
+    ),
+
+    redemptionMethod: str(
+      redemptionInfo.method
+    ),
+
+    redemption: {
+      ...redemptionInfo,
+
+      instructionsByType: list(
+        redemptionInfo.instructionsByType
+      ),
+
+      endpoint: links.redeemOffer,
+
+      offerKey: key || null,
+    },
+
+    // ========================================================
+    // CARD LEO INTERNAL OFFER ENDPOINTS
+    // ========================================================
+
+    detailsUrl: key
+      ? links.accessOffer +
+        "?offer_key=" +
+        encodeURIComponent(key)
+      : null,
+
+    type: "access_offer",
+
+    provider: "access",
+
+    unlocked: true,
+
+    locked: false,
+
+    lockedReason: null,
+
+    claimable,
+
+    redeemable: Boolean(
+      offer.redeemable
+    ),
+
+    claimEndpoint: links.redeemOffer,
+
+    redeemEndpoint: links.redeemOffer,
+
+    claimMethod: "POST",
+
+    claimPayload: claimable
+      ? {
+          offerId: key,
+
+          offer_key: key,
+        }
+      : null,
+  };
+}
+
+// ============================================================
+// ACCESS CATALOG
+// ============================================================
+
+async function catalog(
+  accessOffers,
+  flags,
+  blocked,
+  key,
+  query
+) {
   // ==========================================================
   // EMPTY CATALOG RESPONSE
   // ==========================================================
 
-  function buildEmptyAccessCatalog({
-    configured = false,
+  const empty = (
+    reason,
+    message,
+    providerStatus
+  ) => ({
+    configured:
+      reason !== "access_offers_not_configured",
 
-    reason = "access_catalog_unavailable",
+    ready: false,
 
-    message =
-      "Your benefits catalog is temporarily unavailable.",
+    loaded: false,
 
-    providerStatus = null,
-  } = {}) {
-    return {
-      configured: Boolean(configured),
+    offers: [],
 
-      ready: false,
+    benefits: [],
 
-      loaded: false,
+    merchants: [],
 
-      offers: [],
+    categories: [],
 
-      benefits: [],
+    count: 0,
 
-      categories: [],
+    fullFilteredCount: 0,
 
-      merchants: [],
+    rawCatalogCount: 0,
 
-      count: 0,
+    pagesFetched: 0,
 
-      fullFilteredCount: 0,
+    hitSafetyLimit: false,
 
-      rawCatalogCount: 0,
+    pagination: null,
 
-      pagesFetched: 0,
+    reason,
 
-      pageSize: 0,
+    message,
 
-      hitSafetyLimit: false,
-
-      pagination: null,
-
-      reason,
-
-      message,
-
-      providerError: providerStatus
-        ? {
-            code: "ACCESS_CATALOG_REQUEST_FAILED",
-            status: providerStatus,
-            message,
-          }
-        : null,
-    };
-  }
-
-  // ==========================================================
-  // DIRECT REDEMPTION CONFIGURATION
-  // ==========================================================
-
-  function buildRedemptionStatus({
-    member,
-    accessCatalog,
-  }) {
-    const path = normalizeText(
-      env.ACCESS_REDEMPTION_ENDPOINT_PATH
-    );
-
-    const method = upper(
-      env.ACCESS_REDEMPTION_METHOD || "POST"
-    );
-
-    const memberField = normalizeText(
-      env.ACCESS_REDEMPTION_MEMBER_ID_FIELD
-    );
-
-    const offerField = normalizeText(
-      env.ACCESS_REDEMPTION_OFFER_ID_FIELD
-    );
-
-    const customerIdentifier =
-      getAccessCustomerIdentifier(member);
-
-    const memberKey =
-      getCatalogMemberKey(member);
-
-    const memberReady =
-      getAccessPerksReady(member) &&
-      validIdentifier(memberKey, 64) &&
-      validIdentifier(customerIdentifier, 64) &&
-      memberKey === customerIdentifier;
-
-    const offersReady =
-      accessCatalog?.loaded === true;
-
-    const cleanTemplate = path
-      .replaceAll("{offer_key}", "")
-      .replaceAll("{offer_id}", "")
-      .replaceAll("{member_key}", "");
-
-    const endpointConfigured =
-      Boolean(path) &&
-      path !== "/" &&
-      path.startsWith("/") &&
-      !path.startsWith("//") &&
-      !/[\\?#\s\x00-\x1f\x7f]/.test(path) &&
-      !/%2e|%2f|%5c/i.test(path) &&
-      !/[{}]/.test(cleanTemplate) &&
-      !path.split("/").some(
-        part =>
-          part === "." ||
-          part === ".."
-      ) &&
-      [
-        "POST",
-        "PUT",
-        "PATCH",
-      ].includes(method);
-
-    const fields = [
-      offerField,
-
-      memberField,
-
-      normalizeText(
-        env.ACCESS_REDEMPTION_PROGRAM_FIELD ??
-        "program_customer_identifier"
-      ),
-
-      normalizeText(
-        env.ACCESS_REDEMPTION_ORGANIZATION_FIELD ??
-        "organization_customer_identifier"
-      ),
-
-      normalizeText(
-        env.ACCESS_REDEMPTION_LOCATION_ID_FIELD ??
-        "location_id"
-      ),
-
-      normalizeText(
-        env.ACCESS_REDEMPTION_TYPE_FIELD ??
-        "redemption_type"
-      ),
-    ];
-
-    const fieldsConfigured =
-      fields.every(field =>
-        /^[a-zA-Z][a-zA-Z0-9_]*$/.test(field) &&
-        ![
-          "constructor",
-          "prototype",
-          "__proto__",
-          "access_token",
-        ].includes(normalizeStatus(field))
-      ) &&
-      new Set(fields).size === fields.length;
-
-    const enabled = normalizeBoolean(
-      env.ACCESS_REDEMPTION_ENABLED,
-      false
-    );
-
-    const types = new Set(
-      normalizeText(
-        env.ACCESS_REDEMPTION_SUPPORTED_TYPES
-      )
-        .toLowerCase()
-        .split(",")
-        .map(value =>
-          value.trim().replace(/[\s-]+/g, "_")
-        )
-        .filter(Boolean)
-    );
-
-    const supports = {
-      code: enabled && [
-        "code",
-        "coupon",
-        "coupon_code",
-        "promo",
-        "promo_code",
-      ].some(type => types.has(type)),
-
-      barcode: enabled && [
-        "barcode",
-        "bar_code",
-      ].some(type => types.has(type)),
-
-      qrCode: enabled && [
-        "qr",
-        "qr_code",
-        "qrcode",
-      ].some(type => types.has(type)),
-
-      onlineUrl: enabled && [
-        "online",
-        "online_url",
-        "onlineurl",
-        "online_link",
-        "onlinelink",
-      ].some(type => types.has(type)),
-    };
-
-    const integration =
-      getAccessOffersIntegrationStatus();
-
-    const deployment = normalizeStatus(
-      env.VERCEL_ENV
-    );
-
-    const deploymentAllowed =
-      integration.environment !== "production" ||
-      !deployment ||
-      deployment === "production";
-
-    const ready =
-      memberReady &&
-      offersReady &&
-      enabled &&
-      endpointConfigured &&
-      fieldsConfigured &&
-      integration.configured === true &&
-      deploymentAllowed &&
-      Object.values(supports).some(Boolean);
-
-    return {
-      memberReady,
-
-      offersReady,
-
-      endpointConfigured,
-
-      fieldsConfigured,
-
-      memberKeyRequired: true,
-
-      memberKeyAvailable:
-        Boolean(memberKey),
-
-      storedMemberKeyAvailable:
-        Boolean(getStoredMemberKey(member)),
-
-      enabled,
-
-      ready,
-
-      endpoint: ACCESS_REDEEM_ENDPOINT,
-
-      method: "POST",
-
-      supports,
-
-      note: ready
-        ? "Eligible offers can request member-specific redemption through Card Leo Rewards."
-        : "Direct redemption requires a confirmed membership and an approved redemption integration.",
-    };
-  }
-
-  // ==========================================================
-  // INDIVIDUAL OFFER ELIGIBILITY
-  // ==========================================================
-
-  function canClaimOffer(
-    offer,
-    redemptionReady
-  ) {
-    const offerKey = normalizeText(
-      offer?.accessOfferId ||
-      offer?.offerKey ||
-      offer?.offer_key
-    );
-
-    if (
-      !redemptionReady ||
-      !validIdentifier(offerKey) ||
-      /^access-offer-\d+$/.test(offerKey) ||
-      offer?.active === false
-    ) {
-      return false;
-    }
-
-    const now = Date.now();
-
-    if (offer.startsAt) {
-      const start = Date.parse(offer.startsAt);
-
-      if (
-        !Number.isFinite(start) ||
-        start > now
-      ) {
-        return false;
-      }
-    }
-
-    if (offer.expiresAt) {
-      const end = Date.parse(offer.expiresAt);
-
-      if (
-        !Number.isFinite(end) ||
-        end <= now
-      ) {
-        return false;
-      }
-    }
-
-    return Boolean(
-      offer.redeemable ||
-      offer.requiresClaim
-    );
-  }
-
-  // ==========================================================
-  // FORMAT OFFERS FOR THE CARD LEO BENEFITS PAGE
-  // ==========================================================
-
-  function mapAccessOfferForBenefits(
-    offer,
-    redemptionReady
-  ) {
-    const merchant = isObject(offer.merchant)
-      ? offer.merchant
-      : {};
-
-    const offerKey = normalizeText(
-      offer.accessOfferId ||
-      offer.offerKey ||
-      offer.offer_key
-    );
-
-    const merchantName = normalizeText(
-      offer.businessName ||
-      offer.merchantName ||
-      merchant.name
-    );
-
-    const logoUrl = normalizeText(
-      merchant.logo ||
-      merchant.logoUrl ||
-      offer.logo
-    );
-
-    const imageUrl = normalizeText(
-      offer.image ||
-      offer.imageUrl ||
-      logoUrl
-    );
-
-    const terms = normalizeText(
-      offer.terms ||
-      offer.termsAndConditions
-    );
-
-    const instructions = normalizeText(
-      offer.redemption?.instructions
-    );
-
-    const redemptionTypes = Array.isArray(
-      offer.redemption?.types
-    )
-      ? offer.redemption.types
-      : [];
-
-    const instructionsByType = Array.isArray(
-      offer.redemption?.instructionsByType
-    )
-      ? offer.redemption.instructionsByType
-      : [];
-
-    const locations = (
-      Array.isArray(offer.locations)
-        ? offer.locations
-        : []
-    )
-      .filter(isObject)
-      .map(location => ({
-        ...location,
-
-        address: normalizeText(
-          location.address1 ||
-          location.address
-        ),
-
-        address1: normalizeText(
-          location.address1 ||
-          location.address
-        ),
-
-        address2: normalizeText(
-          location.address2
-        ),
-
-        city: normalizeText(
-          location.city
-        ),
-
-        state: normalizeText(
-          location.state
-        ),
-
-        postalCode: normalizeText(
-          location.postalCode ||
-          location.postal_code
-        ),
-
-        postal_code: normalizeText(
-          location.postalCode ||
-          location.postal_code
-        ),
-
-        fullAddress: normalizeText(
-          location.fullAddress
-        ) || [
-          location.address1 ||
-          location.address,
-
-          location.address2,
-
-          location.city,
-
-          location.state,
-
-          location.postalCode ||
-          location.postal_code,
-
-          location.country,
-        ]
-          .map(normalizeText)
-          .filter(Boolean)
-          .join(", "),
-      }));
-
-    const claimable = canClaimOffer(
-      offer,
-      redemptionReady
-    );
-
-    return {
-      ...offer,
-
-      offerKey: offerKey || null,
-
-      offer_key: offerKey || null,
-
-      accessOfferId: offerKey || null,
-
-      name: offer.title,
-
-      businessName: merchantName,
-
-      merchantName,
-
-      storeName: merchantName,
-
-      merchantDescription: normalizeText(
-        merchant.description ||
-        offer.merchantDescription
-      ),
-
-      merchant: {
-        ...merchant,
-
-        name: merchantName,
-
-        logo: logoUrl,
-
-        logoUrl,
-
-        locations,
-      },
-
-      logo: logoUrl,
-
-      image: imageUrl,
-
-      imageUrl,
-
-      image_url: imageUrl,
-
-      terms,
-
-      termsAndConditions: terms,
-
-      locations,
-
-      redemptionInstructions:
-        instructions,
-
-      redemptionTypes,
-
-      redemptionMethod: normalizeText(
-        offer.redemption?.method
-      ),
-
-      redemption: {
-        types: redemptionTypes,
-
-        method:
-          offer.redemption?.method || null,
-
-        instructions,
-
-        instructionsByType,
-
-        requiresClaim:
-          Boolean(offer.requiresClaim),
-
-        hasCode:
-          offer.redemption?.hasCode === true,
-
-        hasBarcode:
-          offer.redemption?.hasBarcode === true,
-
-        hasQrCode:
-          offer.redemption?.hasQrCode === true,
-
-        hasOnlineUrl:
-          offer.redemption?.hasOnlineUrl === true,
-
-        endpoint:
-          ACCESS_REDEEM_ENDPOINT,
-
-        offerKey: offerKey || null,
-      },
-
-      detailsUrl: offerKey
-        ? `${ACCESS_OFFER_ENDPOINT}?offer_key=${encodeURIComponent(offerKey)}`
-        : null,
-
-      type: "access_offer",
-
-      provider: "access",
-
-      unlocked: true,
-
-      locked: false,
-
-      lockedReason: null,
-
-      claimable,
-
-      redeemable:
-        Boolean(offer.redeemable),
-
-      claimEndpoint:
-        ACCESS_REDEEM_ENDPOINT,
-
-      redeemEndpoint:
-        ACCESS_REDEEM_ENDPOINT,
-
-      claimMethod: "POST",
-
-      claimPayload: offerKey
-        ? {
-            offerId: offerKey,
-            offer_key: offerKey,
-          }
-        : null,
-    };
-  }
-
-  // ==========================================================
-  // LOAD ACCESS OFFERS CATALOG
-  // ==========================================================
-
-  async function loadAccessCatalog({
-    member,
-    featureFlags,
-    options,
-  }) {
-    if (
-      featureFlags.benefits_enabled === false ||
-      featureFlags.access_perks_enabled === false
-    ) {
-      return buildEmptyAccessCatalog({
-        reason: "access_perks_disabled",
-
-        message:
-          "Member savings are temporarily disabled.",
-      });
-    }
-
-    if (!hasPortalAccess(member)) {
-      return buildEmptyAccessCatalog({
-        reason: "membership_not_eligible",
-
-        message:
-          "An active Card Leo membership is required.",
-      });
-    }
-
-    if (isAccessBlocked(member)) {
-      return buildEmptyAccessCatalog({
-        reason: "access_member_suspended",
-
-        message:
-          "Your Access membership is suspended or inactive. Please contact support.",
-      });
-    }
-
-    const memberKey = getCatalogMemberKey(
-      member
-    );
-
-    if (!memberKey) {
-      return buildEmptyAccessCatalog({
-        reason:
-          "access_member_identifier_missing",
-
-        message:
-          "Your Access membership identity is missing or inconsistent. Please synchronize your membership.",
-      });
-    }
-
-    const queryError =
-      validateAccessCatalogOptions(options);
-
-    if (queryError) {
-      return buildEmptyAccessCatalog({
-        reason:
-          "access_catalog_query_invalid",
-
-        message: queryError,
-      });
-    }
-
-    // ========================================================
-    // VALIDATE THE INDEPENDENT OFFERS API CONFIGURATION
-    // ========================================================
-
-    const validation =
-      validateAccessOffersConfiguration();
-
-    if (!validation.valid) {
-      const failedSettings = Object.keys(
-        validation.errors || {}
-      );
-
-      console.error(
-        "CARDLEO_ACCESS_OFFERS_CONFIGURATION_ERROR",
-        {
-          environment:
-            validation.config?.environment ||
-            "unknown",
-
-          failedSettings,
+    providerError: providerStatus
+      ? {
+          status: providerStatus,
         }
+      : null,
+  });
+
+  // ==========================================================
+  // FEATURE SETTINGS
+  // ==========================================================
+
+  if (
+    !flags.benefits_enabled ||
+    !flags.access_perks_enabled
+  ) {
+    return empty(
+      "access_perks_disabled",
+      "Member savings are disabled."
+    );
+  }
+
+  // ==========================================================
+  // SUSPENDED ACCESS MEMBERSHIP
+  // ==========================================================
+
+  if (blocked) {
+    return empty(
+      "access_member_suspended",
+      "Your benefits are inactive. Contact support."
+    );
+  }
+
+  // ==========================================================
+  // MEMBER IDENTIFIER
+  // ==========================================================
+
+  if (!key) {
+    return empty(
+      "access_member_identifier_missing",
+      "Your Access identity requires verification."
+    );
+  }
+
+  // ==========================================================
+  // QUERY VALIDATION
+  // ==========================================================
+
+  const {
+    latitude,
+    longitude,
+    radius,
+  } = query;
+
+  if (
+    query.search.length > 150 ||
+
+    query.category.length > 150 ||
+
+    query.postalCode.length > 20 ||
+
+    (
+      (latitude === null) !==
+      (longitude === null)
+    ) ||
+
+    (
+      latitude !== null &&
+
+      !(
+        Math.abs(latitude) <= 90 &&
+        Math.abs(longitude) <= 180
+      )
+    ) ||
+
+    (
+      radius !== null &&
+
+      !(
+        Number.isFinite(radius) &&
+        radius > 0
+      )
+    )
+  ) {
+    return empty(
+      "access_catalog_query_invalid",
+      "Check your search and location."
+    );
+  }
+
+  try {
+    // ========================================================
+    // OFFERS CONFIGURATION
+    // ========================================================
+
+    if (
+      !accessOffers
+        .validateAccessOffersConfiguration()
+        .valid
+    ) {
+      return empty(
+        "access_offers_not_configured",
+        "The offer catalog requires configuration review."
       );
-
-      let message =
-        "The member offers catalog requires configuration review.";
-
-      if (failedSettings.includes("token")) {
-        message =
-          "The member offers service requires authentication configuration.";
-
-      } else if (
-        failedSettings.includes("baseUrl") ||
-        failedSettings.includes("environment")
-      ) {
-        message =
-          "The member offers environment requires configuration review.";
-
-      } else if (
-        failedSettings.includes("endpointPath")
-      ) {
-        message =
-          "The member offers endpoint requires configuration review.";
-      }
-
-      return buildEmptyAccessCatalog({
-        configured: false,
-
-        reason:
-          "access_offers_not_configured",
-
-        message,
-      });
     }
 
     // ========================================================
-    // REQUEST OFFERS DIRECTLY FROM ACCESS
+    // PREPARE OFFERS REQUEST
     // ========================================================
 
-    try {
-      const result = await fetchAllAccessOffers({
-        memberKey,
+    const args = Object.fromEntries(
+      Object.entries(query).filter(
+        ([, value]) =>
+          value != null &&
+          value !== ""
+      )
+    );
 
-        member_key: memberKey,
+    const result =
+      await accessOffers.fetchAllAccessOffers({
+        ...args,
 
-        postalCode:
-          options.postalCode || undefined,
+        memberKey: key,
+
+        member_key: key,
 
         postal_code:
-          options.postalCode || undefined,
-
-        pageSize: options.pageSize,
-
-        maxPages: options.maxPages,
-
-        search:
-          options.search || undefined,
-
-        category:
-          options.category || undefined,
-
-        latitude:
-          options.latitude ?? undefined,
-
-        longitude:
-          options.longitude ?? undefined,
-
-        radius:
-          options.radius ?? undefined,
-
-        online: options.online,
-
-        featured: options.featured,
+          query.postalCode || undefined,
       });
 
-      if (
-        !result ||
-        result.success === false ||
-        result.ok === false ||
-        !Array.isArray(result.offers)
-      ) {
-        throw Object.assign(
-          new Error(
-            "Access returned an invalid catalog."
-          ),
+    // ========================================================
+    // VALIDATE PROVIDER RESPONSE
+    // ========================================================
 
-          {
-            status: 502,
+    if (
+      result.success === false ||
 
-            code:
-              "ACCESS_CATALOG_RESPONSE_INVALID",
-          }
-        );
-      }
+      result.ok === false ||
 
-      const rawOffers = result.offers;
+      !Array.isArray(result.offers)
+    ) {
+      throw new Error();
+    }
 
-      const filtered = filterAccessOffers(
-        rawOffers,
+    // ========================================================
+    // FILTER PROVIDER OFFERS
+    // ========================================================
+
+    const filtered =
+      accessOffers.filterAccessOffers(
+        result.offers,
 
         {
-          search: options.search,
+          search: query.search,
 
-          category: options.category,
+          category: query.category,
 
-          online: options.online,
+          online: query.online,
 
-          local: options.local,
+          local: query.local,
 
-          featured: options.featured,
+          featured: query.featured,
 
           active: true,
         }
       );
 
-      // File 1 removes protected redemption material
-      // before catalog data reaches the browser.
+    // ========================================================
+    // SANITIZE OFFERS FOR THE MEMBER PORTAL
+    // ========================================================
 
-      const catalog = buildPortalAccessCatalog(
+    const safe =
+      accessOffers.buildPortalAccessCatalog(
         filtered
       );
 
-      if (
-        !isObject(catalog) ||
-        !Array.isArray(catalog.offers)
-      ) {
-        throw Object.assign(
-          new Error("Invalid safe catalog."),
-
-          {
-            status: 502,
-          }
-        );
-      }
-
-      const redemptionReady =
-        buildRedemptionStatus({
-          member,
-
-          accessCatalog: {
-            loaded: true,
-          },
-        }).ready;
-
-      const safeOffers = catalog.offers
-        .filter(Boolean)
-        .map(offer =>
-          mapAccessOfferForBenefits(
-            offer,
-            redemptionReady
-          )
-        );
-
-      return {
-        configured: true,
-
-        ready: true,
-
-        loaded: true,
-
-        offers: safeOffers,
-
-        benefits: safeOffers,
-
-        categories:
-          catalog.categories || [],
-
-        merchants:
-          catalog.merchants || [],
-
-        count: safeOffers.length,
-
-        fullFilteredCount:
-          safeOffers.length,
-
-        rawCatalogCount:
-          rawOffers.length,
-
-        pagesFetched:
-          result.pagesFetched || 0,
-
-        pageSize:
-          result.pageSize ||
-          options.pageSize,
-
-        hitSafetyLimit:
-          Boolean(result.hitSafetyLimit),
-
-        pagination: result.pagination
-          ? {
-              page:
-                result.pagination.page ?? null,
-
-              nextPage:
-                result.pagination.nextPage ?? null,
-
-              totalPages:
-                result.pagination.totalPages ?? null,
-
-              total:
-                result.pagination.total ?? null,
-
-              hasMore:
-                result.pagination.hasMore ?? null,
-            }
-          : null,
-
-        reason: null,
-
-        providerError: null,
-
-        message: result.hitSafetyLimit
-          ? "Member offers loaded up to the configured page limit."
-          : safeOffers.length
-            ? "Member offers loaded successfully."
-            : "No offers were returned for the selected filters.",
-      };
-
-    } catch (error) {
-      const status = Number(error?.status);
-
-      const providerStatus =
-        Number.isInteger(status) &&
-        status >= 400 &&
-        status <= 599
-          ? status
-          : 502;
-
-      console.error(
-        "CARDLEO_ACCESS_CATALOG_FAILED",
-        {
-          status: providerStatus,
-
-          code:
-            typeof error?.code === "string" &&
-            /^ACCESS_[A-Z0-9_]+$/.test(error.code)
-              ? error.code
-              : "ACCESS_CATALOG_REQUEST_FAILED",
-        }
-      );
-
-      let message =
-        "Unable to load member offers. Please try again later.";
-
-      if (
-        providerStatus === 401 ||
-        providerStatus === 403
-      ) {
-        message =
-          "Access did not authorize the catalog request. Card Leo support must verify the API credential and membership.";
-
-      } else if (providerStatus === 404) {
-        message =
-          "The member offers catalog endpoint could not be found.";
-
-      } else if (providerStatus === 429) {
-        message =
-          "Access is receiving too many requests. Please try again shortly.";
-
-      } else if (providerStatus === 504) {
-        message =
-          "The offers catalog took too long to respond. Please refresh.";
-
-      } else if (providerStatus === 503) {
-        message =
-          "The member offers service is temporarily unavailable.";
-      }
-
-      return buildEmptyAccessCatalog({
-        configured: true,
-
-        reason:
-          "access_catalog_request_failed",
-
-        message,
-
-        providerStatus,
-      });
-    }
-  }
-
-  // ==========================================================
-  // INTERNAL CARD LEO BENEFITS
-  // ==========================================================
-
-  function buildStaticBenefits(
-    memberTier,
-    featureFlags,
-    member,
-    accessCatalog
-  ) {
-    if (
-      featureFlags.benefits_enabled === false
-    ) {
-      return [];
+    if (!Array.isArray(safe.offers)) {
+      throw new Error();
     }
 
-    const tier = normalizeTier(memberTier);
-
-    const access = buildAccessPayload(
-      member,
-      accessCatalog
-    );
-
-    return BASE_BENEFITS
-      .filter(benefit => {
-        if (
-          benefit.category === "referrals" &&
-          !featureFlags.referrals_enabled
-        ) {
-          return false;
-        }
-
-        if (
-          benefit.category === "rewards" &&
-          !featureFlags.rewards_enabled
-        ) {
-          return false;
-        }
-
-        if (
-          benefit.category === "support" &&
-          !featureFlags.support_enabled
-        ) {
-          return false;
-        }
-
-        if (
-          benefit.category === "offers" &&
-          !featureFlags.access_perks_enabled
-        ) {
-          return false;
-        }
-
-        if (
-          benefit.code === "allowance_card" &&
-          !featureFlags.allowance_card_enabled
-        ) {
-          return false;
-        }
-
-        return true;
-      })
-
-      .map(benefit => {
-        let unlocked =
-          benefit.tiers.includes(tier);
-
-        let lockedReason = unlocked
-          ? null
-          : `Available starting at ${titleCase(
-              benefit.tiers[0]
-            )} tier.`;
-
-        if (
-          benefit.category === "offers" &&
-          unlocked
-        ) {
-          unlocked = access.catalog_ready;
-
-          lockedReason = unlocked
-            ? null
-            : accessCatalog.message;
-        }
-
-        return {
-          ...benefit,
-
-          type: "cardleo",
-
-          provider: "cardleo",
-
-          requiredTier:
-            benefit.tiers[0] || "core",
-
-          unlocked,
-
-          locked: !unlocked,
-
-          lockedReason,
-
-          claimable: false,
-
-          redeemable: false,
-
-          meta: benefit.category === "offers"
-            ? {
-                accessMemberStatus:
-                  access.amt_member_status,
-
-                accessPerksReady:
-                  access.amt_perks_ready,
-
-                catalogReady:
-                  access.catalog_ready,
-
-                accessSyncError:
-                  access.sync_error,
-              }
-            : {},
-        };
-      });
-  }
-
-  // ==========================================================
-  // DYNAMIC MEMBER BENEFITS
-  // ==========================================================
-
-  function buildDynamicBenefits({
-    member,
-    onboarding,
-    rewardAccount,
-    featureFlags,
-    accessCatalog,
-  }) {
-    const benefits = [];
-
-    const access = buildAccessPayload(
-      member,
-      accessCatalog
-    );
-
-    const memberStatus =
-      normalizeMemberStatus(member);
-
-    const onboardingPercent = clamp(
-      normalizeNumber(
-        onboarding?.onboarding_percent,
-        0
-      ),
-      0,
-      100
-    );
-
-    const directEarned = money(
-      rewardAccount?.total_direct_referral_earned
-    );
-
-    const overrideEarned = money(
-      rewardAccount?.total_override_earned
-    );
-
-    const personalAllowanceEarned = money(
-      directEarned + overrideEarned
-    );
-
-    const companyPending = money(
-      rewardAccount?.company_building_pending
-    );
-
-    const companyReleased = money(
-      rewardAccount?.company_building_released
-    );
-
-    const companyForfeited = money(
-      rewardAccount?.company_building_forfeited
-    );
-
-    const totalRewardsEarned = money(
-      rewardAccount?.total_rewards_earned
-    );
-
-    const totalRewardsPaid = money(
-      rewardAccount?.total_rewards_paid
-    );
-
-    function addBenefit({
-      code,
-      title,
-      description,
-      category,
-      badge,
-      sortOrder,
-      unlocked = true,
-      lockedReason = null,
-      href = DEFAULT_PORTAL_PATH,
-      provider = "cardleo",
-      meta = {},
-    }) {
-      benefits.push({
-        code,
-
-        title,
-
-        description,
-
-        category,
-
-        badge,
-
-        sortOrder,
-
-        featured: true,
-
-        unlocked,
-
-        locked: !unlocked,
-
-        lockedReason: unlocked
-          ? null
-          : lockedReason,
-
-        href,
-
-        type: "cardleo",
-
-        provider,
-
-        claimable: false,
-
-        redeemable: false,
-
-        meta,
-      });
-    }
-
-    addBenefit({
-      code: "account_status",
-
-      title: "Member Account Status",
-
-      description:
-        "Your Card Leo Rewards membership is active.",
-
-      category: "account",
-
-      badge: titleCase(memberStatus),
-
-      sortOrder: 5,
-
-      meta: {
-        memberStatus,
-      },
-    });
-
-    if (
-      featureFlags.access_perks_enabled &&
-      featureFlags.benefits_enabled
-    ) {
-      addBenefit({
-        code: "access_perks_status",
-
-        title: "Access Perks Member Status",
-
-        description: access.catalog_ready
-          ? "Your member savings catalog is available."
-          : accessCatalog.message,
-
-        category: "offers",
-
-        badge: access.catalog_ready
-          ? "Available"
-          : "Unavailable",
-
-        sortOrder: 8,
-
-        unlocked: access.catalog_ready,
-
-        lockedReason: accessCatalog.message,
-
-        href: DEFAULT_BENEFITS_PATH,
-
-        provider: "access",
-
-        meta: {
-          enabled: true,
-
-          accessMemberStatus:
-            access.amt_member_status,
-
-          accessSyncedAt:
-            access.synced_at,
-
-          accessSyncError:
-            access.sync_error,
-
-          accessPerksReady:
-            access.amt_perks_ready,
-
-          catalogReady:
-            access.catalog_ready,
-        },
-      });
-    }
-
-    addBenefit({
-      code: "onboarding_progress",
-
-      title: "Onboarding Progress",
-
-      description: onboardingPercent >= 100
-        ? "Your account setup is complete."
-        : "Complete your remaining account setup items.",
-
-      category: "account",
-
-      badge:
-        `${onboardingPercent}% Complete`,
-
-      sortOrder: 15,
-
-      unlocked:
-        onboardingPercent >= 100,
-
-      lockedReason:
-        "Finish your account setup.",
-
-      href: "/portal/profile.html",
-
-      meta: {
-        onboardingPercent,
-
-        profileComplete: Boolean(
-          onboarding?.profile_completed
-        ),
-
-        emailVerified: Boolean(
-          onboarding?.email_verified ||
-          member.email_verified ||
-          member.email_verified_at
-        ),
-
-        rewardsActive: Boolean(
-          onboarding?.rewards_activated
-        ),
-      },
-    });
-
-    if (featureFlags.rewards_enabled) {
-      addBenefit({
-        code: "member_allowance",
-
-        title: "Personal Member Allowance",
-
-        description:
-          "View recorded direct and team referral earnings. Payout eligibility is verified separately.",
-
-        category: "allowance",
-
-        badge:
-          `$${personalAllowanceEarned.toFixed(2)} Earned`,
-
-        sortOrder: 18,
-
-        href: "/portal/card.html",
-
-        meta: {
-          directEarned,
-
-          teamEarned: overrideEarned,
-
-          personalAllowanceEarned,
-
-          growthPoolIncluded: false,
-        },
-      });
-
-      addBenefit({
-        code: "rewards_balance",
-
-        title: "Current Rewards Earnings",
-
-        description:
-          "Review your recorded rewards and payment activity.",
-
-        category: "rewards",
-
-        badge:
-          `$${totalRewardsEarned.toFixed(2)} Earned`,
-
-        sortOrder: 25,
-
-        href: "/portal/rewards.html",
-
-        meta: {
-          totalRewardsEarned,
-          totalRewardsPaid,
-        },
-      });
-
-      addBenefit({
-        code: "growth_pool_status",
-
-        title: "Growth Pool Status",
-
-        description:
-          "Growth Pool activity is tracked separately from your personal allowance.",
-
-        category: "rewards",
-
-        badge:
-          `$${companyPending.toFixed(2)} Pending`,
-
-        sortOrder: 35,
-
-        href: "/portal/rewards.html",
-
-        meta: {
-          companyPending,
-          companyReleased,
-          companyForfeited,
-          includedInAllowance: false,
-        },
-      });
-    }
-
-    if (featureFlags.referrals_enabled) {
-      addBenefit({
-        code: "referral_readiness",
-
-        title: "Referral Sharing",
-
-        description:
-          "Share your personal Card Leo referral link with new members.",
-
-        category: "referrals",
-
-        badge: "Ready",
-
-        sortOrder: 75,
-
-        href: "/portal/referrals.html",
-
-        meta: {
-          referralCode:
-            member.referral_code || "",
-
-          directEarned,
-
-          overrideEarned,
-        },
-      });
-    }
-
-    return benefits;
-  }
-
-  // ==========================================================
-  // GROUP INTERNAL BENEFITS
-  // ==========================================================
-
-  function groupBenefitsByCategory(benefits) {
-    const groups = new Map();
-
-    for (const benefit of benefits) {
-      const category =
-        benefit.category || "other";
-
-      if (!groups.has(category)) {
-        groups.set(category, []);
-      }
-
-      groups.get(category).push(benefit);
-    }
-
-    return Array.from(
-      groups,
-
-      ([category, items]) => ({
-        category,
-
-        title: titleCase(category),
-
-        count: items.length,
-
-        unlockedCount: items.filter(
-          item => item.unlocked
-        ).length,
-
-        lockedCount: items.filter(
-          item => item.locked
-        ).length,
-
-        items: items.sort(
-          (a, b) =>
-            (a.sortOrder || 0) -
-            (b.sortOrder || 0)
-        ),
-      })
-    );
-  }
-
-  // ==========================================================
-  // SAFE INTEGRATION DIAGNOSTICS
-  // ==========================================================
-
-  function buildIntegrationDiagnostics() {
-    const integration =
-      getAccessOffersIntegrationStatus();
-
-    const validation =
-      validateAccessOffersConfiguration();
-
-    const allowedErrors = [
-      "environment",
-      "baseUrl",
-      "token",
-      "authMode",
-      "organization",
-      "program",
-      "endpointPath",
-      "pagination",
-    ];
-
-    const safeErrors = {};
-
-    for (const name of allowedErrors) {
-      if (validation.errors?.[name]) {
-        safeErrors[name] =
-          normalizeText(
-            validation.errors[name]
-          );
-      }
-    }
+    const offers =
+      safe.offers.filter(Boolean);
+
+    const pagination =
+      result.pagination;
+
+    // ========================================================
+    // SUCCESSFUL CATALOG RESPONSE
+    // ========================================================
 
     return {
-      accessOffers: {
-        configured:
-          validation.valid === true,
+      loaded: true,
 
-        environment:
-          integration.environment,
+      ready: true,
 
-        hasToken:
-          integration.hasToken === true,
+      configured: true,
 
-        hasEndpoint:
-          integration.hasEndpoint === true,
+      offers,
 
-        baseUrl:
-          integration.baseUrl || null,
+      benefits: offers,
 
-        errors: safeErrors,
-      },
+      merchants: list(
+        safe.merchants
+      ),
 
-      config: {
-        environment:
-          integration.environment,
+      categories: list(
+        safe.categories
+      ),
 
-        configured:
-          validation.valid === true,
-      },
+      count: offers.length,
+
+      fullFilteredCount: offers.length,
+
+      rawCatalogCount: result.offers.length,
+
+      pagesFetched:
+        result.pagesFetched || 0,
+
+      pageSize:
+        result.pageSize ||
+        query.pageSize,
+
+      hitSafetyLimit: Boolean(
+        result.hitSafetyLimit
+      ),
+
+      reason: null,
+
+      providerError: null,
+
+      pagination: pagination
+        ? {
+            page: pagination.page,
+
+            nextPage:
+              pagination.nextPage,
+
+            totalPages:
+              pagination.totalPages,
+
+            total:
+              pagination.total,
+
+            hasMore:
+              pagination.hasMore,
+          }
+        : null,
+
+      message: result.hitSafetyLimit
+        ? "Offers loaded up to the page limit."
+        : offers.length
+          ? "Offers loaded."
+          : "No matching offers.",
     };
+
+  } catch (error) {
+    const providerStatus = Number(
+      error?.status
+    );
+
+    return empty(
+      "access_catalog_request_failed",
+
+      "Unable to load offers. Please refresh.",
+
+      providerStatus >= 400 &&
+      providerStatus <= 599
+        ? providerStatus
+        : 502
+    );
+  }
+}
+
+// ============================================================
+// MEMBER ONBOARDING, REWARDS AND ALLOWANCE CARD
+// ============================================================
+
+function extras(
+  member,
+  onboardingRecord,
+  reward,
+  cardRecord
+) {
+  // ==========================================================
+  // DEFAULT ONBOARDING
+  // ==========================================================
+
+  const verified = Boolean(
+    member.email_verified ||
+    member.email_verified_at
+  );
+
+  const profile = [
+    member.first_name,
+
+    member.last_name,
+
+    member.email,
+
+    member.phone,
+  ].every(
+    value => str(value)
+  );
+
+  const percent =
+    30 +
+
+    (verified ? 30 : 0) +
+
+    (profile ? 40 : 0);
+
+  const ids = {
+    signup_id: member.id,
+
+    member_id: member.id,
+  };
+
+  const onboarding = {
+    ...ids,
+
+    accepted_terms: Boolean(
+      member.agreed
+    ),
+
+    accepted_privacy: Boolean(
+      member.agreed
+    ),
+
+    profile_completed: profile,
+
+    email_verified: verified,
+
+    first_login_completed: true,
+
+    rewards_activated: true,
+
+    onboarding_percent: percent,
+
+    onboarding_status:
+      percent === 100
+        ? "complete"
+        : "in_progress",
+  };
+
+  // ==========================================================
+  // MERGE PERMITTED ONBOARDING FIELDS
+  // ==========================================================
+
+  for (const key of Object.keys(onboarding)) {
+    if (
+      !(key in ids) &&
+
+      onboardingRecord?.[key] != null
+    ) {
+      onboarding[key] =
+        onboardingRecord[key];
+    }
   }
 
   // ==========================================================
-  // MAIN MEMBER BENEFITS HANDLER
+  // REWARD ACCOUNT
   // ==========================================================
 
-  async function handler(req, res) {
+  const rewardAccount = {
+    ...ids,
+
+    account_status:
+      reward?.account_status ||
+      "active",
+  };
+
+  const rewardAmounts = [
+    "total_cardleo_allocated",
+
+    "total_direct_referral_earned",
+
+    "total_override_earned",
+
+    "company_building_pending",
+
+    "company_building_released",
+
+    "company_building_forfeited",
+
+    "total_member_revenue_processed",
+
+    "total_rewards_earned",
+
+    "total_rewards_paid",
+  ];
+
+  for (const key of rewardAmounts) {
+    rewardAccount[key] = num(
+      reward?.[key]
+    );
+  }
+
+  const rewardDates = [
+    "last_membership_paid_at",
+
+    "last_direct_referral_at",
+
+    "last_override_at",
+
+    "last_company_building_release_at",
+  ];
+
+  for (const key of rewardDates) {
+    rewardAccount[key] =
+      reward?.[key] ?? null;
+  }
+
+  // ==========================================================
+  // SAFE MEMBER CARD
+  // ==========================================================
+
+  const lastFour =
+    /^\d{4}$/.test(
+      str(cardRecord?.last_four)
+    )
+      ? str(cardRecord.last_four)
+      : null;
+
+  const card = {
+    exists: Boolean(cardRecord),
+
+    id: cardRecord?.id,
+
+    provider:
+      cardRecord?.provider ||
+      "lithic",
+
+    cardStatus:
+      cardRecord?.card_status ||
+      "not_created",
+
+    cardType:
+      cardRecord?.card_type ||
+      "virtual",
+
+    lastFour,
+
+    maskedNumber: lastFour
+      ? "**** **** **** " + lastFour
+      : null,
+
+    cardPaused: Boolean(
+      cardRecord?.card_paused
+    ),
+
+    href: links.card,
+
+    allowanceBalanceCents: num(
+      cardRecord?.allowance_balance_cents
+    ),
+
+    allowanceBalance:
+      num(
+        cardRecord?.allowance_balance_cents
+      ) / 100,
+
+    totalAllowanceLoaded:
+      num(
+        cardRecord?.total_allowance_loaded_cents
+      ) / 100,
+
+    totalAllowanceSpent:
+      num(
+        cardRecord?.total_allowance_spent_cents
+      ) / 100,
+  };
+
+  return {
+    onboarding,
+
+    rewardAccount,
+
+    card,
+
+    memberCard: card,
+  };
+}
+
+// ============================================================
+// INTERNAL CARD LEO BENEFITS
+// ============================================================
+
+function internal(
+  tier,
+  flags,
+  access,
+  accessCatalog,
+  extra,
+  member
+) {
+  const rewardAccount =
+    extra.rewardAccount;
+
+  const items = [];
+
+  // ==========================================================
+  // INTERNAL BENEFIT BUILDER
+  // ==========================================================
+
+  function add(
+    order,
+    code,
+    name,
+    category,
+    page,
+    badge,
+    description,
+    min = 0,
+    meta = {}
+  ) {
+    if (
+      !flags.benefits_enabled ||
+
+      (
+        category === "offers" &&
+        !flags.access_perks_enabled
+      ) ||
+
+      (
+        [
+          "support",
+          "rewards",
+          "referrals",
+        ].includes(category) &&
+
+        !flags[category + "_enabled"]
+      ) ||
+
+      (
+        page === "card" &&
+        !flags.allowance_card_enabled
+      )
+    ) {
+      return;
+    }
+
+    const reason =
+      tiers.indexOf(tier) < min
+
+        ? "Requires " +
+          title(tiers[min]) +
+          " tier."
+
+        : category === "offers" &&
+          !accessCatalog.loaded
+
+          ? accessCatalog.message
+
+          : null;
+
+    items.push({
+      code,
+
+      title: name,
+
+      category,
+
+      href: links[page],
+
+      badge,
+
+      description,
+
+      sortOrder: order,
+
+      tiers: tiers.slice(min),
+
+      requiredTier: tiers[min],
+
+      featured: order !== 30,
+
+      unlocked: !reason,
+
+      locked: Boolean(reason),
+
+      lockedReason: reason,
+
+      type: "cardleo",
+
+      provider: "cardleo",
+
+      claimable: false,
+
+      redeemable: false,
+
+      meta,
+    });
+  }
+
+  // ==========================================================
+  // ACCOUNT STATUS
+  // ==========================================================
+
+  add(
+    5,
+
+    "account_status",
+
+    "Member Account Status",
+
+    "account",
+
+    "portal",
+
+    "Active",
+
+    "Your membership is active."
+  );
+
+  // ==========================================================
+  // ACCESS PERKS STATUS
+  // ==========================================================
+
+  add(
+    8,
+
+    "access_perks_status",
+
+    "Access Perks Member Status",
+
+    "offers",
+
+    "benefits",
+
+    accessCatalog.loaded
+      ? "Available"
+      : "Unavailable",
+
+    accessCatalog.message,
+
+    0,
+
+    {
+      catalogReady:
+        access.catalog_ready,
+
+      accessPerksReady:
+        access.amt_perks_ready,
+    }
+  );
+
+  // ==========================================================
+  // MEMBER PORTAL
+  // ==========================================================
+
+  add(
+    10,
+
+    "member_portal",
+
+    "Member Portal Access",
+
+    "core",
+
+    "portal",
+
+    "Included",
+
+    "Manage your membership."
+  );
+
+  // ==========================================================
+  // LIFESTYLE SAVINGS
+  // ==========================================================
+
+  add(
+    12,
+
+    "access_perks_lifestyle",
+
+    "Card Leo Lifestyle Savings",
+
+    "offers",
+
+    "benefits",
+
+    "Member Savings",
+
+    "Explore local and online discounts."
+  );
+
+  // ==========================================================
+  // MEMBER ALLOWANCE CARD
+  // ==========================================================
+
+  add(
+    14,
+
+    "allowance_card",
+
+    "Card Leo Member Allowance Card",
+
+    "allowance",
+
+    "card",
+
+    "Member Card",
+
+    "View your card and allowance activity."
+  );
+
+  // ==========================================================
+  // ONBOARDING
+  // ==========================================================
+
+  add(
+    15,
+
+    "onboarding_progress",
+
+    "Onboarding Progress",
+
+    "account",
+
+    "portal",
+
+    extra.onboarding.onboarding_percent + "%",
+
+    "Review your account setup."
+  );
+
+  // ==========================================================
+  // PERSONAL MEMBER ALLOWANCE
+  // ==========================================================
+
+  add(
+    18,
+
+    "member_allowance",
+
+    "Personal Member Allowance",
+
+    "rewards",
+
+    "rewards",
+
+    "Allowance",
+
+    "Review direct and team earnings.",
+
+    0,
+
+    {
+      personalAllowanceEarned:
+        rewardAccount.total_direct_referral_earned +
+
+        rewardAccount.total_override_earned,
+    }
+  );
+
+  // ==========================================================
+  // REWARD TRACKING
+  // ==========================================================
+
+  add(
+    20,
+
+    "reward_tracking",
+
+    "Reward Tracking",
+
+    "rewards",
+
+    "rewards",
+
+    "Included",
+
+    "Track your referral activity."
+  );
+
+  // ==========================================================
+  // REWARDS BALANCE
+  // ==========================================================
+
+  add(
+    25,
+
+    "rewards_balance",
+
+    "Current Rewards Earnings",
+
+    "rewards",
+
+    "rewards",
+
+    "Rewards",
+
+    "Review recorded rewards.",
+
+    0,
+
+    {
+      totalRewardsEarned:
+        rewardAccount.total_rewards_earned,
+
+      totalRewardsPaid:
+        rewardAccount.total_rewards_paid,
+    }
+  );
+
+  // ==========================================================
+  // MEMBER SUPPORT
+  // ==========================================================
+
+  add(
+    30,
+
+    "support_access",
+
+    "Member Support",
+
+    "support",
+
+    "support",
+
+    "Included",
+
+    "Get help with your account."
+  );
+
+  // ==========================================================
+  // GROWTH POOL STATUS
+  // ==========================================================
+
+  add(
+    35,
+
+    "growth_pool_status",
+
+    "Growth Pool Status",
+
+    "rewards",
+
+    "rewards",
+
+    "Growth Pool",
+
+    "Review your growth pool activity.",
+
+    0,
+
+    {
+      companyPending:
+        rewardAccount.company_building_pending,
+
+      companyReleased:
+        rewardAccount.company_building_released,
+
+      companyForfeited:
+        rewardAccount.company_building_forfeited,
+    }
+  );
+
+  // ==========================================================
+  // GROWTH POOL TRACKING
+  // ==========================================================
+
+  add(
+    40,
+
+    "company_building",
+
+    "Growth Pool Tracking",
+
+    "rewards",
+
+    "rewards",
+
+    "Growth Pool",
+
+    "View eligible activity."
+  );
+
+  // ==========================================================
+  // REFERRAL PROGRAM
+  // ==========================================================
+
+  add(
+    50,
+
+    "referral_access",
+
+    "Referral Program Access",
+
+    "referrals",
+
+    "referrals",
+
+    "Popular",
+
+    "Track your referral network."
+  );
+
+  // ==========================================================
+  // PRIORITY SUPPORT
+  // ==========================================================
+
+  add(
+    60,
+
+    "priority_support",
+
+    "Priority Support Routing",
+
+    "support",
+
+    "support",
+
+    "Priority",
+
+    "Get priority assistance.",
+
+    2
+  );
+
+  // ==========================================================
+  // PREMIUM OFFERS
+  // ==========================================================
+
+  add(
+    70,
+
+    "premium_offers",
+
+    "Premium Member Offers",
+
+    "offers",
+
+    "benefits",
+
+    "Perk",
+
+    "Browse premium offers.",
+
+    1
+  );
+
+  // ==========================================================
+  // REFERRAL SHARING
+  // ==========================================================
+
+  add(
+    75,
+
+    "referral_readiness",
+
+    "Referral Sharing",
+
+    "referrals",
+
+    "referrals",
+
+    member.referral_code
+      ? "Ready"
+      : "Pending",
+
+    "Manage your referral link."
+  );
+
+  // ==========================================================
+  // VIP CONCIERGE
+  // ==========================================================
+
+  add(
+    80,
+
+    "vip_concierge",
+
+    "VIP Concierge Access",
+
+    "vip",
+
+    "support",
+
+    "VIP",
+
+    "Get VIP assistance.",
+
+    4
+  );
+
+  return items;
+}
+
+// ============================================================
+// MAIN BENEFITS HANDLER FACTORY
+// ============================================================
+
+export function createBenefitsHandler({
+  authenticate = getAuthenticatedMember,
+
+  getClient = async () =>
+    (
+      await import(
+        "../../lib/supabase-admin.js"
+      )
+    ).supabaseAdmin,
+
+  accessOffers = api,
+
+  env = process.env,
+
+} = {}) {
+  return async function handler(req, res) {
+    // ========================================================
+    // PRIVATE MEMBER RESPONSE HEADERS
+    // ========================================================
+
     setNoStore(res);
 
     res.setHeader(
@@ -3312,15 +1981,15 @@ export function createBenefitsHandler({
       "no-referrer"
     );
 
-    logRequestStart(req, {
-      scope: "portal_benefits",
-    });
+    // ========================================================
+    // REQUEST METHOD
+    // ========================================================
 
     if (req.method !== "GET") {
       return methodNotAllowed(
         res,
         ["GET"],
-        "Method not allowed. Use GET."
+        "Use GET."
       );
     }
 
@@ -3329,201 +1998,907 @@ export function createBenefitsHandler({
       // AUTHENTICATE MEMBER
       // ======================================================
 
-      const {
-        member,
-        client,
-        response,
-      } = await getAuthenticatedMember(
-        req,
-        res
-      );
+      const context = await authenticate(req);
 
-      if (!member) {
-        return response;
+      const identity = context?.member;
+
+      const entitlement =
+        context?.entitlements;
+
+      // ======================================================
+      // VERIFY AUTHENTICATED ENTITLEMENTS
+      // ======================================================
+
+      if (
+        !identity?.id ||
+
+        ![
+          "regular",
+          "founder",
+        ].includes(
+          entitlement?.membershipType
+        ) ||
+
+        [
+          "membershipActive",
+
+          "canAccessPortal",
+
+          "canUseBenefits",
+
+          "isLifetimeFounder",
+
+          "requiresMonthlyPayment",
+        ].some(
+          key =>
+            typeof entitlement[key] !== "boolean"
+        )
+      ) {
+        fail("MEMBER_ENTITLEMENTS_UNAVAILABLE");
       }
 
-      const memberId = member.id;
-
       // ======================================================
-      // LOAD FEATURE SETTINGS
+      // LOAD CURRENT MEMBER RECORD
       // ======================================================
 
-      const featureFlags =
-        await getFeatureFlags(client);
+      const db = await getClient();
 
-      const catalogOptions =
-        getAccessCatalogOptions(req);
+      const {
+        data: memberRecord,
+        error,
+      } = await db
+        .from("signups")
+        .select("*")
+        .eq("id", identity.id)
+        .limit(1)
+        .maybeSingle();
+
+      if (
+        error ||
+        memberRecord?.id !== identity.id
+      ) {
+        fail("MEMBER_ACCESS_UNAVAILABLE");
+      }
 
       // ======================================================
-      // LOAD MEMBER-SPECIFIC RECORDS
+      // MEMBERSHIP SNAPSHOT CORRECTION
+      //
+      // Uses the private original database snapshot introduced
+      // in File 1.
+      //
+      // Prevents false verification failures caused by comparing
+      // normalized values against original stored values.
+      //
+      // Actual protected field changes still block the request.
+      // ======================================================
+
+      if (
+        fields.some(
+          field =>
+            membershipFieldChanged(
+              identity,
+              memberRecord,
+              field
+            )
+        )
+      ) {
+        fail("MEMBER_SNAPSHOT_CHANGED");
+      }
+
+      // ======================================================
+      // MEMBERSHIP CLASSIFICATION
+      // ======================================================
+
+      const founder =
+        entitlement.membershipType === "founder";
+
+      // ======================================================
+      // REGULAR MEMBER PAYMENT VERIFICATION
+      // ======================================================
+
+      const regularOK =
+        ![
+          memberRecord.status,
+
+          memberRecord.payment_status,
+
+          memberRecord.membership_status,
+
+          memberRecord.approval_status,
+        ].some(
+          value =>
+            inactive.has(low(value))
+        ) &&
+
+        [
+          "paid",
+          "active",
+          "current",
+          "succeeded",
+          "complete",
+          "completed",
+        ].includes(
+          low(memberRecord.payment_status)
+        ) &&
+
+        (
+          [
+            memberRecord.status,
+
+            memberRecord.approval_status,
+          ].some(
+            value =>
+              [
+                "active",
+                "approved",
+                "invited",
+                "paid",
+                "current",
+                "complete",
+                "completed",
+                "succeeded",
+                "auto_approved",
+              ].includes(low(value))
+          ) ||
+
+          [
+            "active",
+            "activated",
+            "approved",
+            "paid",
+            "current",
+          ].includes(
+            low(
+              memberRecord.membership_status
+            )
+          )
+        );
+
+      // ======================================================
+      // MEMBERSHIP AUTHORIZATION
+      // ======================================================
+
+      if (
+        !entitlement.canAccessPortal ||
+
+        !entitlement.membershipActive ||
+
+        !entitlement.canUseBenefits ||
+
+        inactive.has(
+          low(memberRecord.account_status)
+        ) ||
+
+        !(
+          founder
+            ? entitlement.isLifetimeFounder
+            : regularOK
+        )
+      ) {
+        const requiresPayment =
+          !founder &&
+
+          entitlement.canAccessPortal &&
+
+          entitlement.requiresMonthlyPayment &&
+
+          !entitlement.membershipActive;
+
+        return forbidden(
+          res,
+
+          "Your membership requires verification.",
+
+          {
+            authenticated: true,
+
+            requiresPayment,
+
+            requires_payment:
+              requiresPayment,
+
+            founderReviewRequired:
+              founder,
+
+            redirectTo: founder
+              ? "/founders.html"
+              : "/login.html?payment_required=1&next=%2Fportal%2Fbenefits.html",
+          }
+        );
+      }
+
+      // ======================================================
+      // PORTAL FEATURE CONFIGURATION
+      // ======================================================
+
+      const featureFlags = await settings(db);
+
+      const query = options(
+        req.query || {}
+      );
+
+      // ======================================================
+      // ACCESS MEMBERSHIP STATUS
+      // ======================================================
+
+      const accessStatus = str(
+        memberRecord.access_member_status ||
+        "PENDING"
+      ).toUpperCase();
+
+      const blocked = [
+        accessStatus,
+
+        memberRecord.account_status,
+      ].some(
+        value =>
+          inactive.has(low(value)) ||
+
+          [
+            "suspend",
+            "deleted",
+            "expired",
+            "fraud",
+            "rejected",
+          ].includes(low(value))
+      );
+
+      // ======================================================
+      // ACCESS CUSTOMER IDENTIFIER
+      // ======================================================
+
+      const identifiers = [
+        memberRecord.access_member_identifier,
+
+        memberRecord.member_customer_identifier,
+
+        memberRecord.accessMemberIdentifier,
+
+        memberRecord.memberCustomerIdentifier,
+      ]
+        .filter(
+          value =>
+            value != null &&
+            value !== ""
+        )
+        .map(String);
+
+      const identifier =
+        new Set(identifiers).size === 1 &&
+
+        /^[^\s\x00-\x1f\x7f]{1,64}$/.test(
+          identifiers[0]
+        )
+
+          ? identifiers[0]
+
+          : null;
+
+      // ======================================================
+      // RESOLVE ACCESS OFFERS MEMBER KEY
+      // ======================================================
+
+      const resolve = allowCustomerIdentifier =>
+        accessOffers.resolveAccessOffersMemberKey(
+          memberRecord,
+
+          {
+            allowCustomerIdentifier,
+          }
+        );
+
+      const memberKey = resolve(true);
+
+      const storedMemberKey = resolve(false);
+
+      // ======================================================
+      // LOAD OPTIONAL MEMBER DATA AND OFFERS IN PARALLEL
       // ======================================================
 
       const [
-        onboardingOptional,
-        rewardAccountOptional,
-        memberCardOptional,
+        onboardingRecord,
+
+        rewardRecord,
+
+        cardRecord,
+
         accessCatalog,
       ] = await Promise.all([
-        queryOptionalMemberRecord({
-          client,
-
-          table: "member_onboarding",
-
-          memberId,
-        }),
-
-        queryOptionalMemberRecord({
-          client,
-
-          table: "reward_accounts",
-
-          memberId,
-        }),
-
-        getOptionalMemberCard(
-          client,
-          memberId
+        optional(
+          db,
+          "member_onboarding",
+          memberRecord.id
         ),
 
-        loadAccessCatalog({
-          member,
+        optional(
+          db,
+          "reward_accounts",
+          memberRecord.id
+        ),
+
+        optional(
+          db,
+          "member_cards",
+          memberRecord.id
+        ),
+
+        catalog(
+          accessOffers,
           featureFlags,
-          options: catalogOptions,
-        }),
+          blocked,
+          memberKey,
+          query
+        ),
       ]);
 
-      const onboarding =
-        onboardingOptional ||
-        buildDefaultOnboarding(member);
+      // ======================================================
+      // MEMBER ACCOUNT EXTRAS
+      // ======================================================
 
-      const rewardAccount =
-        rewardAccountOptional ||
-        buildDefaultRewardAccount(member);
+      const extra = extras(
+        memberRecord,
 
-      const memberCard =
-        buildMemberCardPayload(
-          memberCardOptional
+        onboardingRecord,
+
+        rewardRecord,
+
+        cardRecord
+      );
+
+      // ======================================================
+      // ACCESS OFFERS INTEGRATION STATUS
+      // ======================================================
+
+      const info =
+        accessOffers.getAccessOffersIntegrationStatus();
+
+      // ======================================================
+      // ACCESS MEMBER READINESS
+      // ======================================================
+
+      const ready =
+        !blocked &&
+
+        accessStatus === "OPEN" &&
+
+        memberRecord.access_perks_ready === true &&
+
+        !str(
+          memberRecord.access_sync_error
+        ) &&
+
+        Boolean(memberKey);
+
+      // ======================================================
+      // ACCESS MEMBER PAYLOAD
+      // ======================================================
+
+      const access = {
+        member_identifier:
+          identifier,
+
+        member_customer_identifier:
+          identifier,
+
+        member_key_available:
+          Boolean(storedMemberKey),
+
+        status:
+          accessStatus,
+
+        member_status:
+          accessStatus,
+
+        amt_member_status:
+          accessStatus,
+
+        amt_perks_ready:
+          ready,
+
+        member_ready:
+          ready,
+
+        perks_ready:
+          ready,
+
+        catalog_ready:
+          accessCatalog.loaded,
+
+        benefits_ready:
+          accessCatalog.loaded,
+
+        ready:
+          ready &&
+          accessCatalog.loaded,
+
+        synced_at:
+          memberRecord.access_synced_at ||
+          null,
+
+        suspended_at:
+          memberRecord.access_suspended_at ||
+          null,
+
+        sync_error:
+          str(memberRecord.access_sync_error)
+            ? "Synchronization requires review."
+            : "",
+
+        sync_endpoint:
+          links.accessSync,
+
+        offers_endpoint:
+          links.accessOffers,
+
+        offer_endpoint:
+          links.accessOffer,
+
+        redeem_endpoint:
+          links.redeemOffer,
+      };
+
+      // ======================================================
+      // REDEMPTION READINESS
+      // ======================================================
+
+      const redemptionStatus = redemption(
+        env,
+
+        info,
+
+        access,
+
+        memberKey,
+
+        storedMemberKey
+      );
+
+      // ======================================================
+      // NORMALIZE MEMBER OFFERS
+      // ======================================================
+
+      const offers =
+        accessCatalog.offers.map(
+          offer =>
+            mapOffer(
+              offer,
+              redemptionStatus.ready
+            )
         );
 
-      // ======================================================
-      // BUILD MEMBER RESPONSE
-      // ======================================================
+      accessCatalog.offers = offers;
 
-      const safeMember = sanitizeMember(
-        member,
-        accessCatalog
-      );
-
-      const access = buildAccessPayload(
-        member,
-        accessCatalog
-      );
-
-      const tier = normalizeTier(
-        member.tier
-      );
-
-      const nextTier = getNextTier(tier);
-
-      const redemption = buildRedemptionStatus({
-        member,
-        accessCatalog,
-      });
+      accessCatalog.benefits = offers;
 
       // ======================================================
-      // CARD LEO INTERNAL BENEFITS
+      // SAFE MEMBER ENTITLEMENTS
       // ======================================================
 
-      const staticBenefits =
-        buildStaticBenefits(
-          tier,
-          featureFlags,
-          member,
-          accessCatalog
-        );
+      const entitlements = {
+        ...entitlement,
 
-      const dynamicBenefits =
-        buildDynamicBenefits({
-          member,
-          onboarding,
-          rewardAccount,
-          featureFlags,
-          accessCatalog,
-        });
+        payoutEligible: null,
 
-      const cardLeoBenefits = [
-        ...dynamicBenefits,
-        ...staticBenefits,
-      ].sort(
-        (a, b) =>
-          (a.sortOrder || 0) -
-          (b.sortOrder || 0)
-      );
-
-      const groups =
-        groupBenefitsByCategory(
-          cardLeoBenefits
-        );
-
-      const unlockedCount =
-        cardLeoBenefits.filter(
-          item => item.unlocked
-        ).length;
-
-      const lockedCount =
-        cardLeoBenefits.filter(
-          item => item.locked
-        ).length;
-
-      const featuredBenefits =
-        cardLeoBenefits
-          .filter(item => item.featured)
-          .slice(0, 10);
-
-      const accessOfferCount =
-        accessCatalog.count || 0;
-
-      const totalVisibleBenefits =
-        cardLeoBenefits.length +
-        accessOfferCount;
+        requiresPayoutChecks: true,
+      };
 
       // ======================================================
-      // SAFE REQUEST LOGGING
+      // MEMBERSHIP TIER
       // ======================================================
 
-      logRequestSuccess(req, {
-        scope: "portal_benefits",
+      const tier =
+        tiers.includes(
+          low(memberRecord.tier)
+        )
+          ? low(memberRecord.tier)
+          : "core";
+
+      const nextTier =
+        tiers[
+          tiers.indexOf(tier) + 1
+        ] || null;
+
+      // ======================================================
+      // MEMBER DISPLAY NAME
+      // ======================================================
+
+      const fullName =
+        str(memberRecord.full_name) ||
+
+        [
+          memberRecord.first_name,
+
+          memberRecord.last_name,
+        ]
+          .filter(Boolean)
+          .join(" ") ||
+
+        "Card Leo Member";
+
+      // ======================================================
+      // VERIFIED FOUNDER PAYMENT DISPLAY
+      //
+      // This point is reached only after Founder eligibility,
+      // purchase verification and membership authorization.
+      //
+      // Does not modify the database.
+      // ======================================================
+
+      const payment = founder
+        ? "paid"
+        : low(memberRecord.payment_status);
+
+      const monthly = founder
+        ? 0
+        : 20;
+
+      const activationFee = founder
+        ? 0
+        : num(
+            memberRecord.activation_fee_amount ??
+            25
+          );
+
+      // ======================================================
+      // SAFE MEMBER PROFILE
+      // ======================================================
+
+      const member = {
+        id: memberRecord.id,
+
+        signupId: memberRecord.id,
+
+        signup_id: memberRecord.id,
+
+        entitlements,
+
+        // ====================================================
+        // MEMBERSHIP TYPE
+        // ====================================================
 
         membershipType:
-          safeMember.membershipType,
+          entitlement.membershipType,
+
+        membership_type:
+          entitlement.membershipType,
+
+        isLifetimeFounder:
+          founder,
+
+        is_lifetime_founder:
+          founder,
+
+        founderState:
+          entitlement.founderState ||
+          null,
+
+        founderSeatNumber:
+          entitlement.founderSeatNumber ||
+          null,
+
+        // ====================================================
+        // MEMBERSHIP PRICING
+        // ====================================================
+
+        activationFeeAmount:
+          activationFee,
+
+        activation_fee_amount:
+          activationFee,
+
+        monthlyFeeAmount:
+          monthly,
+
+        monthly_fee_amount:
+          monthly,
+
+        billingDay:
+          founder ? null : 10,
+
+        billing_day:
+          founder ? null : 10,
+
+        // ====================================================
+        // MEMBER CONTACT INFORMATION
+        // ====================================================
+
+        email:
+          memberRecord.email,
+
+        firstName:
+          memberRecord.first_name,
+
+        first_name:
+          memberRecord.first_name,
+
+        lastName:
+          memberRecord.last_name,
+
+        last_name:
+          memberRecord.last_name,
+
+        fullName,
+
+        full_name:
+          fullName,
+
+        name:
+          fullName,
+
+        phone:
+          memberRecord.phone,
+
+        city:
+          memberRecord.city,
+
+        state:
+          founder
+            ? entitlement.founderState
+            : memberRecord.state,
+
+        interest:
+          memberRecord.interest,
+
+        goals:
+          memberRecord.goals,
+
+        // ====================================================
+        // VERIFIED MEMBERSHIP STATUS
+        // ====================================================
+
+        status: "active",
+
+        memberStatus: "active",
+
+        paymentStatus:
+          payment,
+
+        payment_status:
+          payment,
+
+        membershipStatus: "active",
+
+        membership_status: "active",
+
+        approvalStatus:
+          low(memberRecord.approval_status),
+
+        approval_status:
+          low(memberRecord.approval_status),
+
+        // ====================================================
+        // PORTAL PERMISSIONS
+        // ====================================================
 
         tier,
 
-        cardLeoBenefitCount:
-          cardLeoBenefits.length,
+        tierLabel:
+          title(tier),
 
-        accessOfferCount,
+        portalAccess: true,
 
-        totalVisibleBenefits,
+        portal_access: true,
+
+        // ====================================================
+        // REFERRAL INFORMATION
+        // ====================================================
+
+        referralCode:
+          memberRecord.referral_code,
+
+        referral_code:
+          memberRecord.referral_code,
+
+        // ====================================================
+        // ACCESS MEMBERSHIP
+        // ====================================================
+
+        accessMemberIdentifier:
+          identifier,
+
+        access_member_identifier:
+          identifier,
 
         accessMemberStatus:
-          access.amt_member_status,
+          accessStatus,
+
+        access_member_status:
+          accessStatus,
 
         accessPerksReady:
-          access.amt_perks_ready,
+          ready,
 
-        accessCatalogLoaded:
+        access_perks_ready:
+          ready,
+
+        benefitsReady:
           accessCatalog.loaded,
 
-        accessPagesFetched:
-          accessCatalog.pagesFetched,
+        benefits_ready:
+          accessCatalog.loaded,
 
-        redemptionReady:
-          redemption.ready,
-      });
+        // ====================================================
+        // EMAIL VERIFICATION
+        // ====================================================
+
+        emailVerified:
+          Boolean(memberRecord.email_verified),
+
+        email_verified:
+          Boolean(memberRecord.email_verified),
+
+        emailVerifiedAt:
+          memberRecord.email_verified_at,
+
+        email_verified_at:
+          memberRecord.email_verified_at,
+
+        // ====================================================
+        // ACCOUNT TIMESTAMPS
+        // ====================================================
+
+        createdAt:
+          memberRecord.created_at,
+
+        created_at:
+          memberRecord.created_at,
+
+        updatedAt:
+          memberRecord.updated_at,
+
+        updated_at:
+          memberRecord.updated_at,
+
+        role: "member",
+      };
 
       // ======================================================
-      // FINAL API RESPONSE
+      // INTERNAL CARD LEO BENEFITS
+      // ======================================================
+
+      const benefits = internal(
+        tier,
+
+        featureFlags,
+
+        access,
+
+        accessCatalog,
+
+        extra,
+
+        memberRecord
+      );
+
+      // ======================================================
+      // GROUP BENEFITS BY CATEGORY
+      // ======================================================
+
+      const groups = [
+        ...new Set(
+          benefits.map(
+            benefit => benefit.category
+          )
+        ),
+      ].map(category => {
+        const items = benefits.filter(
+          benefit =>
+            benefit.category === category
+        );
+
+        const unlockedCount = items.filter(
+          benefit => benefit.unlocked
+        ).length;
+
+        return {
+          category,
+
+          title: title(category),
+
+          items,
+
+          count: items.length,
+
+          unlockedCount,
+
+          lockedCount:
+            items.length - unlockedCount,
+        };
+      });
+
+      const locked = benefits.filter(
+        benefit => benefit.locked
+      ).length;
+
+      // ======================================================
+      // MEMBER SUMMARY
+      // ======================================================
+
+      const summary = {
+        profileId:
+          memberRecord.id,
+
+        memberId:
+          memberRecord.id,
+
+        memberName:
+          fullName,
+
+        email:
+          memberRecord.email,
+
+        membershipType:
+          entitlement.membershipType,
+
+        isLifetimeFounder:
+          founder,
+
+        founderState:
+          member.founderState,
+
+        founderSeatNumber:
+          member.founderSeatNumber,
+
+        tier,
+
+        tierLabel:
+          title(tier),
+
+        nextTier,
+
+        nextTierLabel:
+          title(nextTier),
+
+        memberStatus:
+          "active",
+
+        payment_status:
+          payment,
+
+        membership_status:
+          "active",
+
+        approval_status:
+          member.approvalStatus,
+
+        portalAccess:
+          true,
+
+        timezone:
+          "America/New_York",
+
+        // ====================================================
+        // BENEFIT TOTALS
+        // ====================================================
+
+        totals: {
+          benefits:
+            benefits.length +
+            offers.length,
+
+          cardLeoBenefits:
+            benefits.length,
+
+          accessOffers:
+            offers.length,
+
+          unlocked:
+            benefits.length -
+            locked +
+            offers.length,
+
+          locked,
+
+          accessCategories:
+            accessCatalog.categories.length,
+
+          accessMerchants:
+            accessCatalog.merchants.length,
+        },
+      };
+
+      // ======================================================
+      // FINAL MEMBER BENEFITS RESPONSE
       // ======================================================
 
       return ok(
@@ -3532,108 +2907,29 @@ export function createBenefitsHandler({
         {
           authenticated: true,
 
-          entitlements:
-            safeMember.entitlements,
+          entitlements,
 
           membershipType:
-            safeMember.membershipType,
+            entitlement.membershipType,
 
           isLifetimeFounder:
-            safeMember.isLifetimeFounder,
+            founder,
 
-          // ==================================================
-          // MEMBER SUMMARY
-          // ==================================================
-
-          summary: {
-            profileId:
-              safeMember.id,
-
-            memberId:
-              safeMember.id,
-
-            memberName:
-              safeMember.fullName,
-
-            email:
-              safeMember.email,
-
-            membershipType:
-              safeMember.membershipType,
-
-            isLifetimeFounder:
-              safeMember.isLifetimeFounder,
-
-            founderState:
-              safeMember.founderState,
-
-            founderSeatNumber:
-              safeMember.founderSeatNumber,
-
-            tier,
-
-            tierLabel:
-              titleCase(tier),
-
-            nextTier,
-
-            nextTierLabel: nextTier
-              ? titleCase(nextTier)
-              : null,
-
-            memberStatus:
-              safeMember.memberStatus,
-
-            payment_status:
-              safeMember.paymentStatus,
-
-            membership_status:
-              safeMember.membershipStatus,
-
-            approval_status:
-              safeMember.approvalStatus,
-
-            portalAccess:
-              safeMember.portalAccess,
-
-            timezone:
-              DEFAULT_TIMEZONE,
-
-            totals: {
-              benefits:
-                totalVisibleBenefits,
-
-              cardLeoBenefits:
-                cardLeoBenefits.length,
-
-              accessOffers:
-                accessOfferCount,
-
-              unlocked:
-                unlockedCount,
-
-              locked:
-                lockedCount,
-
-              accessCategories:
-                accessCatalog.categories.length,
-
-              accessMerchants:
-                accessCatalog.merchants.length,
-            },
-          },
+          summary,
 
           // ==================================================
           // MEMBER INFORMATION
           // ==================================================
 
-          member: safeMember,
+          member,
 
-          profile: safeMember,
+          profile: member,
 
-          memberCard,
+          // ==================================================
+          // ONBOARDING, REWARDS AND MEMBER CARD
+          // ==================================================
 
-          card: memberCard,
+          ...extra,
 
           // ==================================================
           // ACCESS MEMBERSHIP
@@ -3642,69 +2938,29 @@ export function createBenefitsHandler({
           access,
 
           accessPerks: {
+            ...access,
+
             enabled:
               featureFlags.access_perks_enabled,
 
-            ready:
-              access.ready,
-
-            status:
-              access.amt_member_status,
-
-            amt_member_status:
-              access.amt_member_status,
-
-            amt_perks_ready:
-              access.amt_perks_ready,
-
-            catalog_ready:
-              access.catalog_ready,
-
-            member_identifier:
-              access.member_identifier,
-
-            member_key_available:
-              access.member_key_available,
-
-            synced_at:
-              access.synced_at,
-
-            suspended_at:
-              access.suspended_at,
-
-            sync_error:
-              access.sync_error,
-
             portal_url:
-              DEFAULT_BENEFITS_PATH,
-
-            sync_endpoint:
-              ACCESS_SYNC_ENDPOINT,
-
-            offers_endpoint:
-              ACCESS_OFFERS_ENDPOINT,
-
-            offer_endpoint:
-              ACCESS_OFFER_ENDPOINT,
+              links.benefits,
 
             redemption_endpoint:
-              ACCESS_REDEEM_ENDPOINT,
+              links.redeemOffer,
           },
 
           // ==================================================
-          // ACCESS OFFERS
+          // ACCESS OFFERS API
           // ==================================================
 
           accessCatalog,
 
-          offers:
-            accessCatalog.offers,
+          offers,
 
-          accessOffers:
-            accessCatalog.offers,
+          accessOffers: offers,
 
-          partnerBenefits:
-            accessCatalog.offers,
+          partnerBenefits: offers,
 
           accessCategories:
             accessCatalog.categories,
@@ -3713,236 +2969,195 @@ export function createBenefitsHandler({
             accessCatalog.merchants,
 
           // ==================================================
-          // DIRECT OFFER REDEMPTION
+          // DIRECT CARD LEO REDEMPTION
           // ==================================================
 
-          redemption,
+          redemption:
+            redemptionStatus,
 
           claim: {
             enabled:
-              redemption.ready,
+              redemptionStatus.ready,
 
             endpoint:
-              ACCESS_REDEEM_ENDPOINT,
+              links.redeemOffer,
 
-            method: "POST",
+            method:
+              "POST",
 
             instructions:
-              "Eligible claims must be verified by the authenticated Card Leo redemption endpoint.",
+              "Verify claims through Card Leo.",
           },
 
           // ==================================================
-          // INTERNAL BENEFITS
+          // CARD LEO INTERNAL BENEFITS
           // ==================================================
 
-          benefits:
-            cardLeoBenefits,
+          benefits,
 
-          cardLeoBenefits,
+          cardLeoBenefits:
+            benefits,
 
-          featuredBenefits,
+          featuredBenefits:
+            benefits.filter(
+              benefit => benefit.featured
+            ),
 
           groups,
 
-          categories: groups.map(group => ({
-            slug: group.category,
+          categories:
+            groups.map(group => ({
+              slug:
+                group.category,
 
-            name: group.title,
+              name:
+                group.title,
 
-            count: group.count,
+              count:
+                group.count,
 
-            unlockedCount:
-              group.unlockedCount,
+              unlockedCount:
+                group.unlockedCount,
 
-            lockedCount:
-              group.lockedCount,
-          })),
+              lockedCount:
+                group.lockedCount,
+            })),
+
+          // ==================================================
+          // PORTAL SETTINGS
+          // ==================================================
 
           featureFlags,
 
-          onboarding,
+          filters:
+            query,
 
-          rewardAccount,
-
-          // ==================================================
-          // SEARCH AND LOCATION FILTERS
-          // ==================================================
-
-          filters: {
-            postalCode:
-              catalogOptions.postalCode,
-
-            search:
-              catalogOptions.search,
-
-            category:
-              catalogOptions.category,
-
-            online:
-              catalogOptions.online ?? null,
-
-            local:
-              catalogOptions.local ?? null,
-
-            featured:
-              catalogOptions.featured ?? null,
-
-            latitude:
-              catalogOptions.latitude,
-
-            longitude:
-              catalogOptions.longitude,
-
-            radius:
-              catalogOptions.radius,
-
-            pageSize:
-              catalogOptions.pageSize,
-
-            maxPages:
-              catalogOptions.maxPages,
-          },
+          links,
 
           // ==================================================
-          // INTERNAL CARD LEO NAVIGATION
+          // SAFE DEBUG DIAGNOSTICS
+          //
+          // Does not return API credentials, provider tokens,
+          // database passwords or authentication secrets.
           // ==================================================
 
-          links: {
-            portal:
-              DEFAULT_PORTAL_PATH,
+          integration: yes(
+            req.query?.debug
+          )
+            ? {
+                accessOffers: {
+                  environment:
+                    info.environment,
 
-            benefits:
-              DEFAULT_BENEFITS_PATH,
+                  configured:
+                    Boolean(info.configured),
 
-            rewards:
-              "/portal/rewards.html",
+                  errors:
+                    Object.keys(
+                      accessOffers
+                        .validateAccessOffersConfiguration()
+                        .errors || {}
+                    ),
+                },
+              }
 
-            referrals:
-              "/portal/referrals.html",
-
-            card:
-              "/portal/card.html",
-
-            travel:
-              "/portal/travel.html",
-
-            support:
-              "/portal/support.html",
-
-            accessSync:
-              ACCESS_SYNC_ENDPOINT,
-
-            accessOffers:
-              ACCESS_OFFERS_ENDPOINT,
-
-            accessOffer:
-              ACCESS_OFFER_ENDPOINT,
-
-            redeemOffer:
-              ACCESS_REDEEM_ENDPOINT,
-          },
-
-          // ==================================================
-          // OPTIONAL CONFIGURATION DIAGNOSTICS
-          // ==================================================
-
-          integration: catalogOptions.debug
-            ? buildIntegrationDiagnostics()
             : undefined,
 
           fetchedAt:
             new Date().toISOString(),
         },
 
-        accessCatalog.loaded
-          ? `Benefits loaded successfully. ${accessOfferCount} Access offers are available.`
-          : "Card Leo account benefits loaded. " +
-            accessCatalog.message
+        accessCatalog.message
       );
 
     } catch (error) {
-      const status = Number(error?.status);
-
       // ======================================================
-      // AUTHENTICATION FAILURE
+      // AUTHENTICATION REQUIRED
       // ======================================================
 
-      if (status === 401) {
+      if (error?.status === 401) {
         clearAuthCookies(res);
 
         return unauthorized(
           res,
-          "Please sign in to view your Card Leo benefits."
+          "Please sign in."
         );
       }
 
       // ======================================================
-      // MEMBERSHIP AUTHORIZATION FAILURE
+      // MEMBERSHIP FORBIDDEN
       // ======================================================
 
-      if (status === 403) {
+      if (error?.status === 403) {
         return forbidden(
           res,
-          "Your membership does not currently allow this request."
+
+          "Benefits access denied."
         );
       }
 
       // ======================================================
-      // TEMPORARY MEMBERSHIP OR DATABASE FAILURE
+      // UNEXPECTED SERVER ERROR
       // ======================================================
 
-      if (status === 503) {
-        const safeCodes = new Set([
-          "MEMBER_ENTITLEMENTS_UNAVAILABLE",
-          "MEMBER_ACCESS_UNAVAILABLE",
-          "MEMBER_SNAPSHOT_CHANGED",
-          "FEATURE_CONFIGURATION_UNAVAILABLE",
-          "MEMBER_DATA_UNAVAILABLE",
-        ]);
+      if (error?.status !== 503) {
+        return serverError(
+          res,
 
-        const code = safeCodes.has(error.code)
-          ? error.code
-          : "MEMBER_ACCESS_UNAVAILABLE";
-
-        return res.status(503).json({
-          success: false,
-
-          ok: false,
-
-          code,
-
-          message:
-            code === "MEMBER_SNAPSHOT_CHANGED"
-              ? "Your membership changed. Please refresh your account."
-              : "Unable to verify your membership right now. Please try again.",
-        });
+          "Failed to load portal benefits."
+        );
       }
 
       // ======================================================
-      // UNEXPECTED ERROR
+      // MEMBERSHIP VERIFICATION ERRORS
+      //
+      // Provide safe diagnostic references so that individual
+      // failure categories can be identified in production.
       // ======================================================
 
-      logRequestError(
-        req,
+      const messages = {
+        MEMBER_SNAPSHOT_CHANGED:
+          "Your membership changed. Please refresh.",
+
+        FEATURE_CONFIGURATION_UNAVAILABLE:
+          "Unable to verify benefits settings.",
+
+        MEMBER_ENTITLEMENTS_UNAVAILABLE:
+          "Unable to verify membership permissions.",
+
+        MEMBER_ACCESS_UNAVAILABLE:
+          "Unable to verify your membership.",
+      };
+
+      const code = Object.hasOwn(
+        messages,
+        error.code
+      )
+        ? error.code
+        : "MEMBER_ACCESS_UNAVAILABLE";
+
+      console.warn(
+        "BENEFITS_VERIFICATION_FAILED",
 
         {
-          code: "PORTAL_BENEFITS_FAILED",
-        },
-
-        {
-          scope:
-            "portal_benefits_unexpected",
+          code,
         }
       );
 
-      return serverError(
-        res,
-        "Failed to load portal benefits."
-      );
-    }
-  }
+      return res.status(503).json({
+        ok: false,
 
-  return handler;
+        success: false,
+
+        code,
+
+        message:
+          messages[code] +
+          " Reference " +
+          code,
+      });
+    }
+  };
 }
 
 // ============================================================

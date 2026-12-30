@@ -5,63 +5,93 @@
 
   <meta
     name="viewport"
-    content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    content="width=device-width, initial-scale=1"
   />
-
-  <title>Card Leo Rewards | Member Benefits</title>
 
   <meta
-    name="description"
-    content="Explore your Card Leo Rewards member benefits, exclusive discounts, restaurants, shopping, entertainment and lifestyle savings."
+    name="robots"
+    content="noindex, nofollow"
   />
 
-  <meta name="theme-color" content="#050505" />
-  <meta name="robots" content="noindex, nofollow" />
-  <meta name="referrer" content="no-referrer" />
+  <meta
+    name="referrer"
+    content="no-referrer"
+  />
 
-  <link rel="stylesheet" href="../style.css" />
+  <meta
+    name="theme-color"
+    content="#080808"
+  />
+
+  <title>
+    Member Benefits | Card Leo Rewards
+  </title>
+
+  <!-- Barcode rendering -->
+  <script
+    defer
+    src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"
+    crossorigin="anonymous"
+  ></script>
+
+  <!-- QR code rendering -->
+  <script
+    defer
+    src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"
+    crossorigin="anonymous"
+  ></script>
 
   <style>
-    /* ========================================================
+    /* ======================================================
        CARD LEO REWARDS
        MEMBER BENEFITS
-       ======================================================== */
+    ====================================================== */
 
     :root {
-      color-scheme: dark;
+      --background: #080808;
+      --panel: #111111;
+      --panel-light: #191919;
+      --gold: #e7b747;
+      --gold-light: #ffe49b;
+      --gold-dark: #ae7921;
+      --white: #f8f6ef;
+      --muted: #aaa9a4;
+      --border: rgba(255, 221, 139, 0.15);
+      --border-hover: rgba(255, 221, 139, 0.5);
+      --success: #81e9ac;
+      --danger: #ff9d9d;
+      --warning: #ffda83;
 
-      --bg: #050505;
-      --panel: #101010;
-      --panel-light: #171717;
+      --gold-gradient:
+        linear-gradient(
+          120deg,
+          #fff0b6 0%,
+          #f1c45b 48%,
+          #dba235 100%
+        );
 
-      --gold: #eac05d;
-      --gold-light: #ffe69d;
-      --gold-dark: #ac7c29;
-
-      --white: #f8f5ec;
-      --muted: #b4b2ac;
-
-      --line: rgba(235, 195, 104, 0.22);
-
-      --green: #7de5a5;
-      --red: #ffaeae;
-      --yellow: #f8d47c;
+      --panel-gradient:
+        linear-gradient(
+          135deg,
+          #161616 0%,
+          #101010 65%,
+          #201a10 100%
+        );
 
       --radius: 24px;
-
-      --gold-gradient: linear-gradient(
-        120deg,
-        #ffe9a9,
-        #e9bb55,
-        #ffd87c
-      );
+      --shadow: 0 18px 65px rgba(0, 0, 0, 0.25);
     }
 
     * {
       box-sizing: border-box;
     }
 
+    [hidden] {
+      display: none !important;
+    }
+
     html {
+      color-scheme: dark;
       scroll-behavior: smooth;
     }
 
@@ -69,22 +99,43 @@
       margin: 0;
       min-height: 100vh;
       color: var(--white);
-      font-family: Inter, Arial, sans-serif;
-
       background:
         radial-gradient(
-          circle at 95% 5%,
-          rgba(223, 170, 58, 0.15),
-          transparent 38%
+          ellipse at 85% 0%,
+          rgba(214, 159, 43, 0.12),
+          transparent 45%
         ),
-        radial-gradient(
-          circle at 5% 55%,
-          rgba(215, 163, 48, 0.055),
-          transparent 35%
-        ),
-        var(--bg);
+        var(--background);
+      font-family:
+        Inter,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Arial,
+        sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
 
-      line-height: 1.55;
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      opacity: 0.24;
+
+      background-image:
+        linear-gradient(
+          rgba(255,255,255,0.05) 1px,
+          transparent 1px
+        ),
+        linear-gradient(
+          90deg,
+          rgba(255,255,255,0.05) 1px,
+          transparent 1px
+        );
+
+      background-size: 120px 120px;
     }
 
     button,
@@ -103,13 +154,25 @@
     }
 
     button:disabled {
-      opacity: 0.48;
       cursor: not-allowed;
+      opacity: 0.52;
     }
 
     a {
       color: inherit;
       text-decoration: none;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
     }
 
     button:focus-visible,
@@ -120,230 +183,17 @@
       outline-offset: 4px;
     }
 
-    img {
-      max-width: 100%;
-      display: block;
-    }
-
-    [hidden] {
-      display: none !important;
-    }
-
-    .portal-container {
-      width: min(1480px, 94%);
+    .container {
+      width: min(1500px, calc(100% - 48px));
       margin: 0 auto;
       padding: 30px 0 70px;
     }
 
-    .portal-topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 24px;
-      margin-bottom: 26px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-
-    .brand-mark,
-    .member-avatar {
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-      width: 66px;
-      height: 66px;
-      border-radius: 20px;
-
-      background: var(--gold-gradient);
-      color: #100c04;
-
-      font-size: 25px;
-      font-weight: 1000;
-    }
-
-    .eyebrow {
-      margin: 0 0 5px;
-      font-size: 11px;
-      font-weight: 900;
-      letter-spacing: 0.19em;
-      text-transform: uppercase;
-      color: var(--gold);
-    }
-
-    .brand h1 {
-      margin: 0;
-      font-size: clamp(23px, 3vw, 35px);
-      line-height: 1.15;
-      letter-spacing: -1px;
-      font-weight: 900;
-    }
-
-    .muted {
-      color: var(--muted);
-    }
-
-    .small {
-      font-size: 13px;
-    }
-
-    .actions {
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    .button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      min-height: 48px;
-      padding: 13px 22px;
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      color: var(--white);
-      background: #171717;
-      font-weight: 800;
-      font-size: 14px;
-      text-align: center;
-      transition: 0.2s ease;
-    }
-
-    .button:hover:not(:disabled) {
-      transform: translateY(-2px);
-      border-color: var(--gold);
-    }
-
-    .button-gold {
-      background: var(--gold-gradient);
-      color: #0b0904;
-      border-color: transparent;
-    }
-
-    .button-gold:hover:not(:disabled) {
-      box-shadow: 0 8px 30px rgba(234, 192, 93, 0.2);
-    }
-
-    .button-outline {
-      color: var(--gold-light);
-      background: rgba(234, 192, 93, 0.055);
-    }
-
-    .portal-nav {
-      display: flex;
-      gap: 10px;
-      overflow-x: auto;
-      padding: 6px 0 19px;
-      scrollbar-width: thin;
-    }
-
-    .portal-nav a {
-      white-space: nowrap;
-      padding: 12px 20px;
-      border-radius: 999px;
-      border: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.025);
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--muted);
-    }
-
-    .portal-nav a:hover {
-      color: var(--gold-light);
-      border-color: var(--gold);
-    }
-
-    .portal-nav a.active {
-      color: #080603;
-      background: var(--gold-gradient);
-      font-weight: 900;
-    }
-
     .panel {
-      border: 1px solid var(--line);
+      background: var(--panel-gradient);
+      border: 1px solid var(--border);
       border-radius: var(--radius);
-
-      background: linear-gradient(
-        135deg,
-        rgba(20, 20, 20, 0.98),
-        rgba(10, 10, 10, 0.98)
-      );
-
-      padding: 28px;
-      min-width: 0;
-    }
-
-    /* ========================================================
-       STATUS NOTIFICATIONS
-       ======================================================== */
-
-    .banner {
-      margin: 8px 0 24px;
-      border-radius: 16px;
-      border: 1px solid var(--line);
-      padding: 16px 20px;
-      background: rgba(234, 192, 93, 0.08);
-      color: var(--gold-light);
-      overflow-wrap: anywhere;
-    }
-
-    .banner.success {
-      color: var(--green);
-      background: rgba(73, 193, 119, 0.08);
-      border-color: rgba(73, 193, 119, 0.28);
-    }
-
-    .banner.error {
-      color: var(--red);
-      background: rgba(220, 71, 71, 0.08);
-      border-color: rgba(220, 71, 71, 0.28);
-    }
-
-    .banner.warning {
-      color: var(--yellow);
-    }
-
-    /* ========================================================
-       HERO
-       ======================================================== */
-
-    .hero {
-      display: grid;
-      grid-template-columns: 1.35fr 1fr;
-      gap: 22px;
-      align-items: stretch;
-    }
-
-    .hero-main {
-      position: relative;
-      overflow: hidden;
-      padding: clamp(25px, 4vw, 55px);
-
-      background:
-        radial-gradient(
-          circle at 100% 0,
-          rgba(234, 192, 93, 0.16),
-          transparent 45%
-        ),
-        linear-gradient(
-          125deg,
-          #141414,
-          #080808
-        );
-    }
-
-    .hero h2 {
-      margin: 23px 0 18px;
-      font-size: clamp(42px, 5.7vw, 82px);
-      line-height: 0.99;
-      letter-spacing: -0.055em;
-      font-weight: 1000;
+      box-shadow: var(--shadow);
     }
 
     .gold-text {
@@ -353,331 +203,663 @@
       color: transparent;
     }
 
-    .hero-description {
-      font-size: 17px;
+    .eyebrow {
+      color: var(--gold-light);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 2.4px;
+      text-transform: uppercase;
+    }
+
+    .muted {
       color: var(--muted);
-      max-width: 650px;
-      margin: 0 0 27px;
+    }
+
+    /* ======================================================
+       BUTTONS
+    ====================================================== */
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 13px 22px;
+      border: 1px solid transparent;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 800;
+      transition:
+        transform 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+      text-align: center;
+    }
+
+    .btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+    }
+
+    .btn-gold {
+      background: var(--gold-gradient);
+      color: #100d06;
+      box-shadow:
+        0 8px 26px rgba(225, 170, 54, 0.14);
+    }
+
+    .btn-gold:hover:not(:disabled) {
+      box-shadow:
+        0 12px 35px rgba(225, 170, 54, 0.26);
+    }
+
+    .btn-dark {
+      background: #191919;
+      color: var(--white);
+      border-color: var(--border);
+    }
+
+    .btn-dark:hover:not(:disabled) {
+      border-color: var(--border-hover);
+    }
+
+    .btn-full {
+      width: 100%;
+    }
+
+    .button-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    /* ======================================================
+       HEADER
+    ====================================================== */
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      margin-bottom: 32px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 17px;
+    }
+
+    .brand-mark {
+      width: 76px;
+      height: 76px;
+      flex-shrink: 0;
+      border-radius: 22px;
+      display: grid;
+      place-items: center;
+      background: var(--gold-gradient);
+      color: #100d06;
+      font-size: 28px;
+      font-weight: 950;
+      letter-spacing: -1px;
+      box-shadow:
+        0 12px 45px rgba(229, 178, 58, 0.22);
+    }
+
+    .brand-name {
+      font-size: clamp(24px, 3vw, 40px);
+      font-weight: 900;
+      letter-spacing: -1.6px;
+      line-height: 1.1;
+      margin: 6px 0;
+    }
+
+    .brand-tagline {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .portal-nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+
+    .portal-nav a {
+      border: 1px solid var(--border);
+      border-radius: 100px;
+      padding: 14px 23px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #c1c0ba;
+      background: rgba(12,12,12,0.65);
+      transition: 0.2s ease;
+    }
+
+    .portal-nav a:hover {
+      border-color: var(--gold);
+      color: var(--gold-light);
+    }
+
+    .portal-nav a.active {
+      background: var(--gold-gradient);
+      color: #100d06;
+      border-color: transparent;
+    }
+
+    /* ======================================================
+       NOTIFICATIONS
+    ====================================================== */
+
+    .banner {
+      padding: 18px 22px;
+      border-radius: 17px;
+      background: rgba(237, 187, 76, 0.08);
+      border: 1px solid rgba(237, 187, 76, 0.22);
+      color: var(--warning);
+      line-height: 1.65;
+      font-size: 15px;
+      margin-bottom: 24px;
+      overflow-wrap: anywhere;
+    }
+
+    .banner.success {
+      background: rgba(63, 205, 128, 0.08);
+      border-color: rgba(63, 205, 128, 0.22);
+      color: var(--success);
+    }
+
+    .banner.error {
+      background: rgba(255, 95, 95, 0.08);
+      border-color: rgba(255, 95, 95, 0.25);
+      color: var(--danger);
+    }
+
+    /* ======================================================
+       HERO
+    ====================================================== */
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.25fr 0.9fr;
+      gap: 24px;
+      margin-bottom: 28px;
+    }
+
+    .hero-main {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(28px, 5vw, 64px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 400px;
+
+      background:
+        radial-gradient(
+          circle at 93% 10%,
+          rgba(233, 179, 63, 0.15),
+          transparent 48%
+        ),
+        linear-gradient(135deg, #151515, #0c0c0c);
+    }
+
+    .hero-main::after {
+      content: "";
+      position: absolute;
+      right: -120px;
+      bottom: -180px;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 214, 117, 0.08);
+      pointer-events: none;
+    }
+
+    .hero-main h1 {
+      font-size: clamp(45px, 5.6vw, 88px);
+      line-height: 0.99;
+      letter-spacing: -3.5px;
+      font-weight: 950;
+      margin: 28px 0 22px;
+    }
+
+    .hero-main p {
+      max-width: 630px;
+      color: var(--muted);
+      font-size: 17px;
+      line-height: 1.75;
+      margin-bottom: 26px;
     }
 
     .badges {
       display: flex;
-      gap: 9px;
-      flex-wrap: wrap;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
     }
 
     .badge {
       display: inline-flex;
       align-items: center;
-      padding: 8px 13px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
+      gap: 6px;
+      padding: 10px 15px;
+      border: 1px solid var(--border);
+      border-radius: 100px;
+      background: rgba(255,255,255,0.035);
+      color: var(--muted);
       font-size: 12px;
       font-weight: 800;
-      background: #191919;
-      color: var(--muted);
     }
 
     .badge.gold {
       background: var(--gold-gradient);
-      color: #0b0904;
+      color: #100d06;
     }
 
-    .badge.green {
-      color: var(--green);
-      background: rgba(73, 193, 119, 0.1);
-      border-color: rgba(73, 193, 119, 0.25);
+    .badge.success {
+      background: rgba(68, 214, 133, 0.09);
+      border-color: rgba(68, 214, 133, 0.2);
+      color: var(--success);
     }
 
-    .badge.red {
-      color: var(--red);
-      background: rgba(220, 71, 71, 0.1);
+    .badge.warning {
+      color: var(--warning);
+      background: rgba(232, 181, 67, 0.07);
     }
 
-    /* ========================================================
-       MEMBER ACCOUNT
-       ======================================================== */
+    /* ======================================================
+       MEMBERSHIP CARD
+    ====================================================== */
 
-    .member-header {
+    .membership-card {
+      padding: clamp(24px, 3vw, 36px);
       display: flex;
-      align-items: center;
-      gap: 15px;
-      margin-bottom: 25px;
-    }
-
-    .member-header > div {
+      flex-direction: column;
+      justify-content: center;
       min-width: 0;
     }
 
-    .member-header h3 {
-      margin: 0;
-      font-size: 23px;
-      font-weight: 900;
-      overflow-wrap: anywhere;
+    .member-profile {
+      display: flex;
+      align-items: center;
+      gap: 17px;
+      margin-bottom: 25px;
     }
 
-    .member-header p {
-      margin: 4px 0 0;
-      overflow-wrap: anywhere;
-    }
-
-    .member-grid {
+    .member-avatar {
+      width: 72px;
+      height: 72px;
+      flex-shrink: 0;
+      border-radius: 22px;
+      background: var(--gold-gradient);
+      color: #100d06;
+      font-weight: 950;
+      font-size: 25px;
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      place-items: center;
+    }
+
+    .member-profile > div:last-child {
+      min-width: 0;
+    }
+
+    .member-profile h2 {
+      font-size: 24px;
+      line-height: 1.2;
+      font-weight: 900;
+      letter-spacing: -0.6px;
+      overflow-wrap: anywhere;
+    }
+
+    .member-profile p {
+      margin-top: 7px;
+      font-size: 14px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    .member-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
       gap: 12px;
     }
 
-    .member-item {
-      padding: 16px;
-      border-radius: 15px;
-      border: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.025);
+    .member-stat {
+      min-width: 0;
+      padding: 19px;
+      background: rgba(0,0,0,0.25);
+      border: 1px solid var(--border);
+      border-radius: 17px;
     }
 
-    .member-item span {
+    .member-stat span {
       display: block;
-      margin-bottom: 7px;
+      color: #989791;
       font-size: 10px;
-      font-weight: 900;
-      letter-spacing: 0.12em;
+      font-weight: 800;
+      letter-spacing: 1.5px;
       text-transform: uppercase;
-      color: var(--muted);
+      margin-bottom: 12px;
     }
 
-    .member-item strong {
-      display: block;
-      font-size: 16px;
+    .member-stat strong {
+      font-size: 17px;
+      font-weight: 850;
       overflow-wrap: anywhere;
     }
 
+    .status-success {
+      color: var(--success);
+    }
+
+    .status-warning {
+      color: var(--warning);
+    }
+
+    .status-danger {
+      color: var(--danger);
+    }
+
     .access-status {
-      margin-top: 20px;
-      padding-top: 16px;
-      border-top: 1px solid var(--line);
+      border-top: 1px solid var(--border);
+      margin-top: 24px;
+      padding-top: 22px;
     }
 
     .access-status p {
-      margin: 5px 0;
       font-size: 14px;
+      line-height: 1.7;
+      color: var(--muted);
+      margin-bottom: 14px;
     }
 
-    .access-status .actions {
-      margin-top: 16px;
-    }
-
-    /* ========================================================
+    /* ======================================================
        QUICK CATEGORIES
-       ======================================================== */
+    ====================================================== */
 
     .quick-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(4, 1fr);
       gap: 16px;
-      margin: 24px 0;
+      margin-bottom: 36px;
     }
 
     .quick-card {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      min-width: 0;
       text-align: left;
+      padding: 22px;
+      border: 1px solid var(--border);
+      border-radius: 21px;
+      background: var(--panel-gradient);
       color: var(--white);
-      padding: 23px;
-      transition: 0.2s ease;
+      transition: 0.22s ease;
     }
 
-    .quick-card:hover {
+    .quick-card:hover,
+    .quick-card.selected {
       border-color: var(--gold);
       transform: translateY(-3px);
+      box-shadow:
+        0 10px 35px rgba(232, 177, 51, 0.08);
     }
 
     .quick-icon {
-      display: block;
-      font-size: 28px;
-      margin-bottom: 13px;
+      width: 48px;
+      height: 48px;
+      border-radius: 15px;
+      flex-shrink: 0;
+      color: var(--gold-light);
+      background: rgba(232, 185, 76, 0.09);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+    }
+
+    .quick-icon svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .quick-card strong {
       display: block;
-      font-size: 19px;
-      font-weight: 900;
+      font-size: 17px;
+      margin-bottom: 5px;
     }
 
     .quick-card small {
       display: block;
       color: var(--muted);
-      margin-top: 5px;
+      font-size: 12px;
+      line-height: 1.5;
     }
 
-    /* ========================================================
-       SEARCH
-       ======================================================== */
+    /* ======================================================
+       CATALOG
+    ====================================================== */
 
-    .section-heading {
+    .catalog-heading {
       display: flex;
-      align-items: center;
       justify-content: space-between;
+      align-items: center;
       flex-wrap: wrap;
-      gap: 15px;
-      margin-bottom: 20px;
+      gap: 18px;
+      margin-bottom: 22px;
     }
 
-    .section-heading h2 {
-      margin: 0;
-      font-size: clamp(25px, 3vw, 36px);
-      letter-spacing: -0.04em;
+    .catalog-heading h2 {
+      font-size: clamp(30px, 3.2vw, 46px);
+      letter-spacing: -1.5px;
+      font-weight: 900;
+      margin: 8px 0;
     }
 
-    .section-heading p {
-      margin: 5px 0 0;
+    .catalog-heading p {
+      color: var(--muted);
+      line-height: 1.6;
     }
 
-    .search-grid {
+    .search-panel {
+      padding: 20px;
+      margin-bottom: 22px;
+    }
+
+    .search-form {
       display: grid;
-      grid-template-columns: 2fr 1fr 1fr auto auto;
+      grid-template-columns:
+        minmax(180px, 2fr)
+        minmax(140px, 1fr)
+        minmax(100px, 0.65fr)
+        auto
+        auto;
       gap: 12px;
       align-items: end;
     }
 
     .field {
-      display: grid;
-      gap: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
       min-width: 0;
     }
 
-    .field span {
+    .field label {
       font-size: 12px;
+      font-weight: 750;
       color: var(--gold-light);
-      font-weight: 800;
     }
 
-    .field input,
-    .field select,
-    .location-select {
+    input,
+    select {
       width: 100%;
       min-width: 0;
-      min-height: 50px;
+      min-height: 49px;
+      padding: 12px 15px;
+      background: #0b0b0b;
+      border: 1px solid var(--border);
       border-radius: 13px;
-      border: 1px solid var(--line);
-      background: #090909;
       color: var(--white);
-      padding: 13px 15px;
       font-size: 15px;
+      outline: none;
     }
 
-    .category-row {
+    input:focus,
+    select:focus {
+      border-color: var(--gold);
+    }
+
+    input::placeholder {
+      color: #858585;
+    }
+
+    .category-pills {
       display: flex;
-      gap: 10px;
-      overflow-x: auto;
-      padding: 20px 0 4px;
-      scrollbar-width: thin;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-bottom: 25px;
     }
 
-    .category-chip {
-      background: #171717;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      white-space: nowrap;
-      padding: 10px 16px;
+    .category-pill {
+      padding: 11px 17px;
+      border: 1px solid var(--border);
+      border-radius: 100px;
       color: var(--muted);
       font-size: 13px;
       font-weight: 700;
+      background: #111;
     }
 
-    .category-chip.active,
-    .category-chip:hover {
-      color: #090704;
+    .category-pill:hover {
+      color: var(--gold-light);
+      border-color: var(--gold);
+    }
+
+    .category-pill.active {
       background: var(--gold-gradient);
+      border-color: transparent;
+      color: #100d06;
     }
 
-    /* ========================================================
-       OFFER CARDS
-       ======================================================== */
+    /* ======================================================
+       OFFER GRID
+    ====================================================== */
 
-    .catalog-section {
-      margin-top: 32px;
-    }
-
-    .offers-grid {
+    .benefits-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns:
+        repeat(4, minmax(0, 1fr));
       gap: 20px;
     }
 
     .offer-card {
       display: flex;
       flex-direction: column;
-      padding: 0;
       overflow: hidden;
-      transition: border-color 0.2s ease;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: #121212;
+      transition: 0.25s ease;
     }
 
     .offer-card:hover {
-      border-color: var(--gold);
+      transform: translateY(-5px);
+      border-color: var(--border-hover);
+      box-shadow:
+        0 20px 55px rgba(0,0,0,0.35);
     }
 
     .offer-image {
+      height: 200px;
       position: relative;
-      min-height: 190px;
-      height: 220px;
+      overflow: hidden;
       display: grid;
       place-items: center;
-      overflow: hidden;
-
       background:
         radial-gradient(
           circle,
-          rgba(234, 192, 93, 0.15),
-          transparent 70%
+          rgba(225, 174, 61, 0.15),
+          transparent 80%
         ),
-        #171717;
-
-      font-size: 44px;
-      font-weight: 900;
-      color: var(--gold);
+        #1a1814;
     }
 
     .offer-image img {
       width: 100%;
       height: 100%;
       object-fit: cover;
-      position: absolute;
-      inset: 0;
+      transition: transform 0.35s ease;
     }
 
     .offer-image img.logo-image {
       object-fit: contain;
-      padding: 28px;
+      padding: 26px;
       background: #fff;
+    }
+
+    .offer-card:hover .offer-image img {
+      transform: scale(1.04);
+    }
+
+    .offer-placeholder {
+      color: var(--gold-light);
+      font-size: 44px;
+      font-weight: 950;
+      letter-spacing: -1px;
     }
 
     .offer-content {
       display: flex;
       flex-direction: column;
+      align-items: flex-start;
       flex: 1;
-      padding: 22px;
-      gap: 11px;
+      width: 100%;
+      padding: 21px;
     }
 
-    .merchant-name {
+    .offer-category {
       color: var(--gold);
-      font-weight: 900;
-      font-size: 13px;
+      font-size: 11px;
+      font-weight: 850;
+      letter-spacing: 1.2px;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
+      margin-bottom: 12px;
+    }
+
+    .offer-merchant {
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 650;
+      margin-bottom: 8px;
       overflow-wrap: anywhere;
     }
 
-    .offer-content h3 {
-      margin: 0;
-      font-size: 23px;
-      font-weight: 900;
-      line-height: 1.2;
+    .offer-title {
+      font-size: 21px;
+      font-weight: 850;
+      line-height: 1.3;
+      letter-spacing: -0.45px;
+      margin-bottom: 12px;
       overflow-wrap: anywhere;
     }
 
     .offer-description {
-      margin: 0;
-      color: var(--muted);
       font-size: 14px;
+      line-height: 1.65;
+      color: var(--muted);
+      margin-bottom: 16px;
       overflow-wrap: anywhere;
       display: -webkit-box;
       -webkit-line-clamp: 3;
@@ -686,329 +868,549 @@
     }
 
     .offer-location {
-      color: var(--muted);
-      font-size: 13px;
-      overflow-wrap: anywhere;
+      color: #bcb8ad;
+      font-size: 12px;
+      line-height: 1.5;
+      margin-bottom: 17px;
     }
 
-    .offer-actions {
+    .offer-footer {
+      width: 100%;
       margin-top: auto;
-      padding-top: 12px;
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
+      padding-top: 10px;
     }
 
-    .offer-actions .button {
-      flex: 1;
-      padding: 12px;
+    .offer-expiry {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 14px;
     }
 
     .empty-state {
       grid-column: 1 / -1;
+      padding: 55px 25px;
       text-align: center;
-      padding: 55px 24px;
+      line-height: 1.7;
       color: var(--muted);
+    }
+
+    .empty-state h3 {
+      color: var(--white);
+      margin-bottom: 12px;
+      font-size: 22px;
+    }
+
+    .empty-state .btn {
+      margin-top: 20px;
     }
 
     .load-more {
       display: flex;
       justify-content: center;
-      margin-top: 28px;
+      margin-top: 30px;
     }
 
-    /* ========================================================
+    /* ======================================================
        OFFER MODAL
-       ======================================================== */
+    ====================================================== */
 
-    dialog {
-      width: min(740px, 94vw);
-      max-height: 90vh;
+    .offer-modal {
+      width: min(700px, calc(100% - 28px));
       max-height: 90dvh;
       padding: 0;
-      border: 1px solid var(--line);
-      border-radius: 25px;
+      background: #111;
+      border: 1px solid var(--border-hover);
+      border-radius: 26px;
       color: var(--white);
-      background: #101010;
       overflow-y: auto;
       overscroll-behavior: contain;
+      box-shadow:
+        0 35px 130px rgba(0,0,0,0.75);
     }
 
-    dialog::backdrop {
-      background: rgba(0, 0, 0, 0.82);
-      backdrop-filter: blur(7px);
+    .offer-modal::backdrop {
+      background: rgba(0,0,0,0.82);
+      backdrop-filter: blur(9px);
+    }
+
+    body:has(.offer-modal[open]) {
+      overflow: hidden;
     }
 
     .modal-header {
       position: sticky;
       top: 0;
-      z-index: 5;
+      z-index: 10;
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 20px;
-      padding: 18px 25px;
-      border-bottom: 1px solid var(--line);
-      background: #101010;
-    }
-
-    .modal-header strong {
-      color: var(--gold-light);
+      align-items: center;
+      gap: 18px;
+      padding: 18px 24px;
+      background: rgba(17,17,17,0.97);
+      border-bottom: 1px solid var(--border);
     }
 
     .modal-close {
-      width: 42px;
-      height: 42px;
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
-      border: 1px solid var(--line);
-      background: #222;
       color: var(--white);
-      font-size: 23px;
+      font-size: 25px;
+      background: #222;
+      border: 1px solid var(--border);
     }
 
-    .modal-body {
-      padding: 25px;
+    .modal-content {
+      padding: clamp(20px, 4vw, 32px);
     }
 
-    .modal-body h2 {
-      margin: 10px 0 15px;
-      font-size: clamp(27px, 4vw, 39px);
-      line-height: 1.1;
-      letter-spacing: -0.04em;
+    .modal-content .offer-image {
+      border-radius: 18px;
+      height: 245px;
+      margin-bottom: 24px;
+    }
+
+    .modal-content h2 {
+      font-size: clamp(25px, 4vw, 36px);
+      line-height: 1.15;
+      font-weight: 900;
+      letter-spacing: -1px;
+      margin: 10px 0 14px;
       overflow-wrap: anywhere;
     }
 
-    .modal-body h3 {
-      color: var(--gold-light);
-      font-size: 17px;
-      margin: 22px 0 8px;
+    .modal-description {
+      color: #c3c1bb;
+      font-size: 16px;
+      line-height: 1.75;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
     }
 
-    .modal-body p,
-    .modal-body li {
+    .information-block {
+      border-top: 1px solid var(--border);
+      padding-top: 19px;
+      margin-top: 22px;
+    }
+
+    .information-block h3 {
+      color: var(--gold-light);
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+
+    .information-block p {
+      color: #bdbbb5;
+      font-size: 14px;
+      line-height: 1.75;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+    }
+
+    .modal-actions {
+      margin-top: 25px;
+    }
+
+    .modal-actions .btn {
+      width: 100%;
+      min-height: 55px;
+      font-size: 16px;
+    }
+
+    .modal-support {
+      display: block;
+      margin-top: 18px;
+      color: var(--gold-light);
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .location-container {
+      margin-top: 22px;
+    }
+
+    .claim-message {
+      margin-top: 22px;
+      margin-bottom: 0;
+    }
+
+    /* ======================================================
+       REDEMPTION MATERIAL
+    ====================================================== */
+
+    .redemption-result {
+      margin-top: 25px;
+      border: 1px solid rgba(87, 231, 148, 0.28);
+      border-radius: 21px;
+      background:
+        linear-gradient(
+          145deg,
+          rgba(54, 161, 103, 0.08),
+          rgba(0,0,0,0.15)
+        );
+      padding: 22px;
+      text-align: center;
+    }
+
+    .redemption-result h3 {
+      color: var(--success);
+      font-size: 24px;
+      margin-bottom: 12px;
+    }
+
+    .redemption-result p {
       color: var(--muted);
+      font-size: 14px;
+      line-height: 1.7;
+      margin: 12px 0;
       overflow-wrap: anywhere;
       white-space: pre-line;
     }
 
-    .modal-body .offer-image {
+    .coupon-code {
+      display: block;
+      padding: 19px 14px;
+      margin: 18px 0;
+      border: 2px dashed var(--gold);
       border-radius: 16px;
-      margin-bottom: 20px;
-    }
-
-    .modal-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin: 23px 0 15px;
-    }
-
-    .modal-actions .button {
-      flex: 1;
-    }
-
-    /* ========================================================
-       CLAIM RESULT
-       ======================================================== */
-
-    .claim-result {
-      margin-top: 20px;
-      padding: 20px;
-      border-radius: 18px;
-      border: 1px solid var(--line);
-      background: rgba(234, 192, 93, 0.055);
-      overflow-wrap: anywhere;
-    }
-
-    .claim-result.error {
-      border-color: rgba(255, 140, 140, 0.4);
-      color: var(--red);
-    }
-
-    .claim-result.success {
-      border-color: rgba(125, 229, 165, 0.4);
-      color: var(--green);
-    }
-
-    .claim-code {
-      display: block;
-      background: #050505;
-      border: 1px dashed var(--gold);
-      border-radius: 13px;
-      padding: 18px;
-      margin: 14px 0;
       color: var(--gold-light);
-      font-family: monospace;
-      font-size: clamp(19px, 4vw, 30px);
+      background: #0b0b0b;
+      font-size: clamp(19px, 4vw, 29px);
       font-weight: 900;
-      text-align: center;
+      letter-spacing: 2px;
       overflow-wrap: anywhere;
+      user-select: all;
     }
 
-    .qr-image {
-      display: block;
-      width: min(270px, 100%);
-      height: auto;
-      margin: 20px auto;
+    .barcode-box,
+    .qr-box {
       background: #fff;
-      border-radius: 14px;
-      padding: 14px;
+      border-radius: 16px;
+      width: fit-content;
+      max-width: 100%;
+      margin: 20px auto;
+      padding: 20px;
+      overflow: auto;
+      color-scheme: light;
     }
 
-    footer {
-      margin-top: 55px;
-      padding-top: 22px;
-      border-top: 1px solid var(--line);
-      color: var(--muted);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 15px;
+    .barcode-box svg {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .qr-box img,
+    .qr-box canvas {
+      max-width: 100%;
+      height: auto;
+      margin: auto;
+    }
+
+    .redemption-label {
+      margin-top: 20px;
+      font-weight: 800;
       font-size: 13px;
-    }
-
-    footer a {
+      text-transform: uppercase;
+      letter-spacing: 1px;
       color: var(--gold-light);
     }
 
-    /* ========================================================
-       RESPONSIVE DESIGN
-       ======================================================== */
+    .redemption-result .btn {
+      margin-top: 13px;
+    }
 
-    @media (max-width: 1100px) {
+    /* ======================================================
+       FOOTER
+    ====================================================== */
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 18px;
+      margin-top: 50px;
+      padding-top: 25px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .footer a {
+      color: var(--gold-light);
+    }
+
+    /* ======================================================
+       RESPONSIVE DESIGN
+    ====================================================== */
+
+    @media (max-width: 1200px) {
+      .benefits-grid {
+        grid-template-columns:
+          repeat(3, minmax(0, 1fr));
+      }
+
+      .quick-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 950px) {
       .hero {
         grid-template-columns: 1fr;
       }
 
-      .offers-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+      .hero-main {
+        min-height: 330px;
       }
 
-      .search-grid {
+      .search-form {
         grid-template-columns: 1fr 1fr;
       }
 
-      .search-grid .field:first-child {
+      .search-form .search-field {
         grid-column: 1 / -1;
+      }
+
+      .benefits-grid {
+        grid-template-columns:
+          repeat(2, minmax(0, 1fr));
       }
     }
 
-    @media (max-width: 760px) {
-      .portal-container {
-        width: 92%;
-        padding-top: 20px;
+    @media (max-width: 650px) {
+      .container {
+        width: calc(100% - 28px);
+        padding-top: 19px;
       }
 
-      .panel {
+      .header {
+        align-items: flex-start;
+        flex-wrap: wrap;
+        margin-bottom: 22px;
+      }
+
+      .brand {
+        gap: 12px;
+      }
+
+      .brand-mark {
+        width: 56px;
+        height: 56px;
+        border-radius: 17px;
+        font-size: 22px;
+      }
+
+      .brand-name {
+        font-size: 25px;
+        letter-spacing: -1px;
+      }
+
+      .brand-tagline {
+        font-size: 12px;
+      }
+
+      .eyebrow {
+        font-size: 10px;
+      }
+
+      .header .button-row {
+        width: 100%;
+      }
+
+      .header .button-row .btn {
+        flex: 1;
+      }
+
+      .portal-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 8px;
+        padding-bottom: 5px;
+      }
+
+      .portal-nav::-webkit-scrollbar {
+        display: none;
+      }
+
+      .portal-nav a {
+        white-space: nowrap;
+        font-size: 14px;
+        padding: 12px 17px;
+      }
+
+      .hero {
+        gap: 16px;
+      }
+
+      .hero-main {
+        padding: 26px 22px;
+        min-height: auto;
+      }
+
+      .hero-main h1 {
+        font-size: 48px;
+        letter-spacing: -2.3px;
+      }
+
+      .hero-main p {
+        font-size: 15px;
+      }
+
+      .hero-main .button-row .btn {
+        flex: 1;
+        padding: 13px;
+      }
+
+      .membership-card {
         padding: 20px;
-        border-radius: 19px;
       }
 
-      .offer-card {
-        padding: 0;
+      .member-profile h2 {
+        font-size: 21px;
       }
 
-      .brand-mark,
       .member-avatar {
-        width: 53px;
-        height: 53px;
-        font-size: 20px;
-        border-radius: 16px;
+        width: 57px;
+        height: 57px;
+        border-radius: 17px;
       }
 
-      .hero h2 {
-        font-size: clamp(39px, 10vw, 58px);
+      .member-stat {
+        padding: 15px;
       }
 
-      .hero-description {
+      .member-stat strong {
         font-size: 15px;
       }
 
       .quick-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
+        gap: 10px;
       }
 
       .quick-card {
         padding: 16px;
+        gap: 10px;
+        flex-direction: column;
+        align-items: flex-start;
       }
 
       .quick-card strong {
-        font-size: 16px;
+        font-size: 15px;
       }
 
       .quick-card small {
         font-size: 12px;
       }
 
-      .offers-grid {
+      .benefits-grid {
         grid-template-columns: 1fr;
-      }
-
-      .member-item {
-        padding: 13px;
-      }
-
-      .member-item strong {
-        font-size: 14px;
-      }
-
-      .member-header h3 {
-        font-size: 19px;
-      }
-
-      .member-header p {
-        font-size: 13px;
-      }
-
-      .button {
-        font-size: 13px;
-        padding: 12px 16px;
-      }
-
-      .modal-body {
-        padding: 19px;
-      }
-
-      .modal-header {
-        padding: 15px 19px;
-      }
-    }
-
-    @media (max-width: 480px) {
-      .search-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .portal-topbar .actions {
-        width: 100%;
-      }
-
-      .portal-topbar .actions > * {
-        flex: 1;
-      }
-
-      .hero-main .actions > * {
-        flex: 1 1 100%;
-      }
-
-      .modal-actions {
-        flex-direction: column;
+        gap: 16px;
       }
 
       .offer-image {
+        height: 220px;
+      }
+
+      .search-panel {
+        padding: 16px;
+      }
+
+      .search-form {
+        gap: 12px;
+      }
+
+      .category-pills {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 8px;
+        scrollbar-width: none;
+      }
+
+      .category-pill {
+        white-space: nowrap;
+      }
+
+      .modal-content .offer-image {
         height: 190px;
       }
 
-      .member-grid {
-        gap: 9px;
+      .modal-header {
+        padding: 15px 18px;
+      }
+
+      .redemption-result {
+        padding: 17px;
+      }
+
+      .footer {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    @media (max-width: 370px) {
+      .hero-main h1 {
+        font-size: 40px;
+      }
+
+      .member-stats {
+        grid-template-columns: 1fr;
+      }
+
+      .search-form {
+        grid-template-columns: 1fr;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      * {
+      *,
+      *::before,
+      *::after {
         scroll-behavior: auto !important;
         transition: none !important;
+        animation: none !important;
+      }
+    }
+
+    @media print {
+      body {
+        color: #000;
+        background: #fff;
+      }
+
+      .container,
+      .modal-header,
+      .modal-actions,
+      .modal-support,
+      .redemption-result button {
+        display: none !important;
+      }
+
+      .offer-modal[open] {
+        position: static;
+        width: 100%;
+        max-height: none;
+        overflow: visible;
+        border: none;
+        background: #fff;
+        color: #000;
+        box-shadow: none;
+      }
+
+      .offer-modal * {
+        color: #000 !important;
+      }
+
+      .coupon-code,
+      .redemption-result {
+        background: #fff;
+        border-color: #000;
       }
     }
   </style>
@@ -1016,45 +1418,49 @@
 
 <body>
 
-  <main class="portal-container">
+  <main class="container">
 
-    <!-- ======================================================
+    <!-- ====================================================
          HEADER
-         ====================================================== -->
+    ===================================================== -->
 
-    <header class="portal-topbar">
+    <header class="header">
 
-      <div class="brand">
+      <a class="brand" href="./index.html">
 
-        <div class="brand-mark" aria-hidden="true">
+        <div class="brand-mark">
           CL
         </div>
 
         <div>
-          <p class="eyebrow">Member Portal</p>
+          <div class="eyebrow">
+            Member Portal
+          </div>
 
-          <h1>Card Leo Rewards</h1>
+          <div class="brand-name">
+            Card Leo Rewards
+          </div>
 
-          <div class="muted small">
+          <div class="brand-tagline">
             Shop. Save. Earn.
           </div>
         </div>
 
-      </div>
+      </a>
 
-      <div class="actions">
+      <div class="button-row">
 
         <a
+          class="btn btn-dark"
           href="./index.html"
-          class="button"
         >
           Dashboard
         </a>
 
         <button
-          id="logoutButton"
-          class="button button-gold"
           type="button"
+          class="btn btn-gold"
+          id="logoutButton"
         >
           Logout
         </button>
@@ -1063,17 +1469,25 @@
 
     </header>
 
-    <!-- ======================================================
-         MEMBER NAVIGATION
-         ====================================================== -->
+    <!-- ====================================================
+         NAVIGATION
+    ===================================================== -->
 
     <nav
       class="portal-nav"
-      aria-label="Member navigation"
+      aria-label="Member portal"
     >
-      <a href="./index.html">Dashboard</a>
-      <a href="./profile.html">Profile</a>
-      <a href="./rewards.html">Rewards</a>
+      <a href="./index.html">
+        Dashboard
+      </a>
+
+      <a href="./profile.html">
+        Profile
+      </a>
+
+      <a href="./rewards.html">
+        Rewards
+      </a>
 
       <a
         href="./benefits.html"
@@ -1083,14 +1497,22 @@
         Benefits
       </a>
 
-      <a href="./travel.html">Travel</a>
-      <a href="./support.html">Support</a>
-      <a href="./settings.html">Settings</a>
+      <a href="./travel.html">
+        Travel
+      </a>
+
+      <a href="./support.html">
+        Support
+      </a>
+
+      <a href="./settings.html">
+        Settings
+      </a>
     </nav>
 
-    <!-- ======================================================
-         NOTIFICATIONS
-         ====================================================== -->
+    <!-- ====================================================
+         GLOBAL NOTIFICATIONS
+    ===================================================== -->
 
     <div
       id="statusBanner"
@@ -1098,91 +1520,76 @@
       role="status"
       aria-live="polite"
     >
-      Loading your member benefits...
+      Loading your membership benefits...
     </div>
 
-    <!-- ======================================================
-         BENEFITS HERO
-         ====================================================== -->
+    <!-- ====================================================
+         HERO AND MEMBERSHIP STATUS
+    ===================================================== -->
 
     <section class="hero">
 
-      <article class="panel hero-main">
+      <div class="panel hero-main">
 
         <div class="badges">
 
           <span class="badge gold">
-            Access Perks
+            Member Benefits
           </span>
 
           <span
             class="badge"
-            id="heroStatusBadge"
+            id="membershipBadge"
           >
-            Checking Membership
+            Verifying membership
           </span>
 
           <span
             class="badge"
             id="offerCountBadge"
           >
-            Checking Offers
+            Loading offers
           </span>
 
         </div>
 
-        <h2>
+        <h1>
           Use Your Benefits.
           <br />
           <span class="gold-text">
             Save More.
           </span>
-        </h2>
+        </h1>
 
-        <p class="hero-description">
+        <p>
           Discover exclusive savings on restaurants,
-          shopping, entertainment, wellness and everyday
-          purchases through your Card Leo Rewards membership.
+          shopping, entertainment and everyday essentials
+          through your Card Leo Rewards membership.
         </p>
 
-        <div class="actions">
-
-          <button
-            type="button"
-            id="browseOffersButton"
-            class="button button-gold"
-          >
-            Browse Benefits
-          </button>
+        <div class="button-row">
 
           <a
-            href="/api/access/sso"
-            id="openAccessPerksButton"
-            class="button button-outline"
-            referrerpolicy="no-referrer"
-            hidden
+            href="#catalogSection"
+            class="btn btn-gold"
           >
-            Open Access Perks
+            Explore Offers
           </a>
 
           <a
             href="./travel.html"
-            class="button"
+            class="btn btn-dark"
           >
             Explore Travel
           </a>
 
         </div>
 
-      </article>
+      </div>
 
-      <!-- ====================================================
-           MEMBER INFORMATION
-           ==================================================== -->
+      <aside class="panel membership-card">
 
-      <aside class="panel">
-
-        <div class="member-header">
+        <div class="member-profile">
 
           <div
             class="member-avatar"
@@ -1192,68 +1599,77 @@
           </div>
 
           <div>
-            <h3 id="memberName">
-              Loading member...
-            </h3>
 
-            <p
-              id="memberEmail"
-              class="muted"
-            ></p>
+            <h2 id="memberName">
+              Card Leo Member
+            </h2>
+
+            <p id="memberEmail">
+              Loading account...
+            </p>
+
           </div>
 
         </div>
 
-        <div class="member-grid">
+        <div class="member-stats">
 
-          <div class="member-item">
+          <div class="member-stat">
             <span>Membership</span>
-            <strong id="memberStatus">Checking</strong>
+
+            <strong id="membershipType">
+              —
+            </strong>
           </div>
 
-          <div class="member-item">
-            <span>Access Perks</span>
-            <strong id="accessStatus">Checking</strong>
+          <div class="member-stat">
+            <span>Benefits Status</span>
+
+            <strong id="accessStatus">
+              Checking
+            </strong>
           </div>
 
-          <div class="member-item">
+          <div class="member-stat">
             <span>Available Offers</span>
-            <strong id="memberOfferCount">—</strong>
+
+            <strong id="availableOffers">
+              —
+            </strong>
           </div>
 
-          <div class="member-item">
+          <div class="member-stat">
             <span>Direct Redemption</span>
-            <strong id="redemptionStatus">Checking</strong>
+
+            <strong id="redemptionStatus">
+              Checking
+            </strong>
           </div>
 
         </div>
 
         <div class="access-status">
 
-          <p id="accessStatusCopy">
-            Verifying your Access membership...
+          <p id="accessStatusMessage">
+            Verifying your benefits membership.
           </p>
 
-          <p
-            id="accessMemberStatus"
-            class="muted"
-          ></p>
-
-          <div class="actions">
+          <div class="button-row">
 
             <button
               type="button"
+              class="btn btn-gold"
               id="syncMembershipButton"
-              class="button button-outline"
+              hidden
               disabled
             >
-              Sync Membership
+              Activate Benefits
             </button>
 
             <button
               type="button"
+              class="btn btn-dark"
               id="refreshButton"
-              class="button"
             >
               Refresh
             </button>
@@ -1266,9 +1682,9 @@
 
     </section>
 
-    <!-- ======================================================
+    <!-- ====================================================
          QUICK CATEGORIES
-         ====================================================== -->
+    ===================================================== -->
 
     <section
       class="quick-grid"
@@ -1276,191 +1692,224 @@
     >
 
       <button
-        class="panel quick-card"
         type="button"
+        class="quick-card"
         data-quick="restaurants"
       >
-        <span class="quick-icon">🍽️</span>
+        <span class="quick-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 3v7a3 3 0 0 0 6 0V3"/>
+            <path d="M7 3v18"/>
+            <path d="M19 3v18"/>
+            <path d="M19 3c-5 3-5 7-5 11h5"/>
+          </svg>
+        </span>
 
-        <strong>Restaurants</strong>
+        <span>
+          <strong>Eat</strong>
+          <small>Restaurants and dining</small>
+        </span>
+      </button>
 
-        <small>Dining and local savings</small>
+      <button
+        type="button"
+        class="quick-card"
+        data-quick="entertainment"
+      >
+        <span class="quick-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z"/>
+            <path d="M15 6v3m0 3v1m0 3v2"/>
+          </svg>
+        </span>
+
+        <span>
+          <strong>Play</strong>
+          <small>Entertainment and activities</small>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        class="quick-card"
+        data-quick="shopping"
+      >
+        <span class="quick-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 7h14l2 14H3z"/>
+            <path d="M8 9V6a4 4 0 0 1 8 0v3"/>
+          </svg>
+        </span>
+
+        <span>
+          <strong>Shop</strong>
+          <small>Retail and online savings</small>
+        </span>
       </button>
 
       <a
-        class="panel quick-card"
+        class="quick-card"
         href="./travel.html"
       >
-        <span class="quick-icon">✈️</span>
+        <span class="quick-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M22 2 13 22l-3-8-8-3Z"/>
+            <path d="M22 2 10 14"/>
+          </svg>
+        </span>
 
-        <strong>Travel</strong>
-
-        <small>Hotels and destinations</small>
+        <span>
+          <strong>Travel</strong>
+          <small>Hotels and travel deals</small>
+        </span>
       </a>
 
-      <button
-        class="panel quick-card"
-        type="button"
-        data-quick="shopping"
-      >
-        <span class="quick-icon">🛍️</span>
-
-        <strong>Shopping</strong>
-
-        <small>Retail and online deals</small>
-      </button>
-
-      <button
-        class="panel quick-card"
-        type="button"
-        data-quick="local"
-      >
-        <span class="quick-icon">📍</span>
-
-        <strong>Local Deals</strong>
-
-        <small>Savings near you</small>
-      </button>
-
     </section>
 
-    <!-- ======================================================
-         SEARCH AND FILTERS
-         ====================================================== -->
+    <!-- ====================================================
+         BENEFITS CATALOG
+    ===================================================== -->
 
-    <section
-      class="panel"
-      id="searchSection"
-    >
+    <section id="catalogSection">
 
-      <div class="section-heading">
+      <div class="catalog-heading">
 
         <div>
-          <p class="eyebrow">
+
+          <div class="eyebrow">
             Exclusive Member Savings
-          </p>
+          </div>
 
-          <h2>Find Your Benefits</h2>
-        </div>
-
-        <button
-          type="button"
-          id="showAllButton"
-          class="button button-outline"
-        >
-          Show All Offers
-        </button>
-
-      </div>
-
-      <form id="searchForm" class="search-grid">
-
-        <label class="field">
-
-          <span>Search Benefits</span>
-
-          <input
-            type="search"
-            id="searchInput"
-            placeholder="Search restaurants, stores and more..."
-            autocomplete="off"
-            maxlength="150"
-          />
-
-        </label>
-
-        <label class="field">
-
-          <span>Category</span>
-
-          <select id="categorySelect">
-            <option value="">All Categories</option>
-          </select>
-
-        </label>
-
-        <label class="field">
-
-          <span>ZIP / Postal Code</span>
-
-          <input
-            id="postalCodeInput"
-            type="text"
-            maxlength="20"
-            placeholder="Enter ZIP code"
-            autocomplete="postal-code"
-          />
-
-        </label>
-
-        <button
-          type="submit"
-          class="button button-gold"
-          id="searchButton"
-        >
-          Search
-        </button>
-
-        <button
-          type="button"
-          class="button"
-          id="clearButton"
-        >
-          Clear
-        </button>
-
-      </form>
-
-      <div
-        id="categoryRow"
-        class="category-row"
-      ></div>
-
-    </section>
-
-    <!-- ======================================================
-         OFFERS CATALOG
-         ====================================================== -->
-
-    <section
-      class="catalog-section"
-      id="catalogSection"
-    >
-
-      <div class="section-heading">
-
-        <div>
-
-          <p class="eyebrow">
-            Card Leo Rewards
-          </p>
-
-          <h2>Available Benefits</h2>
+          <h2>
+            Explore
+            <span class="gold-text">
+              Your Offers
+            </span>
+          </h2>
 
           <p
             id="benefitsSubtitle"
-            class="muted"
             aria-live="polite"
           >
-            Loading your available offers...
+            Loading available savings...
           </p>
 
         </div>
 
+        <button
+          type="button"
+          class="btn btn-dark"
+          id="localOffersButton"
+          data-quick="local"
+        >
+          Local Offers
+        </button>
+
       </div>
 
+      <!-- SEARCH -->
+
+      <div class="panel search-panel">
+
+        <form
+          class="search-form"
+          id="searchForm"
+        >
+
+          <div class="field search-field">
+
+            <label for="searchInput">
+              Search Offers
+            </label>
+
+            <input
+              type="search"
+              id="searchInput"
+              placeholder="Search merchants or offers"
+              maxlength="120"
+              autocomplete="off"
+            />
+
+          </div>
+
+          <div class="field">
+
+            <label for="categorySelect">
+              Category
+            </label>
+
+            <select id="categorySelect">
+              <option value="">
+                All Categories
+              </option>
+            </select>
+
+          </div>
+
+          <div class="field">
+
+            <label for="postalCodeInput">
+              ZIP Code
+            </label>
+
+            <input
+              type="text"
+              id="postalCodeInput"
+              placeholder="ZIP"
+              inputmode="numeric"
+              maxlength="5"
+              pattern="[0-9]{5}"
+              autocomplete="postal-code"
+            />
+
+          </div>
+
+          <button
+            type="submit"
+            class="btn btn-gold"
+            id="searchButton"
+          >
+            Search
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-dark"
+            id="clearButton"
+          >
+            Clear
+          </button>
+
+        </form>
+
+      </div>
+
+      <!-- DYNAMIC CATEGORY BUTTONS -->
+
       <div
-        id="benefitsGrid"
-        class="offers-grid"
-        aria-busy="true"
+        class="category-pills"
+        id="categoryPills"
+        aria-label="Offer categories"
       ></div>
+
+      <!-- PROVIDER OFFERS -->
+
+      <div
+        class="benefits-grid"
+        id="benefitsGrid"
+        aria-busy="true"
+      >
+        <div class="panel empty-state">
+          Loading your member offers...
+        </div>
+      </div>
 
       <div class="load-more">
 
         <button
           type="button"
+          class="btn btn-gold"
           id="loadMoreButton"
-          class="button button-gold"
           hidden
         >
           Load More Offers
@@ -1470,228 +1919,219 @@
 
     </section>
 
-    <!-- ======================================================
+    <!-- ====================================================
          FOOTER
-         ====================================================== -->
+    ===================================================== -->
 
-    <footer>
+    <footer class="footer">
 
       <span>
         © <span id="currentYear"></span>
-        Card Leo Rewards LLC
+        Card Leo Rewards LLC.
+        All rights reserved.
       </span>
 
       <a href="./support.html">
-        Need help with your benefits?
+        Need help with a benefit?
       </a>
 
     </footer>
 
   </main>
 
-  <!-- ========================================================
-       OFFER DETAILS AND REDEMPTION MODAL
-       ======================================================== -->
+  <!-- ======================================================
+       INTERNAL OFFER AND REDEMPTION MODAL
+  ======================================================= -->
 
   <dialog
     id="offerModal"
+    class="offer-modal"
     aria-labelledby="modalTitle"
   >
 
     <div class="modal-header">
 
-      <strong>Card Leo Rewards</strong>
+      <div class="eyebrow">
+        Card Leo Rewards
+      </div>
 
       <button
-        id="modalCloseButton"
-        class="modal-close"
         type="button"
-        aria-label="Close offer details"
+        id="closeModalButton"
+        class="modal-close"
+        aria-label="Close offer"
       >
         ×
       </button>
 
     </div>
 
-    <div class="modal-body">
+    <div class="modal-content">
 
       <div id="modalImage"></div>
 
       <div
+        class="offer-category"
+        id="modalCategory"
+      ></div>
+
+      <div
+        class="offer-merchant"
         id="modalMerchant"
-        class="merchant-name"
       ></div>
 
       <h2 id="modalTitle">
-        Offer Details
+        Member Offer
       </h2>
 
-      <div
-        id="modalBadges"
-        class="badges"
-      ></div>
-
-      <p id="modalDescription"></p>
+      <p
+        class="modal-description"
+        id="modalDescription"
+      ></p>
 
       <div id="modalInformation"></div>
 
-      <div id="locationContainer" hidden>
+      <div
+        class="field location-container"
+        id="locationContainer"
+        hidden
+      >
 
-        <h3>Participating Location</h3>
+        <label for="locationSelect">
+          Participating Location
+        </label>
 
-        <select
-          id="locationSelect"
-          class="location-select"
-          aria-label="Participating location"
-        ></select>
-
-      </div>
-
-      <div class="modal-actions">
-
-        <button
-          type="button"
-          class="button button-gold"
-          id="modalClaimButton"
-          disabled
-        >
-          Claim Offer
-        </button>
-
-        <a
-          href="/api/access/sso"
-          class="button button-outline"
-          id="modalAccessButton"
-          referrerpolicy="no-referrer"
-          hidden
-        >
-          Open Access Perks
-        </a>
+        <select id="locationSelect">
+          <option value="">
+            Select a location
+          </option>
+        </select>
 
       </div>
 
       <div
-        id="claimResult"
-        class="claim-result"
+        class="banner claim-message"
+        id="claimMessage"
         role="status"
         aria-live="polite"
         hidden
       ></div>
 
-      <div class="actions">
+      <div
+        class="redemption-result"
+        id="redemptionResult"
+        aria-live="polite"
+        hidden
+      ></div>
 
-        <a
-          href="./support.html"
-          class="button"
+      <div class="modal-actions">
+
+        <button
+          type="button"
+          class="btn btn-gold"
+          id="modalClaimButton"
+          hidden
+          disabled
         >
-          Contact Support
-        </a>
+          Redeem Offer
+        </button>
 
       </div>
+
+      <a
+        class="modal-support"
+        href="./support.html"
+      >
+        Contact Card Leo Support
+      </a>
 
     </div>
 
   </dialog>
 
-  <!-- ========================================================
-       MEMBER BENEFITS JAVASCRIPT
-       ======================================================== -->
+  <!-- ======================================================
+       JAVASCRIPT
+  ======================================================= -->
 
   <script>
-    "use strict";
-
     (() => {
+      "use strict";
 
-      // ======================================================
-      // API ENDPOINTS
-      // ======================================================
+      // ====================================================
+      // API ROUTES
+      // ====================================================
 
       const API = Object.freeze({
         portalBenefits: "/api/portal/benefits",
-        accessOffers: "/api/access/offers",
+
         accessOffer: "/api/access/offer",
-        accessSso: "/api/access/sso",
+
         redeemOffer: "/api/access/redeem-offer",
+
         syncMember: "/api/access/sync-member",
+
         logout: "/api/auth/logout"
       });
 
       const PAGE_SIZE = 24;
 
-      const REDEMPTION_LABELS = {
-        instore_show: "In-store Show",
-        instore_print: "In-store Print",
-        call: "Call",
-        online_link: "Online Link",
-        online_url: "Online Redemption",
-        barcode: "Barcode",
-        qr_code: "QR Code",
-        code: "Promotional Code"
-      };
+      const $ = id => document.getElementById(id);
 
-      // ======================================================
+      // ====================================================
       // PAGE STATE
-      // ======================================================
+      // ====================================================
 
       const state = {
         member: null,
 
         access: {},
+
         catalog: {},
+
         redemption: {},
 
         syncPreview: null,
+
         syncBlocked: false,
 
         allOffers: [],
+
         visibleOffers: [],
+
         categories: [],
 
-        search: "",
         category: "",
+
+        search: "",
+
         postalCode: "",
+
         quickFilter: "",
 
         displayCount: PAGE_SIZE,
 
-        selectedOffer: null,
-        detailVerifiedKey: "",
-        detailRequestId: 0,
-
         loading: false,
+
         syncing: false,
+
         redirecting: false,
+
+        selectedOffer: null,
+
+        detailVerifiedKey: null,
+
+        detailRequestId: 0,
 
         activeClaims: new Set(),
 
-        blockedClaims: new Map(),
+        completedClaims: new Map(),
 
-        completedClaims: new Map()
+        blockedClaims: new Set()
       };
 
-      // ======================================================
-      // DOM HELPERS
-      // ======================================================
-
-      const $ = id => document.getElementById(id);
-
-      function makeElement(
-        tag,
-        className = "",
-        content = ""
-      ) {
-        const element = document.createElement(tag);
-
-        if (className) {
-          element.className = className;
-        }
-
-        if (content !== "") {
-          element.textContent = content;
-        }
-
-        return element;
-      }
+      // ====================================================
+      // BASIC HELPERS
+      // ====================================================
 
       function normalizeText(value, fallback = "") {
         if (
@@ -1726,43 +2166,32 @@
           : [];
       }
 
-      function titleCase(value) {
-        return lower(value)
-          .replace(/[_-]+/g, " ")
-          .replace(/\b\w/g, character =>
-            character.toUpperCase()
-          );
-      }
+      function makeElement(
+        tag,
+        className = "",
+        content = ""
+      ) {
+        const element = document.createElement(tag);
 
-      function slugify(value) {
-        return lower(value)
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-+|-+$/g, "");
-      }
-
-      function displayText(value) {
-        if (Array.isArray(value)) {
-          return value
-            .map(displayText)
-            .filter(Boolean)
-            .join("\n\n");
+        if (className) {
+          element.className = className;
         }
 
-        if (isObject(value)) {
-          return displayText(
-            value.text ||
-            value.description ||
-            value.content ||
-            value.value ||
-            value.instructions
-          );
+        if (content !== "") {
+          element.textContent = String(content);
         }
 
-        return normalizeText(value);
+        return element;
       }
 
       function cleanDescription(value) {
-        return displayText(value)
+        const content = normalizeText(value);
+
+        if (!content) {
+          return "";
+        }
+
+        return content
           .replace(/<br\s*\/?>/gi, "\n")
           .replace(/<\/p>/gi, "\n")
           .replace(/<[^>]*>/g, "")
@@ -1770,43 +2199,46 @@
           .replace(/&nbsp;/gi, " ")
           .replace(/&quot;/gi, '"')
           .replace(/&#39;/gi, "'")
+          .replace(/&lt;/gi, "<")
+          .replace(/&gt;/gi, ">")
           .replace(/\n{3,}/g, "\n\n")
           .trim();
       }
 
       function getInitials(name) {
-        return normalizeText(name)
+        const parts = normalizeText(name)
           .split(/\s+/)
-          .filter(Boolean)
-          .slice(0, 2)
-          .map(part => part.charAt(0))
-          .join("")
-          .toUpperCase() || "CL";
-      }
+          .filter(Boolean);
 
-      function unwrap(payload) {
-        if (!isObject(payload)) {
-          return {};
+        if (!parts.length) {
+          return "CL";
         }
 
-        return isObject(payload.data)
-          ? payload.data
-          : payload;
+        return (
+          parts[0][0] +
+          (
+            parts.length > 1
+              ? parts[parts.length - 1][0]
+              : ""
+          )
+        ).toUpperCase();
       }
 
       function formatDate(value) {
-        if (!value) return "";
+        if (!value) {
+          return "";
+        }
 
         const date = new Date(value);
 
-        if (Number.isNaN(date.getTime())) {
+        if (!Number.isFinite(date.getTime())) {
           return "";
         }
 
         return date.toLocaleDateString(
           "en-US",
           {
-            month: "long",
+            month: "short",
             day: "numeric",
             year: "numeric"
           }
@@ -1814,48 +2246,29 @@
       }
 
       function validIdentifier(value) {
-        const id = normalizeText(value);
-
-        return Boolean(
-          id &&
-          id.length <= 256 &&
-          id !== "." &&
-          id !== ".." &&
-          !/[\s\x00-\x1f\x7f]/.test(id)
+        return (
+          typeof value === "string" &&
+          /^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(
+            value
+          ) &&
+          !/^access-offer-\d+$/i.test(value)
         );
       }
 
-      // ======================================================
-      // URL VALIDATION
-      // ======================================================
-
       function safeUrl(
         value,
-        allowImageData = false
+        merchantLink = false
       ) {
-        const input = normalizeText(value);
-
-        if (!input) return "";
-
-        if (
-          allowImageData &&
-          input.length <= 2000000 &&
-          /^data:image\/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(
-            input
-          )
-        ) {
-          return input;
-        }
-
-        if (
-          input.length > 16384 ||
-          /[\x00-\x1f\x7f]/.test(input)
-        ) {
-          return "";
-        }
-
         try {
-          const url = new URL(input);
+          if (
+            typeof value !== "string" ||
+            !value.trim() ||
+            value.length > 4096
+          ) {
+            return "";
+          }
+
+          const url = new URL(value);
 
           if (
             url.protocol !== "https:" ||
@@ -1865,17 +2278,33 @@
             return "";
           }
 
-          for (const key of url.searchParams.keys()) {
-            if (
-              [
-                "access_token",
-                "api_key",
-                "apikey",
-                "authorization"
-              ].includes(lower(key))
-            ) {
-              return "";
-            }
+          const hostname =
+            url.hostname.toLowerCase();
+
+          if (
+            hostname === "localhost" ||
+            hostname === "127.0.0.1" ||
+            hostname === "[::1]"
+          ) {
+            return "";
+          }
+
+          if (
+            merchantLink &&
+            (
+              hostname === "accessperks.com" ||
+              hostname.endsWith(".accessperks.com")
+            )
+          ) {
+            return "";
+          }
+
+          if (
+            [...url.searchParams.keys()].some(
+              key => lower(key) === "cvt"
+            )
+          ) {
+            return "";
           }
 
           return url.toString();
@@ -1885,17 +2314,21 @@
         }
       }
 
-      // ======================================================
+      // ====================================================
       // NOTIFICATIONS
-      // ======================================================
+      // ====================================================
 
-      function showBanner(message, type = "") {
+      function showBanner(
+        message,
+        type = ""
+      ) {
         const banner = $("statusBanner");
 
-        banner.className =
-          `banner ${type}`.trim();
-
         banner.textContent = message || "";
+
+        banner.className =
+          "banner" + (type ? " " + type : "");
+
         banner.hidden = !message;
       }
 
@@ -1903,115 +2336,160 @@
         message,
         type = ""
       ) {
-        const result = $("claimResult");
+        const element = $("claimMessage");
 
-        result.replaceChildren();
+        element.textContent = message || "";
 
-        result.className =
-          `claim-result ${type}`.trim();
+        element.className =
+          "banner claim-message" +
+          (type ? " " + type : "");
 
-        result.textContent = message || "";
-        result.hidden = !message;
+        element.hidden = !message;
       }
 
-      // ======================================================
-      // AUTHENTICATED HTTP REQUESTS
-      // ======================================================
+      // ====================================================
+      // AUTHENTICATED API REQUESTS
+      // ====================================================
 
       async function fetchJson(
-        url,
+        endpoint,
         options = {}
       ) {
-        const response = await fetch(url, {
-          method: options.method || "GET",
+        const controller = new AbortController();
 
-          credentials: "include",
+        const timeout = setTimeout(
+          () => controller.abort(),
+          options.timeoutMs || 30000
+        );
 
-          cache: "no-store",
+        const method = options.method || "GET";
 
-          redirect: "error",
+        try {
+          const response = await fetch(
+            endpoint,
+            {
+              method,
 
-          ...options,
+              credentials: "same-origin",
 
-          headers: {
-            Accept: "application/json",
+              cache: "no-store",
 
-            "Cache-Control": "no-cache",
+              redirect: "error",
 
-            ...(options.body
-              ? {
-                  "Content-Type": "application/json"
-                }
-              : {}),
+              signal: controller.signal,
 
-            ...(options.headers || {})
+              headers: {
+                Accept: "application/json",
+
+                ...(options.body
+                  ? {
+                      "Content-Type":
+                        "application/json"
+                    }
+                  : {})
+              },
+
+              ...(options.body
+                ? {
+                    body: options.body
+                  }
+                : {})
+            }
+          );
+
+          let payload;
+
+          try {
+            payload = await response.json();
+          } catch {
+            const error = new Error(
+              "The server returned an invalid response."
+            );
+
+            error.status = response.status;
+
+            throw error;
           }
-        });
 
-        const payload = await response
-          .json()
-          .catch(() => null);
+          if (
+            !response.ok ||
+            payload?.success === false ||
+            payload?.ok === false
+          ) {
+            const error = new Error(
+              normalizeText(
+                payload?.message,
+                "Unable to complete your request."
+              )
+            );
 
-        if (!isObject(payload)) {
-          const error = new Error(
-            "The server returned an unreadable response."
-          );
+            error.status = response.status;
 
-          error.status = response.ok
-            ? 502
-            : response.status;
+            error.code = payload?.code;
 
-          error.payload = {};
+            error.payload = payload;
+
+            throw error;
+          }
+
+          if (!isObject(payload)) {
+            throw new Error(
+              "The server response was incomplete."
+            );
+          }
+
+          return isObject(payload.data)
+            ? payload.data
+            : payload;
+
+        } catch (error) {
+          if (error.name === "AbortError") {
+            const timeoutError = new Error(
+              "The request timed out."
+            );
+
+            timeoutError.code = "REQUEST_TIMEOUT";
+
+            throw timeoutError;
+          }
 
           throw error;
+
+        } finally {
+          clearTimeout(timeout);
         }
-
-        if (
-          !response.ok ||
-          payload.success === false ||
-          payload.ok === false
-        ) {
-          const error = new Error(
-            normalizeText(
-              payload.message ||
-              payload.error,
-              "Unable to complete this request."
-            )
-          );
-
-          error.status = response.status;
-          error.code = payload.code || "";
-          error.payload = payload;
-
-          throw error;
-        }
-
-        return unwrap(payload);
       }
 
       function redirectToLogin() {
-        if (state.redirecting) return;
+        if (state.redirecting) {
+          return;
+        }
 
         state.redirecting = true;
+
+        state.completedClaims.clear();
+
+        state.blockedClaims.clear();
+
+        closeModal();
 
         window.location.replace(
           "/login.html?next=" +
           encodeURIComponent(
-            window.location.pathname
+            "/portal/benefits.html"
           )
         );
       }
 
-      // ======================================================
-      // MEMBER INFORMATION
-      // ======================================================
+      // ====================================================
+      // MEMBER PROFILE
+      // ====================================================
 
       function getMemberName(member = {}) {
         return (
           normalizeText(member.fullName) ||
           normalizeText(member.full_name) ||
           normalizeText(member.name) ||
-
           [
             member.firstName || member.first_name,
             member.lastName || member.last_name
@@ -2019,40 +2497,30 @@
             .map(value => normalizeText(value))
             .filter(Boolean)
             .join(" ") ||
-
           "Card Leo Member"
         );
       }
 
-      function getMemberStatus(member = {}) {
+      function getMembershipType(member = {}) {
+        const membershipType = lower(
+          member.membershipType ||
+          member.membership_type ||
+          member.entitlements?.membershipType
+        );
+
         if (
           member.isLifetimeFounder === true ||
-          member.entitlements?.isLifetimeFounder === true
+          member.entitlements?.isLifetimeFounder === true ||
+          membershipType === "founder"
         ) {
           return "Lifetime Founder";
         }
 
-        const membershipType = lower(
-          member.membershipType ||
-          member.membership_type
-        );
-
-        const membershipStatus = lower(
-          member.membershipStatus ||
-          member.membership_status ||
-          member.status
-        );
-
-        if (
-          membershipType === "regular" &&
-          membershipStatus === "active"
-        ) {
+        if (membershipType === "regular") {
           return "Regular Member";
         }
 
-        return titleCase(
-          membershipStatus || "Unverified"
-        );
+        return "Card Leo Member";
       }
 
       function renderMember() {
@@ -2068,18 +2536,29 @@
         $("memberEmail").textContent =
           normalizeText(member.email);
 
-        $("memberStatus").textContent =
-          getMemberStatus(member);
+        $("membershipType").textContent =
+          getMembershipType(member);
 
-        $("memberOfferCount").textContent =
-          state.catalog.loaded === true
-            ? state.allOffers.length.toLocaleString()
-            : "—";
+        const active =
+          member.membershipActive === true ||
+          member.entitlements?.membershipActive === true ||
+          upper(
+            member.membership_status ||
+            member.membershipStatus
+          ) === "ACTIVE";
+
+        $("membershipBadge").textContent = active
+          ? "Membership Active"
+          : "Member Account";
+
+        $("membershipBadge").className = active
+          ? "badge success"
+          : "badge";
       }
 
-      // ======================================================
-      // ACCESS MEMBERSHIP STATUS
-      // ======================================================
+      // ====================================================
+      // ACCESS MEMBERSHIP STATE
+      // ====================================================
 
       function getAccessSyncState() {
         const preview = state.syncPreview;
@@ -2118,10 +2597,11 @@
         const perksReady = preview
           ? preview.access?.perks_ready === true
           : (
-              access.amt_perks_ready === true ||
-              member.accessPerksReady === true ||
-              member.access_perks_ready === true
-            );
+              access.amt_perks_ready ??
+              access.amtPerksReady ??
+              member.accessPerksReady ??
+              member.access_perks_ready
+            ) === true;
 
         const syncError = Boolean(
           preview?.access?.sync_error ||
@@ -2129,28 +2609,28 @@
           member.access_sync_error
         );
 
-        const blocked =
-          suspended ||
-          desired === "SUSPEND";
-
         const pending =
           state.syncBlocked ||
+          preview?.access?.pending === true ||
           status === "SYNC_PENDING" ||
-          preview?.access?.pending === true;
+          status === "IMPORT_PENDING";
+
+        const blocked =
+          suspended || desired === "SUSPEND";
 
         const ready =
           status === "OPEN" &&
           perksReady &&
-          !blocked &&
           !syncError &&
+          !blocked &&
           !pending;
 
         return {
           status,
           desired,
           ready,
-          blocked,
           pending,
+          blocked,
           suspended,
           syncError,
 
@@ -2165,127 +2645,117 @@
       function renderAccessStatus() {
         const sync = getAccessSyncState();
 
-        const loaded =
-          state.catalog.loaded === true;
+        const accessStatus = $("accessStatus");
 
-        const directReady =
+        const redemptionStatus =
+          $("redemptionStatus");
+
+        const syncButton =
+          $("syncMembershipButton");
+
+        const message =
+          $("accessStatusMessage");
+
+        const redemptionReady =
           sync.ready &&
-          loaded &&
+          state.catalog.loaded === true &&
           state.redemption.ready === true;
 
-        $("heroStatusBadge").textContent =
-          sync.ready
-            ? "Membership Active"
-            : sync.blocked
-              ? "Membership Inactive"
-              : sync.pending
-                ? "Activation Pending"
-                : "Verification Required";
+        $("availableOffers").textContent =
+          state.catalog.loaded === true
+            ? state.allOffers.length.toLocaleString()
+            : "—";
 
-        $("heroStatusBadge").className =
-          sync.ready
-            ? "badge green"
-            : sync.blocked
-              ? "badge red"
-              : "badge";
+        syncButton.hidden = true;
 
-        $("accessStatus").textContent =
-          sync.ready
-            ? "Active"
-            : sync.blocked
-              ? "Inactive"
-              : sync.pending
-                ? "Pending"
-                : "Unverified";
+        syncButton.disabled = true;
 
-        $("accessStatus").style.color =
-          sync.ready
-            ? "var(--green)"
-            : "var(--yellow)";
+        if (sync.ready) {
+          accessStatus.textContent = "Active";
 
-        $("redemptionStatus").textContent =
-          directReady
+          accessStatus.className =
+            "status-success";
+
+          message.textContent =
+            state.catalog.loaded === true
+              ? "Your benefits membership is active. Explore your available savings below."
+              : "Your membership is active. The offer catalog is temporarily unavailable.";
+
+        } else if (sync.blocked) {
+          accessStatus.textContent = "Inactive";
+
+          accessStatus.className =
+            "status-danger";
+
+          message.textContent =
+            "Your benefits require membership verification. Please contact support.";
+
+        } else if (sync.pending) {
+          accessStatus.textContent = "Pending";
+
+          accessStatus.className =
+            "status-warning";
+
+          message.textContent =
+            "Your benefits enrollment is awaiting confirmation. Refresh to check its status.";
+
+        } else if (
+          sync.eligible &&
+          sync.configured
+        ) {
+          accessStatus.textContent =
+            "Activation Required";
+
+          accessStatus.className =
+            "status-warning";
+
+          message.textContent =
+            "Activate your benefits to complete your membership setup.";
+
+          syncButton.hidden = false;
+
+          syncButton.disabled =
+            state.syncing || state.loading;
+
+          syncButton.textContent = state.syncing
+            ? "Activating..."
+            : "Activate Benefits";
+
+        } else {
+          accessStatus.textContent =
+            "Verification Required";
+
+          accessStatus.className =
+            "status-warning";
+
+          message.textContent =
+            "Your benefits enrollment requires verification. Contact Card Leo support if this continues.";
+        }
+
+        redemptionStatus.textContent =
+          redemptionReady
             ? "Available"
             : "Unavailable";
 
-        $("redemptionStatus").style.color =
-          directReady
-            ? "var(--green)"
-            : "var(--yellow)";
-
-        $("accessMemberStatus").textContent =
-          `Access status: ${titleCase(sync.status)}`;
-
-        let message = "";
-
-        if (sync.ready && directReady) {
-          message =
-            "Your membership is active. Select an eligible offer to claim your savings.";
-
-        } else if (sync.ready) {
-          message =
-            "Your Access membership is active. Open Access Perks to explore additional savings.";
-
-        } else if (sync.pending) {
-          message =
-            "Access is processing your enrollment. Refresh to check your activation status.";
-
-        } else if (sync.blocked && !sync.eligible) {
-          message =
-            "Your membership requires attention before benefits can be used.";
-
-        } else if (sync.syncError) {
-          message =
-            "Your Access membership requires synchronization.";
-
-        } else if (sync.eligible) {
-          message =
-            "Synchronize your membership to request Access activation.";
-
-        } else {
-          message =
-            "We could not confirm your Access membership. Refresh or contact support.";
-        }
-
-        $("accessStatusCopy").textContent = message;
-
-        $("syncMembershipButton").disabled =
-          state.loading ||
-          state.syncing ||
-          sync.ready ||
-          sync.pending ||
-          !sync.eligible ||
-          !sync.configured;
-
-        $("syncMembershipButton").textContent =
-          state.syncing
-            ? "Synchronizing..."
-            : sync.pending
-              ? "Awaiting Confirmation"
-              : sync.ready
-                ? "Membership Synced"
-                : "Sync Membership";
-
-        $("openAccessPerksButton").hidden =
-          !sync.ready;
-
-        $("modalAccessButton").hidden =
-          !sync.ready;
-
-        $("refreshButton").disabled =
-          state.loading || state.syncing;
+        redemptionStatus.className =
+          redemptionReady
+            ? "status-success"
+            : "status-warning";
       }
 
-      // ======================================================
-      // ACCESS SYNC PREVIEW
-      // ======================================================
+      // ====================================================
+      // MEMBERSHIP SYNCHRONIZATION
+      // ====================================================
 
       async function refreshSyncPreview() {
         state.syncPreview = null;
 
         try {
           const preview = await fetchJson(
-            API.syncMember
+            API.syncMember,
+            {
+              timeoutMs: 12000
+            }
           );
 
           const desired = upper(
@@ -2305,14 +2775,13 @@
             upper(
               preview.access?.member_status
             ) === "OPEN" &&
-            !preview.access?.sync_error
+            !preview.access?.sync_error &&
+            preview.access?.pending !== true
           ) {
             state.syncBlocked = false;
           }
 
-          if (
-            preview.access?.pending === true
-          ) {
+          if (preview.access?.pending === true) {
             state.syncBlocked = true;
           }
 
@@ -2323,10 +2792,6 @@
         }
       }
 
-      // ======================================================
-      // SYNC ACCESS MEMBERSHIP
-      // ======================================================
-
       async function syncMembership() {
         const sync = getAccessSyncState();
 
@@ -2334,23 +2799,29 @@
           state.loading ||
           state.syncing ||
           sync.pending ||
+          sync.blocked ||
+          sync.ready ||
           !sync.eligible ||
-          !sync.configured ||
-          sync.ready
+          !sync.configured
         ) {
           return;
         }
 
         state.syncing = true;
 
+        state.syncBlocked = true;
+
         renderAccessStatus();
 
+        $("refreshButton").disabled = true;
+
         showBanner(
-          "Synchronizing your Access membership..."
+          "Activating your membership benefits..."
         );
 
         let feedback = "";
-        let feedbackType = "warning";
+
+        let feedbackType = "";
 
         try {
           const result = await fetchJson(
@@ -2368,29 +2839,26 @@
             result.access?.pending === true ||
             result.code === "ACCESS_AMT_IMPORT_PENDING"
           ) {
-            state.syncBlocked = true;
-
             feedback =
-              "Your enrollment request was received. Access confirmation is pending.";
+              "Your enrollment request was received. Confirmation is pending.";
 
           } else if (
-            [
-              "ACCESS_SYNC_COMPLETE",
-              "ACCESS_ALREADY_SYNCED"
-            ].includes(result.code) &&
             result.access?.perks_ready === true &&
-            upper(result.access?.member_status) === "OPEN"
+            upper(
+              result.access?.member_status
+            ) === "OPEN" &&
+            !result.access?.sync_error
           ) {
             state.syncBlocked = false;
 
             feedback =
-              "Your Access membership has been confirmed.";
+              "Your membership benefits are active.";
 
             feedbackType = "success";
 
           } else {
             feedback =
-              "Your enrollment still requires provider confirmation.";
+              "Your enrollment requires provider confirmation.";
           }
 
         } catch (error) {
@@ -2399,36 +2867,31 @@
             return;
           }
 
-          if (
-            error.payload?.access?.pending === true ||
-            error.code === "ACCESS_AMT_IMPORT_PENDING" ||
-            error.code === "ACCESS_SYNC_PENDING"
-          ) {
-            state.syncBlocked = true;
-          }
-
           feedback =
-            error.message ||
-            "Unable to synchronize your membership.";
+            "Your enrollment could not be confirmed. Check its status before submitting another request.";
 
           feedbackType = "error";
 
         } finally {
           state.syncing = false;
 
+          $("refreshButton").disabled = false;
+
           renderAccessStatus();
         }
 
-        await loadPortalBenefits();
+        if (!state.redirecting) {
+          await loadPortalBenefits();
 
-        if (feedback && !state.redirecting) {
-          showBanner(feedback, feedbackType);
+          if (feedback) {
+            showBanner(feedback, feedbackType);
+          }
         }
       }
 
-      // ======================================================
-      // OFFER DATA HELPERS
-      // ======================================================
+      // ====================================================
+      // OFFER NORMALIZATION
+      // ====================================================
 
       function getOfferId(offer) {
         return normalizeText(
@@ -2453,44 +2916,12 @@
       function getMerchantName(offer) {
         return cleanDescription(
           offer?.merchantName ||
+          offer?.merchant_name ||
           offer?.businessName ||
+          offer?.storeName ||
           offer?.merchant?.name ||
-          offer?.offer_store?.name ||
-          offer?.store?.name
-        ) || "Access Perks";
-      }
-
-      function getMerchantLogo(offer) {
-        return safeUrl(
-          offer?.logo ||
-          offer?.merchant?.logo ||
-          offer?.logo_url ||
-          offer?.offer_store?.logo_url
+          offer?.business?.name
         );
-      }
-
-      function getOfferImage(offer) {
-        const candidates = [
-          offer?.offer_photo_url,
-          offer?.image,
-          offer?.imageUrl,
-          offer?.image_url,
-          ...toArray(offer?.images)
-        ];
-
-        for (const candidate of candidates) {
-          const image = safeUrl(
-            isObject(candidate)
-              ? candidate.url || candidate.src
-              : candidate
-          );
-
-          if (image) {
-            return image;
-          }
-        }
-
-        return getMerchantLogo(offer);
       }
 
       function getOfferDescription(offer) {
@@ -2498,101 +2929,124 @@
           offer?.description ||
           offer?.shortDescription ||
           offer?.short_description ||
-          offer?.merchantDescription ||
-          offer?.merchant?.description ||
-          offer?.offer_store?.description
+          offer?.details ||
+          offer?.offer_description
         );
       }
 
-      function getSavingsText(offer) {
-        return cleanDescription(
-          offer?.discountText ||
-          offer?.savingsText ||
-          offer?.savings_text
+      function getMerchantLogo(offer) {
+        return safeUrl(
+          offer?.merchant?.logo ||
+          offer?.merchant?.logoUrl ||
+          offer?.merchant_logo ||
+          offer?.logo ||
+          offer?.logoUrl
+        );
+      }
+
+      function getOfferImage(offer) {
+        return safeUrl(
+          offer?.image ||
+          offer?.imageUrl ||
+          offer?.image_url ||
+          offer?.offer_image ||
+          offer?.merchant?.image ||
+          offer?.images?.[0]?.url
         );
       }
 
       function getCategories(offer) {
-        const values = toArray(
-          offer?.categories
-        );
+        const categories =
+          toArray(offer?.categories);
 
-        const source = values.length
-          ? values
+        const source = categories.length
+          ? categories
           : [
               offer?.category ||
-              offer?.categoryName
+              offer?.categoryName ||
+              offer?.category_name
             ];
 
-        return source
-          .map(category => {
-            if (typeof category === "string") {
-              return category;
-            }
+        return [
+          ...new Set(
+            source.map(category => {
+              if (typeof category === "string") {
+                return category.trim();
+              }
 
-            return normalizeText(
-              category?.name ||
-              category?.title
-            );
-          })
-          .filter(Boolean);
+              return normalizeText(
+                category?.name ||
+                category?.title
+              );
+            }).filter(Boolean)
+          )
+        ];
       }
 
       function getLocations(offer) {
-        if (toArray(offer?.locations).length) {
-          return offer.locations;
-        }
-
-        return toArray(
-          offer?.merchant?.locations
-        );
+        return toArray(offer?.locations).length
+          ? offer.locations
+          : toArray(offer?.merchant?.locations);
       }
 
       function formatLocation(location) {
-        if (!location) return "";
+        if (!location) {
+          return "";
+        }
 
-        return normalizeText(
-          location.fullAddress ||
-          location.full_address ||
-          location.formatted_address
-        ) || [
-          location.address1 ||
-          location.address_line_1,
+        if (typeof location === "string") {
+          return location;
+        }
 
-          location.address2 ||
-          location.address_line_2,
+        return (
+          normalizeText(
+            location.fullAddress ||
+            location.full_address ||
+            location.formatted_address
+          ) ||
+          [
+            location.address1 ||
+            location.address_line_1 ||
+            location.address,
 
-          location.city,
+            location.address2 ||
+            location.address_line_2,
 
-          location.state,
+            location.city,
 
-          location.postalCode ||
-          location.postal_code
-        ]
-          .map(value => normalizeText(value))
-          .filter(Boolean)
-          .join(", ");
+            location.state,
+
+            location.postalCode ||
+            location.postal_code
+          ]
+            .map(value => normalizeText(value))
+            .filter(Boolean)
+            .join(", ")
+        );
       }
 
       function getLocationLabel(offer) {
         const locations = getLocations(offer);
 
         if (locations.length > 1) {
-          return `${locations.length} participating locations`;
+          return (
+            locations.length +
+            " participating locations"
+          );
         }
 
         if (locations.length === 1) {
           return (
             formatLocation(locations[0]) ||
-            normalizeText(locations[0].name)
+            normalizeText(locations[0]?.name)
           );
         }
 
-        if (offer.online) {
+        if (offer.online === true) {
           return "Available online";
         }
 
-        if (offer.national) {
+        if (offer.national === true) {
           return "Nationwide offer";
         }
 
@@ -2601,274 +3055,358 @@
 
       function getTerms(offer) {
         return cleanDescription(
-          offer.terms ||
-          offer.terms_of_use ||
-          offer.restrictions ||
-          offer.disclaimer
+          offer?.terms ||
+          offer?.termsAndConditions ||
+          offer?.terms_and_conditions ||
+          offer?.restrictions ||
+          offer?.finePrint
+        );
+      }
+
+      function getInstructions(offer) {
+        return cleanDescription(
+          offer?.redemptionInstructions ||
+          offer?.redemption_instructions ||
+          offer?.redemption?.instructions ||
+          offer?.instructions
         );
       }
 
       function getRedemptionLabels(offer) {
-        return toArray(
+        const labels = {
+          instore_show: "Show in store",
+          instore_print: "Print coupon",
+          call: "Call merchant",
+          online_link: "Online",
+          online_url: "Online",
+          barcode: "Barcode",
+          qr_code: "QR code",
+          code: "Promotional code"
+        };
+
+        const types = toArray(
+          offer?.redemptionTypes ||
           offer?.redemption?.types
-        )
-          .map(type =>
-            REDEMPTION_LABELS[type] ||
-            titleCase(type)
-          )
-          .filter(Boolean);
-      }
-
-      function getInstructions(offer) {
-        const redemption =
-          offer?.redemption || {};
-
-        const typedInstructions = toArray(
-          redemption.instructionsByType
-        ).map(item => {
-          const label = normalizeText(
-            item.label ||
-            REDEMPTION_LABELS[item.type] ||
-            item.type
-          );
-
-          const message = cleanDescription(
-            item.instructions
-          );
-
-          return message
-            ? `${label}\n${message}`
-            : "";
-        }).filter(Boolean);
-
-        return cleanDescription(
-          redemption.instructions ||
-          offer.redemption_instructions ||
-          typedInstructions.join("\n\n")
         );
+
+        return [
+          ...new Set(
+            types.map(value => {
+              const key = lower(value);
+
+              return Object.hasOwn(labels, key)
+                ? labels[key]
+                : "";
+            }).filter(Boolean)
+          )
+        ].join(" · ");
       }
 
-      // ======================================================
-      // OFFER IMAGES
-      // ======================================================
+      // ====================================================
+      // OFFER IMAGE
+      // ====================================================
 
       function createOfferImage(offer) {
-        const container = makeElement(
+        const wrapper = makeElement(
           "div",
-          "offer-image",
-          getInitials(
-            getMerchantName(offer)
-          )
+          "offer-image"
         );
 
-        const url = getOfferImage(offer);
+        const image = getOfferImage(offer);
 
-        if (!url) return container;
+        const logo = getMerchantLogo(offer);
 
-        const image = document.createElement("img");
+        const placeholder = () => {
+          wrapper.replaceChildren(
+            makeElement(
+              "span",
+              "offer-placeholder",
 
-        image.alt = getMerchantName(offer);
-        image.loading = "lazy";
-        image.decoding = "async";
-        image.referrerPolicy = "no-referrer";
+              getInitials(
+                getMerchantName(offer) ||
+                getOfferTitle(offer)
+              )
+            )
+          );
+        };
 
-        if (url === getMerchantLogo(offer)) {
-          image.className = "logo-image";
+        if (!image && !logo) {
+          placeholder();
+
+          return wrapper;
         }
 
-        image.addEventListener("error", () => {
-          image.remove();
+        const img = document.createElement("img");
+
+        img.alt =
+          getMerchantName(offer) ||
+          getOfferTitle(offer);
+
+        img.loading = "lazy";
+
+        img.decoding = "async";
+
+        img.referrerPolicy = "no-referrer";
+
+        if (!image) {
+          img.className = "logo-image";
+        }
+
+        let attemptedLogo = !image;
+
+        img.addEventListener("error", () => {
+          if (
+            !attemptedLogo &&
+            logo &&
+            logo !== image
+          ) {
+            attemptedLogo = true;
+
+            img.className = "logo-image";
+
+            img.src = logo;
+
+            return;
+          }
+
+          placeholder();
         });
 
-        image.src = url;
+        img.src = image || logo;
 
-        container.append(image);
+        wrapper.append(img);
 
-        return container;
+        return wrapper;
       }
 
-      // ======================================================
-      // CATEGORIES
-      // ======================================================
+      // ====================================================
+      // CATEGORY BUILDING
+      // ====================================================
 
       function buildCategories() {
-        const map = new Map();
+        const categories = new Map();
 
         for (const offer of state.allOffers) {
-          for (const name of getCategories(offer)) {
-            const slug = slugify(name);
+          for (const category of getCategories(offer)) {
+            const key = lower(category);
 
-            if (!slug) continue;
-
-            if (!map.has(slug)) {
-              map.set(slug, {
-                name,
-                slug,
-                count: 0
-              });
+            if (!categories.has(key)) {
+              categories.set(key, category);
             }
-
-            map.get(slug).count += 1;
           }
         }
 
-        state.categories = Array.from(
-          map.values()
-        ).sort((a, b) =>
-          a.name.localeCompare(b.name)
-        );
-      }
+        state.categories = [...categories.values()]
+          .sort((a, b) => a.localeCompare(b));
 
-      function renderCategories() {
         const select = $("categorySelect");
-        const row = $("categoryRow");
 
-        select.replaceChildren();
-        row.replaceChildren();
-
-        select.add(
+        select.replaceChildren(
           new Option("All Categories", "")
         );
 
-        const options = [
-          {
-            name: "All Offers",
-            slug: "",
-            count: state.allOffers.length
-          },
+        for (const category of state.categories) {
+          select.add(
+            new Option(category, category)
+          );
+        }
 
+        if (
+          !state.categories.includes(state.category)
+        ) {
+          state.category = "";
+        }
+
+        select.value = state.category;
+
+        renderCategories();
+      }
+
+      function renderCategories() {
+        const container = $("categoryPills");
+
+        container.replaceChildren();
+
+        const categories = [
+          "",
           ...state.categories
         ];
 
-        for (const category of options) {
-          if (category.slug) {
-            select.add(
-              new Option(
-                category.name,
-                category.slug
-              )
-            );
-          }
-
+        for (const category of categories) {
           const button = makeElement(
             "button",
-            "category-chip",
-            `${category.name} (${category.count})`
+            "category-pill",
+            category || "All Offers"
           );
 
           button.type = "button";
 
-          const active =
-            state.category === category.slug &&
+          const selected =
+            state.category === category &&
             !state.quickFilter;
 
           button.classList.toggle(
             "active",
-            active
+            selected
           );
 
           button.setAttribute(
             "aria-pressed",
-            String(active)
+            String(selected)
           );
 
           button.addEventListener("click", () => {
-            state.category = category.slug;
+            if (state.loading) {
+              return;
+            }
+
+            state.category = category;
+
             state.quickFilter = "";
 
-            select.value = category.slug;
+            $("categorySelect").value = category;
+
+            renderCategories();
 
             applyFilters();
-            renderCategories();
           });
 
-          row.append(button);
+          container.append(button);
         }
 
-        select.value = state.category;
+        document.querySelectorAll(
+          "[data-quick]"
+        ).forEach(button => {
+          const selected =
+            button.dataset.quick ===
+            state.quickFilter;
+
+          button.classList.toggle(
+            "selected",
+            selected
+          );
+
+          button.setAttribute(
+            "aria-pressed",
+            String(selected)
+          );
+        });
       }
 
-      // ======================================================
-      // SEARCH AND FILTERING
-      // ======================================================
+      // ====================================================
+      // OFFER FILTERS
+      // ====================================================
 
       function offerSearchText(offer) {
         return [
           getOfferTitle(offer),
+
           getMerchantName(offer),
+
           getOfferDescription(offer),
-          getSavingsText(offer),
+
           ...getCategories(offer),
 
-          ...getLocations(offer).map(location =>
-            formatLocation(location)
+          ...getLocations(offer).map(
+            formatLocation
           )
-        ]
-          .map(lower)
-          .join(" ");
+        ].join(" ").toLowerCase();
+      }
+
+      function matchesQuickFilter(offer) {
+        const categories = getCategories(offer)
+          .join(" ")
+          .toLowerCase();
+
+        switch (state.quickFilter) {
+          case "restaurants":
+            return /restaurant|dining|food|eat|pizza|coffee|cafe|café|grocery|beverage/.test(
+              categories
+            );
+
+          case "shopping":
+            return /shopping|retail|shop|apparel|clothing|electronics|fashion|store/.test(
+              categories
+            );
+
+          case "entertainment":
+            return /entertainment|play|activity|activities|recreation|movie|theater|sports|attraction|leisure/.test(
+              categories
+            );
+
+          case "local":
+            return (
+              getLocations(offer).length > 0 &&
+              offer.national !== true
+            );
+
+          default:
+            return true;
+        }
       }
 
       function applyFilters() {
-        const query = lower(state.search);
+        const search = lower(state.search);
 
-        state.visibleOffers =
-          state.allOffers.filter(offer => {
-            const searchable =
-              offerSearchText(offer);
+        const category = lower(state.category);
 
+        state.visibleOffers = state.allOffers.filter(
+          offer => {
             if (
-              query &&
-              !searchable.includes(query)
+              search &&
+              !offerSearchText(offer).includes(search)
             ) {
               return false;
             }
 
             if (
-              state.category &&
+              category &&
               !getCategories(offer)
-                .map(slugify)
-                .includes(state.category)
+                .map(lower)
+                .includes(category)
             ) {
               return false;
             }
 
-            if (
-              state.quickFilter === "restaurants" &&
-              !/restaurant|dining|food|pizza|cafe|grill|bakery/.test(
-                searchable
-              )
-            ) {
-              return false;
-            }
-
-            if (
-              state.quickFilter === "shopping" &&
-              !/shopping|retail|store|apparel|clothing|fashion/.test(
-                searchable
-              )
-            ) {
-              return false;
-            }
-
-            if (
-              state.quickFilter === "local" &&
-              offer.local !== true &&
-              !getLocations(offer).length
-            ) {
-              return false;
-            }
-
-            return true;
-          });
+            return matchesQuickFilter(offer);
+          }
+        );
 
         state.displayCount = PAGE_SIZE;
 
         renderOffers();
       }
 
-      // ======================================================
-      // CLAIM ELIGIBILITY
-      // ======================================================
+      function applyQuickFilter(value) {
+        if (state.loading) {
+          return;
+        }
+
+        state.quickFilter =
+          state.quickFilter === value
+            ? ""
+            : value;
+
+        state.search = "";
+
+        state.category = "";
+
+        $("searchInput").value = "";
+
+        $("categorySelect").value = "";
+
+        renderCategories();
+
+        applyFilters();
+
+        $("catalogSection").scrollIntoView({
+          behavior: "smooth"
+        });
+      }
+
+      // ====================================================
+      // OFFER ELIGIBILITY
+      // ====================================================
 
       function canClaimOffer(offer) {
         const sync = getAccessSyncState();
@@ -2880,7 +3418,6 @@
           state.syncing ||
           !sync.ready ||
           !validIdentifier(id) ||
-          /^access-offer-\d+$/.test(id) ||
           state.catalog.loaded !== true ||
           state.redemption.ready !== true ||
           offer?.claimable !== true ||
@@ -2889,26 +3426,40 @@
           return false;
         }
 
-        if (
-          offer.startsAt &&
-          Date.parse(offer.startsAt) > Date.now()
-        ) {
-          return false;
+        const startsAt =
+          offer.startsAt || offer.startDate;
+
+        const expiresAt =
+          offer.expiresAt || offer.endDate;
+
+        if (startsAt) {
+          const start = Date.parse(startsAt);
+
+          if (
+            !Number.isFinite(start) ||
+            start > Date.now()
+          ) {
+            return false;
+          }
         }
 
-        if (
-          offer.expiresAt &&
-          Date.parse(offer.expiresAt) <= Date.now()
-        ) {
-          return false;
+        if (expiresAt) {
+          const expiry = Date.parse(expiresAt);
+
+          if (
+            !Number.isFinite(expiry) ||
+            expiry <= Date.now()
+          ) {
+            return false;
+          }
         }
 
         return true;
       }
 
-      // ======================================================
-      // OFFER CARDS
-      // ======================================================
+      // ====================================================
+      // DISPLAY OFFER CARDS
+      // ====================================================
 
       function renderOffers() {
         const grid = $("benefitsGrid");
@@ -2923,34 +3474,95 @@
         const count = state.visibleOffers.length;
 
         $("offerCountBadge").textContent =
-          `${count.toLocaleString()} offers`;
+          state.catalog.loaded === true
+            ? `${state.allOffers.length.toLocaleString()} offers`
+            : "Catalog unavailable";
 
         $("benefitsSubtitle").textContent =
-          `${count.toLocaleString()} matching offers`;
+          state.catalog.loaded === true
+            ? `${count.toLocaleString()} matching offers`
+            : "Your offer catalog is currently unavailable.";
 
         $("loadMoreButton").hidden =
+          state.catalog.loaded !== true ||
           state.displayCount >= count;
 
-        if (!state.catalog.loaded) {
-          grid.append(
+        if (state.catalog.loaded !== true) {
+          const empty = makeElement(
+            "div",
+            "panel empty-state"
+          );
+
+          empty.append(
             makeElement(
-              "div",
-              "panel empty-state",
-              "Your benefits catalog is currently unavailable. Check your membership status or refresh."
+              "h3",
+              "",
+              "Offers Temporarily Unavailable"
+            ),
+
+            makeElement(
+              "p",
+              "",
+              "We couldn't load your offers. Refresh the catalog or contact Card Leo support."
             )
           );
+
+          const refresh = makeElement(
+            "button",
+            "btn btn-gold",
+            "Refresh Offers"
+          );
+
+          refresh.type = "button";
+
+          refresh.addEventListener(
+            "click",
+            loadPortalBenefits
+          );
+
+          empty.append(refresh);
+
+          grid.append(empty);
 
           return;
         }
 
         if (!count) {
-          grid.append(
+          const empty = makeElement(
+            "div",
+            "panel empty-state"
+          );
+
+          empty.append(
             makeElement(
-              "div",
-              "panel empty-state",
-              "No matching benefits were found. Try another category, search or ZIP code."
+              "h3",
+              "",
+              "No Matching Offers"
+            ),
+
+            makeElement(
+              "p",
+              "",
+              "Try a different search, category or ZIP code."
             )
           );
+
+          const clear = makeElement(
+            "button",
+            "btn btn-gold",
+            "Clear Filters"
+          );
+
+          clear.type = "button";
+
+          clear.addEventListener(
+            "click",
+            clearSearch
+          );
+
+          empty.append(clear);
+
+          grid.append(empty);
 
           return;
         }
@@ -2958,13 +3570,15 @@
         const fragment =
           document.createDocumentFragment();
 
-        for (const offer of state.visibleOffers.slice(
-          0,
-          state.displayCount
-        )) {
+        for (
+          const offer of state.visibleOffers.slice(
+            0,
+            state.displayCount
+          )
+        ) {
           const card = makeElement(
             "article",
-            "panel offer-card"
+            "offer-card"
           );
 
           card.append(
@@ -2976,36 +3590,37 @@
             "offer-content"
           );
 
+          const category =
+            getCategories(offer)[0] ||
+            "Member Offer";
+
           content.append(
             makeElement(
               "div",
-              "merchant-name",
-              getMerchantName(offer)
+              "offer-category",
+              category
             )
           );
+
+          const merchant = getMerchantName(offer);
+
+          if (merchant) {
+            content.append(
+              makeElement(
+                "div",
+                "offer-merchant",
+                merchant
+              )
+            );
+          }
 
           content.append(
             makeElement(
               "h3",
-              "",
+              "offer-title",
               getOfferTitle(offer)
             )
           );
-
-          const savings = getSavingsText(offer);
-
-          if (
-            savings &&
-            savings !== getOfferTitle(offer)
-          ) {
-            content.append(
-              makeElement(
-                "strong",
-                "gold-text",
-                savings
-              )
-            );
-          }
 
           const description =
             getOfferDescription(offer);
@@ -3028,83 +3643,54 @@
               makeElement(
                 "div",
                 "offer-location",
-                `📍 ${location}`
+                location
               )
             );
           }
 
-          const badges = makeElement(
+          const footer = makeElement(
             "div",
-            "badges"
+            "offer-footer"
           );
 
-          const category =
-            getCategories(offer)[0];
+          const expiry = formatDate(
+            offer.expiresAt || offer.endDate
+          );
 
-          if (category) {
-            badges.append(
+          if (expiry) {
+            footer.append(
               makeElement(
-                "span",
-                "badge",
-                category
+                "div",
+                "offer-expiry",
+                `Expires ${expiry}`
               )
             );
           }
 
-          if (offer.online) {
-            badges.append(
-              makeElement(
-                "span",
-                "badge green",
-                "Online"
-              )
-            );
-          }
+          const offerId = getOfferId(offer);
 
-          content.append(badges);
+          const existing =
+            state.completedClaims.has(offerId);
 
-          const actions = makeElement(
-            "div",
-            "offer-actions"
+          const button = makeElement(
+            "button",
+            "btn btn-gold btn-full",
+            existing
+              ? "View Redemption"
+              : "View Offer"
           );
 
-          const details = makeElement(
-            "button",
-            "button",
-            "View Details"
-          );
+          button.type = "button";
 
-          details.type = "button";
-
-          details.addEventListener(
+          button.addEventListener(
             "click",
             () => openOfferModal(offer)
           );
 
-          actions.append(details);
+          footer.append(button);
 
-          if (canClaimOffer(offer)) {
-            const claim = makeElement(
-              "button",
-              "button button-gold",
-              state.completedClaims.has(
-                getOfferId(offer)
-              )
-                ? "View Claim"
-                : "Claim Offer"
-            );
+          content.append(footer);
 
-            claim.type = "button";
-
-            claim.addEventListener(
-              "click",
-              () => openOfferModal(offer)
-            );
-
-            actions.append(claim);
-          }
-
-          content.append(actions);
           card.append(content);
 
           fragment.append(card);
@@ -3113,35 +3699,62 @@
         grid.append(fragment);
       }
 
-      // ======================================================
-      // OFFER DETAIL MODAL
-      // ======================================================
+      // ====================================================
+      // OFFER MODAL
+      // ====================================================
 
       function closeModal() {
-        state.detailRequestId += 1;
-        state.detailVerifiedKey = "";
+        state.detailRequestId++;
+
         state.selectedOffer = null;
 
-        if ($("offerModal").open) {
-          $("offerModal").close();
+        state.detailVerifiedKey = null;
+
+        const modal = $("offerModal");
+
+        if (modal.open) {
+          modal.close();
         }
+
+        $("modalImage").replaceChildren();
+
+        $("modalInformation").replaceChildren();
+
+        $("redemptionResult").replaceChildren();
+
+        $("redemptionResult").hidden = true;
+
+        $("locationContainer").hidden = true;
+
+        $("locationSelect").replaceChildren();
+
+        $("modalClaimButton").hidden = true;
+
+        $("modalClaimButton").disabled = true;
 
         showClaimMessage("");
       }
 
       function addInformation(
-        heading,
-        message
+        title,
+        value
       ) {
-        if (!message) return;
+        if (!value) {
+          return;
+        }
 
-        const container =
-          $("modalInformation");
-
-        container.append(
-          makeElement("h3", "", heading),
-          makeElement("p", "", message)
+        const block = makeElement(
+          "section",
+          "information-block"
         );
+
+        block.append(
+          makeElement("h3", "", title),
+
+          makeElement("p", "", value)
+        );
+
+        $("modalInformation").append(block);
       }
 
       function renderOfferModal(offer) {
@@ -3150,6 +3763,10 @@
         $("modalImage").replaceChildren(
           createOfferImage(offer)
         );
+
+        $("modalCategory").textContent =
+          getCategories(offer).join(" · ") ||
+          "Exclusive Member Offer";
 
         $("modalMerchant").textContent =
           getMerchantName(offer);
@@ -3161,38 +3778,15 @@
           getOfferDescription(offer);
 
         $("modalInformation").replaceChildren();
-        $("modalBadges").replaceChildren();
-
-        const labels = [
-          ...getCategories(offer),
-          ...getRedemptionLabels(offer)
-        ];
-
-        for (const label of new Set(labels)) {
-          $("modalBadges").append(
-            makeElement(
-              "span",
-              "badge",
-              label
-            )
-          );
-        }
-
-        const savings = getSavingsText(offer);
-
-        if (
-          savings &&
-          savings !== getOfferTitle(offer)
-        ) {
-          addInformation(
-            "Member Savings",
-            savings
-          );
-        }
 
         addInformation(
-          "How to Redeem",
+          "How to Use",
           getInstructions(offer)
+        );
+
+        addInformation(
+          "Redemption Methods",
+          getRedemptionLabels(offer)
         );
 
         addInformation(
@@ -3201,178 +3795,143 @@
         );
 
         addInformation(
-          "Expiration Date",
-          formatDate(offer.expiresAt)
+          "Valid Through",
+          formatDate(
+            offer.expiresAt || offer.endDate
+          )
         );
 
         const locations = getLocations(offer);
 
+        const addresses = [
+          ...new Set(
+            locations.map(
+              formatLocation
+            ).filter(Boolean)
+          )
+        ];
+
+        if (addresses.length) {
+          addInformation(
+            "Participating Locations",
+            addresses.slice(0, 20).join("\n\n") +
+            (
+              addresses.length > 20
+                ? `\n\n${addresses.length - 20} additional locations.`
+                : ""
+            )
+          );
+        }
+
         const locationSelect =
           $("locationSelect");
 
-        locationSelect.replaceChildren();
+        locationSelect.disabled = false;
 
-        locationSelect.add(
+        locationSelect.replaceChildren(
           new Option(
-            "Select a participating location",
+            "Select a location if applicable",
             ""
           )
         );
 
-        const addresses = [];
+        const seenLocations = new Set();
 
         for (const location of locations) {
-          const address = formatLocation(location);
-
-          const label = [
-            normalizeText(location.name),
-            address
-          ].filter(Boolean).join(" — ");
-
-          if (label) {
-            addresses.push(label);
-          }
-
           const id = normalizeText(
-            location.id ||
-            location.location_key ||
-            location.locationId
+            location?.location_key ||
+            location?.locationKey ||
+            location?.locationId ||
+            location?.location_id ||
+            location?.accessLocationId ||
+            location?.id
           );
 
           if (
-            validIdentifier(id) &&
-            label
+            !validIdentifier(id) ||
+            seenLocations.has(id)
           ) {
-            locationSelect.add(
-              new Option(label, id)
-            );
+            continue;
           }
+
+          seenLocations.add(id);
+
+          locationSelect.add(
+            new Option(
+              formatLocation(location) ||
+              normalizeText(location.name) ||
+              `Location ${seenLocations.size}`,
+              id
+            )
+          );
         }
 
         $("locationContainer").hidden =
           locationSelect.options.length <= 1;
 
-        if (addresses.length) {
-          addInformation(
-            "Participating Locations",
-            addresses.join("\n\n")
-          );
+        $("modalClaimButton").hidden = true;
+
+        $("modalClaimButton").disabled = true;
+
+        $("modalClaimButton").textContent =
+          "Redeem Offer";
+
+        $("redemptionResult").hidden = true;
+
+        $("redemptionResult").replaceChildren();
+      }
+
+      async function openOfferModal(offer) {
+        if (state.loading || state.syncing) {
+          return;
         }
+
+        closeModal();
 
         const id = getOfferId(offer);
 
-        const verified =
-          state.detailVerifiedKey === id;
+        const requestId = ++state.detailRequestId;
 
-        const button = $("modalClaimButton");
+        renderOfferModal(offer);
 
-        button.hidden = false;
+        $("offerModal").showModal();
 
-        button.disabled =
-          !verified ||
-          !canClaimOffer(offer) ||
-          state.activeClaims.has(id) ||
-          state.blockedClaims.has(id) ||
-          state.completedClaims.has(id);
+        $("offerModal").scrollTop = 0;
 
-        button.textContent = "Claim Offer";
-
-        $("modalAccessButton").hidden =
-          !getAccessSyncState().ready;
-
-        if (state.activeClaims.has(id)) {
-          button.textContent = "Processing...";
-
+        if (!validIdentifier(id)) {
           showClaimMessage(
-            "Your claim is being processed."
+            "This offer does not have a verified redemption identifier."
           );
 
           return;
         }
 
-        if (state.completedClaims.has(id)) {
-          button.textContent = "Benefit Ready";
-
-          renderClaimResult(
-            state.completedClaims.get(id)
+        if (state.activeClaims.has(id)) {
+          showClaimMessage(
+            "Your redemption is being processed."
           );
 
           return;
         }
 
         if (state.blockedClaims.has(id)) {
-          button.textContent = "Check Claim Status";
-
           showClaimMessage(
-            state.blockedClaims.get(id),
+            "This redemption requires confirmation. Contact support before attempting another claim.",
             "error"
           );
 
           return;
         }
 
-        if (!verified) {
-          showClaimMessage(
-            "Loading the latest offer details..."
-          );
-
-        } else if (!getAccessSyncState().ready) {
-          showClaimMessage(
-            "Your Access membership must be confirmed before claiming this offer.",
-            "error"
-          );
-
-        } else if (!canClaimOffer(offer)) {
-          button.hidden = true;
-
-          showClaimMessage(
-            "Direct redemption is unavailable for this offer. Open Access Perks to review available redemption options."
-          );
-
-        } else {
-          showClaimMessage(
-            "Select Claim Offer when you are ready to use this benefit."
-          );
-        }
-      }
-
-      // ======================================================
-      // FETCH VERIFIED OFFER DETAILS
-      // ======================================================
-
-      async function openOfferModal(offer) {
-        const offerId = getOfferId(offer);
-
-        const requestId =
-          ++state.detailRequestId;
-
-        state.detailVerifiedKey = "";
-
-        showClaimMessage("");
-
-        if (!$("offerModal").open) {
-          $("offerModal").showModal();
-        }
-
-        renderOfferModal(offer);
-
-        if (
-          !validIdentifier(offerId) ||
-          /^access-offer-\d+$/.test(offerId)
-        ) {
-          showClaimMessage(
-            "This offer is missing a valid provider offer ID.",
-            "error"
-          );
-
-          return;
-        }
+        showClaimMessage(
+          "Verifying your offer..."
+        );
 
         try {
-          const data = await fetchJson(
+          const detail = await fetchJson(
             API.accessOffer +
             "?offer_key=" +
-            encodeURIComponent(offerId)
+            encodeURIComponent(id)
           );
 
           if (
@@ -3382,64 +3941,83 @@
             return;
           }
 
-          const details =
-            data.offer || data.benefit;
+          const verified =
+            detail.offer || detail.benefit;
 
-          if (!isObject(details)) {
+          if (
+            !isObject(verified) ||
+            getOfferId(verified) !== id
+          ) {
             throw new Error(
-              "Access did not return offer details."
+              "The selected offer could not be verified."
             );
           }
 
-          if (getOfferId(details) !== offerId) {
-            throw new Error(
-              "Access returned a different offer."
-            );
-          }
+          state.detailVerifiedKey = id;
 
-          const detailedOffer = {
-            ...offer,
-            ...details,
+          renderOfferModal(verified);
 
-            merchant: {
-              ...(offer.merchant || {}),
-              ...(details.merchant || {})
-            },
+          const existing =
+            state.completedClaims.get(id);
 
-            redemption: {
-              ...(offer.redemption || {}),
-              ...(details.redemption || {})
-            },
+          if (
+            existing &&
+            detail.access?.ready === true &&
+            getAccessSyncState().ready
+          ) {
+            renderClaimResult(existing);
 
-            locations:
-              getLocations(details).length
-                ? getLocations(details)
-                : getLocations(offer),
-
-            claimable:
-              offer.claimable === true &&
-              details.claimable !== false,
-
-            active:
-              offer.active !== false &&
-              details.active !== false
-          };
-
-          state.detailVerifiedKey = offerId;
-
-          renderOfferModal(detailedOffer);
-
-        } catch (error) {
-          if (requestId !== state.detailRequestId) {
             return;
           }
 
+          if (
+            canClaimOffer(verified) &&
+            detail.access?.directRedemptionReady === true
+          ) {
+            $("modalClaimButton").hidden = false;
+
+            $("modalClaimButton").disabled = false;
+
+            showClaimMessage(
+              "Review the terms before redeeming. Some offers can only be used once."
+            );
+
+          } else if (
+            !getAccessSyncState().ready
+          ) {
+            showClaimMessage(
+              "Complete your benefits activation to redeem eligible offers."
+            );
+
+          } else if (
+            state.redemption.ready !== true
+          ) {
+            showClaimMessage(
+              "Direct redemption is currently unavailable. You can continue browsing offers."
+            );
+
+          } else {
+            showClaimMessage(
+              "This offer is currently available for viewing only."
+            );
+          }
+
+        } catch (error) {
           if (error.status === 401) {
             redirectToLogin();
             return;
           }
 
-          $("modalClaimButton").disabled = true;
+          if (
+            requestId !== state.detailRequestId ||
+            !$("offerModal").open
+          ) {
+            return;
+          }
+
+          state.detailVerifiedKey = null;
+
+          $("modalClaimButton").hidden = true;
 
           showClaimMessage(
             error.message ||
@@ -3449,40 +4027,272 @@
         }
       }
 
-      // ======================================================
-      // DISPLAY ISSUED REDEMPTION
-      // ======================================================
+      // ====================================================
+      // PROMOTIONAL CODE
+      // ====================================================
 
-      function renderClaimResult(redemption) {
-        const result = $("claimResult");
-
-        result.replaceChildren();
-        result.hidden = false;
-        result.className = "claim-result success";
-
-        const code = normalizeText(
-          redemption.code
+      function renderPromoCode(
+        container,
+        code
+      ) {
+        container.append(
+          makeElement(
+            "div",
+            "redemption-label",
+            "Your Promotional Code"
+          )
         );
 
-        const barcode = normalizeText(
-          redemption.barcode
+        const display = makeElement(
+          "code",
+          "coupon-code",
+          code
         );
 
-        const qrCode = safeUrl(
-          redemption.qrCode,
-          true
+        container.append(display);
+
+        const copy = makeElement(
+          "button",
+          "btn btn-gold btn-full",
+          "Copy Code"
         );
 
-        const onlineUrl = safeUrl(
-          redemption.redemptionUrl
+        copy.type = "button";
+
+        copy.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(
+              code
+            );
+
+            copy.textContent = "Code Copied";
+
+            setTimeout(() => {
+              copy.textContent = "Copy Code";
+            }, 2200);
+
+          } catch {
+            const range = document.createRange();
+
+            range.selectNodeContents(display);
+
+            const selection = window.getSelection();
+
+            selection.removeAllRanges();
+
+            selection.addRange(range);
+
+            copy.textContent =
+              "Select and Copy Your Code";
+          }
+        });
+
+        container.append(copy);
+      }
+
+      // ====================================================
+      // BARCODE RENDERING
+      // ====================================================
+
+      function renderBarcode(
+        container,
+        barcode,
+        format
+      ) {
+        container.append(
+          makeElement(
+            "div",
+            "redemption-label",
+            "Your Barcode"
+          )
+        );
+
+        const formats = {
+          CODE128: "CODE128",
+          CODE39: "CODE39",
+          EAN13: "EAN13",
+          EAN8: "EAN8",
+          UPC: "UPC",
+          UPCA: "UPC",
+          ITF14: "ITF14",
+          ITF: "ITF",
+          MSI: "MSI",
+          CODABAR: "codabar"
+        };
+
+        const key = upper(format).replace(
+          /[^A-Z0-9]/g,
+          ""
         );
 
         if (
-          redemption.ready !== true ||
-          !(code || barcode || qrCode || onlineUrl)
+          typeof window.JsBarcode !== "function" ||
+          !Object.hasOwn(formats, key)
         ) {
+          container.append(
+            makeElement(
+              "p",
+              "",
+              "A scannable barcode could not be displayed. Contact support if the merchant requires one."
+            ),
+
+            makeElement(
+              "code",
+              "coupon-code",
+              barcode
+            )
+          );
+
+          return;
+        }
+
+        try {
+          const box = makeElement(
+            "div",
+            "barcode-box"
+          );
+
+          const svg = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            "svg"
+          );
+
+          window.JsBarcode(
+            svg,
+            barcode,
+            {
+              format: formats[key],
+
+              width: 2,
+
+              height: 95,
+
+              margin: 12,
+
+              displayValue: true,
+
+              background: "#ffffff",
+
+              lineColor: "#000000"
+            }
+          );
+
+          box.append(svg);
+
+          container.append(box);
+
+        } catch {
+          container.append(
+            makeElement(
+              "p",
+              "",
+              "Unable to display the scannable barcode."
+            ),
+
+            makeElement(
+              "code",
+              "coupon-code",
+              barcode
+            )
+          );
+        }
+      }
+
+      // ====================================================
+      // QR CODE RENDERING
+      // ====================================================
+
+      function renderQrCode(
+        container,
+        qrCode
+      ) {
+        container.append(
+          makeElement(
+            "div",
+            "redemption-label",
+            "Your QR Code"
+          )
+        );
+
+        if (
+          typeof window.QRCode !== "function"
+        ) {
+          container.append(
+            makeElement(
+              "p",
+              "",
+              "The QR code renderer could not load. Contact support before redeeming again."
+            )
+          );
+
+          return;
+        }
+
+        try {
+          const box = makeElement(
+            "div",
+            "qr-box"
+          );
+
+          container.append(box);
+
+          new window.QRCode(
+            box,
+            {
+              text: qrCode,
+
+              width: 220,
+
+              height: 220,
+
+              colorDark: "#000000",
+
+              colorLight: "#ffffff",
+
+              correctLevel:
+                window.QRCode.CorrectLevel.M
+            }
+          );
+
+        } catch {
+          container.append(
+            makeElement(
+              "p",
+              "",
+              "The issued QR code could not be displayed. Contact Card Leo support."
+            )
+          );
+        }
+      }
+
+      // ====================================================
+      // DISPLAY VERIFIED REDEMPTION
+      // ====================================================
+
+      function renderClaimResult(redemption) {
+        const container =
+          $("redemptionResult");
+
+        container.replaceChildren();
+
+        container.hidden = false;
+
+        $("modalClaimButton").hidden = true;
+
+        $("modalClaimButton").disabled = true;
+
+        $("locationContainer").hidden = true;
+
+        showClaimMessage("");
+
+        if (
+          !isObject(redemption) ||
+          redemption.ready !== true
+        ) {
+          container.hidden = true;
+
           showClaimMessage(
-            "Access has not returned usable redemption material.",
+            "Your redemption could not be confirmed. Contact support before trying again.",
             "error"
           );
 
@@ -3498,8 +4308,10 @@
             !Number.isFinite(expiry) ||
             expiry <= Date.now()
           ) {
+            container.hidden = true;
+
             showClaimMessage(
-              "This redemption has expired. Contact support for assistance.",
+              "This redemption has expired. Contact support if you need assistance.",
               "error"
             );
 
@@ -3507,156 +4319,58 @@
           }
         }
 
-        result.append(
-          makeElement(
-            "strong",
-            "",
-            "Your Benefit Is Ready"
-          )
+        const code = normalizeText(
+          redemption.code ||
+          redemption.promoCode ||
+          redemption.couponCode
         );
 
-        if (code) {
-          result.append(
-            makeElement(
-              "h3",
-              "",
-              "Your Promotional Code"
-            ),
+        const barcode = normalizeText(
+          redemption.barcode ||
+          redemption.barcodeValue
+        );
 
-            makeElement(
-              "code",
-              "claim-code",
-              code
-            )
+        const qrCode = normalizeText(
+          redemption.qrCode ||
+          redemption.qrCodeData
+        );
+
+        const merchantUrl = safeUrl(
+          redemption.redemptionUrl ||
+          redemption.onlineUrl,
+          true
+        );
+
+        if (
+          !code &&
+          !barcode &&
+          !qrCode &&
+          !merchantUrl
+        ) {
+          container.hidden = true;
+
+          showClaimMessage(
+            "No usable redemption information was returned. Contact support.",
+            "error"
           );
 
-          const copyButton = makeElement(
-            "button",
-            "button button-gold",
-            "Copy Code"
-          );
-
-          copyButton.type = "button";
-
-          copyButton.addEventListener(
-            "click",
-            async () => {
-              try {
-                await navigator.clipboard.writeText(
-                  code
-                );
-
-                copyButton.textContent =
-                  "Code Copied";
-
-              } catch {
-                copyButton.textContent =
-                  "Select the code to copy";
-              }
-            }
-          );
-
-          result.append(copyButton);
+          return;
         }
 
-        if (barcode) {
-          result.append(
-            makeElement(
-              "h3",
-              "",
-              "Barcode Number"
-            ),
-
-            makeElement(
-              "code",
-              "claim-code",
-              barcode
-            )
-          );
-
-          if (redemption.barcodeFormat) {
-            result.append(
-              makeElement(
-                "p",
-                "small",
-                "Format: " +
-                normalizeText(
-                  redemption.barcodeFormat
-                )
-              )
-            );
-          }
-        }
-
-        if (qrCode) {
-          const image =
-            document.createElement("img");
-
-          image.className = "qr-image";
-
-          image.alt =
-            "Your Access redemption QR code";
-
-          image.referrerPolicy = "no-referrer";
-
-          image.addEventListener("error", () => {
-            image.replaceWith(
-              makeElement(
-                "p",
-                "",
-                "The QR code could not be displayed. Contact support before claiming again."
-              )
-            );
-          });
-
-          image.src = qrCode;
-
-          result.append(
-            makeElement(
-              "h3",
-              "",
-              "Your QR Code"
-            ),
-
-            image
-          );
-        }
-
-        if (onlineUrl) {
-          const link = makeElement(
-            "a",
-            "button button-gold",
-            "Redeem Online"
-          );
-
-          link.href = onlineUrl;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.referrerPolicy = "no-referrer";
-
-          result.append(
-            makeElement(
-              "h3",
-              "",
-              "Online Redemption"
-            ),
-
-            link
-          );
-        }
+        container.append(
+          makeElement(
+            "h3",
+            "",
+            "Your Offer Is Ready"
+          )
+        );
 
         const instructions = cleanDescription(
           redemption.instructions
         );
 
         if (instructions) {
-          result.append(
-            makeElement(
-              "h3",
-              "",
-              "Redemption Instructions"
-            ),
-
+          container.append(
             makeElement(
               "p",
               "",
@@ -3665,40 +4379,136 @@
           );
         }
 
-        if (redemption.expiresAt) {
-          result.append(
+        if (code) {
+          renderPromoCode(container, code);
+        }
+
+        if (barcode) {
+          renderBarcode(
+            container,
+            barcode,
+            redemption.barcodeFormat
+          );
+        }
+
+        if (qrCode) {
+          renderQrCode(
+            container,
+            qrCode
+          );
+        }
+
+        if (merchantUrl) {
+          const merchantLink = makeElement(
+            "a",
+            "btn btn-gold btn-full",
+            "Continue to Merchant"
+          );
+
+          merchantLink.href = merchantUrl;
+
+          merchantLink.target = "_blank";
+
+          merchantLink.rel =
+            "noopener noreferrer nofollow";
+
+          container.append(merchantLink);
+
+          container.append(
             makeElement(
               "p",
-              "small",
-              "Expires: " +
-              new Date(
-                redemption.expiresAt
-              ).toLocaleString()
+              "",
+              "The merchant's website opens in a separate tab."
             )
           );
         }
+
+        if (redemption.expiresAt) {
+          const date = new Date(
+            redemption.expiresAt
+          );
+
+          container.append(
+            makeElement(
+              "p",
+              "",
+              "Expires " +
+              date.toLocaleString("en-US")
+            )
+          );
+        }
+
+        if (
+          redemption.redemptionId ||
+          redemption.id
+        ) {
+          container.append(
+            makeElement(
+              "p",
+              "",
+              "Redemption reference " +
+              normalizeText(
+                redemption.redemptionId ||
+                redemption.id
+              )
+            )
+          );
+        }
+
+        if (
+          code ||
+          barcode ||
+          qrCode
+        ) {
+          const print = makeElement(
+            "button",
+            "btn btn-dark btn-full",
+            "Print Offer"
+          );
+
+          print.type = "button";
+
+          print.addEventListener(
+            "click",
+            () => window.print()
+          );
+
+          container.append(print);
+        }
+
+        container.append(
+          makeElement(
+            "p",
+            "",
+            "Keep this page open until you have used your offer. Follow the merchant's redemption instructions."
+          )
+        );
+
+        container.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest"
+        });
       }
 
-      // ======================================================
-      // CLAIM OFFER
-      // ======================================================
+      // ====================================================
+      // DIRECT OFFER REDEMPTION
+      // ====================================================
 
       async function claimOffer() {
         const offer = state.selectedOffer;
 
-        const offerId = getOfferId(offer);
+        const id = getOfferId(offer);
 
-        const requestId =
-          state.detailRequestId;
+        const requestId = state.detailRequestId;
 
         if (
           !offer ||
-          !validIdentifier(offerId) ||
-          state.detailVerifiedKey !== offerId ||
+          !validIdentifier(id) ||
+          state.detailVerifiedKey !== id ||
           !canClaimOffer(offer)
         ) {
           showClaimMessage(
-            "This offer is not currently available for direct redemption.",
+            "This offer is unavailable for direct redemption.",
             "error"
           );
 
@@ -3706,16 +4516,16 @@
         }
 
         if (
-          state.activeClaims.has(offerId) ||
-          state.blockedClaims.has(offerId) ||
-          state.completedClaims.has(offerId)
+          state.activeClaims.has(id) ||
+          state.blockedClaims.has(id) ||
+          state.completedClaims.has(id)
         ) {
           return;
         }
 
         const payload = {
-          offerId,
-          offer_key: offerId
+          offerId: id,
+          offer_key: id
         };
 
         const locationId =
@@ -3725,33 +4535,46 @@
           !$("locationContainer").hidden &&
           locationId
         ) {
+          if (!validIdentifier(locationId)) {
+            showClaimMessage(
+              "Select a valid location.",
+              "error"
+            );
+
+            return;
+          }
+
           payload.location_id = locationId;
         }
 
-        state.activeClaims.add(offerId);
+        state.activeClaims.add(id);
 
         const button = $("modalClaimButton");
 
         button.disabled = true;
+
         button.textContent = "Processing...";
 
         $("locationSelect").disabled = true;
 
+        $("closeModalButton").disabled = true;
+
         showClaimMessage(
-          "Requesting your secure redemption..."
+          "Requesting your redemption. Please keep this window open."
         );
 
         const currentModal = () =>
           requestId === state.detailRequestId &&
-          getOfferId(state.selectedOffer) === offerId &&
+          getOfferId(state.selectedOffer) === id &&
           $("offerModal").open;
 
         try {
           const data = await fetchJson(
             API.redeemOffer,
-
             {
               method: "POST",
+
+              timeoutMs: 55000,
 
               body: JSON.stringify(payload)
             }
@@ -3759,134 +4582,98 @@
 
           const redemption = data.redemption;
 
-          if (!isObject(redemption)) {
+          if (
+            !isObject(redemption) ||
+            redemption.ready !== true ||
+            getOfferId(redemption) !== id
+          ) {
             throw new Error(
               "The redemption response was incomplete. Contact support before retrying."
             );
           }
 
-          const returnedId = normalizeText(
-            redemption.offerId ||
-            redemption.offer_key ||
-            data.offer?.id
-          );
-
-          if (returnedId !== offerId) {
+          if (
+            data.member?.id &&
+            state.member?.id &&
+            data.member.id !== state.member.id
+          ) {
             throw new Error(
-              "The returned offer could not be verified. Contact support before retrying."
-            );
-          }
-
-          const usable =
-            redemption.ready === true &&
-            Boolean(
-              normalizeText(redemption.code) ||
-              normalizeText(redemption.barcode) ||
-              safeUrl(redemption.qrCode, true) ||
-              safeUrl(redemption.redemptionUrl)
-            );
-
-          if (!usable) {
-            throw new Error(
-              "Access received the request but usable redemption material is unavailable. Contact support before retrying."
+              "Your membership session changed. Contact support to verify this redemption."
             );
           }
 
           state.completedClaims.set(
-            offerId,
+            id,
             redemption
-          );
-
-          if (currentModal()) {
-            renderClaimResult(redemption);
-
-            button.textContent = "Benefit Ready";
-            button.disabled = true;
-          }
-
-          showBanner(
-            data.history?.saved === false
-              ? "Your benefit is ready. Save your redemption information because the history record could not be confirmed."
-              : "Your benefit is ready to redeem.",
-
-            data.history?.saved === false
-              ? "warning"
-              : "success"
           );
 
           renderOffers();
 
-        } catch (error) {
-          if (error.status === 401) {
-            redirectToLogin();
-            return;
-          }
-
-          const message =
-            error.message ||
-            "Unable to complete your redemption.";
-
-          const uncertain =
-            !error.status ||
-            error.status >= 500 ||
-            error.payload?.retryAllowed === false ||
-            [
-              "ACCESS_REDEMPTION_OUTCOME_UNKNOWN",
-              "ACCESS_REDEMPTION_IN_PROGRESS",
-              "ACCESS_REDEMPTION_NOT_READY",
-              "ACCESS_REDEMPTION_IDENTITY_MISMATCH"
-            ].includes(error.code);
-
-          if (uncertain) {
-            state.blockedClaims.set(
-              offerId,
-              message
-            );
-          }
-
           if (currentModal()) {
-            showClaimMessage(message, "error");
+            renderClaimResult(redemption);
 
-            button.textContent = uncertain
-              ? "Check Claim Status"
-              : "Claim Offer";
-          }
-
-          showBanner(message, "error");
-
-        } finally {
-          state.activeClaims.delete(offerId);
-
-          if (
-            $("offerModal").open &&
-            getOfferId(state.selectedOffer) === offerId
-          ) {
-            $("locationSelect").disabled = false;
-
-            button.disabled =
-              !canClaimOffer(state.selectedOffer) ||
-              state.detailVerifiedKey !== offerId ||
-              state.completedClaims.has(offerId) ||
-              state.blockedClaims.has(offerId);
-
-            if (!currentModal()) {
-              renderOfferModal(
-                state.selectedOffer
+            if (data.history?.saved === false) {
+              showClaimMessage(
+                "Your offer was issued, but its history could not be saved. Keep this page open and contact support if needed."
               );
             }
           }
+
+        } catch (error) {
+          if (error.status === 401) {
+            redirectToLogin();
+
+            return;
+          }
+
+          const uncertain =
+            error.payload?.retryAllowed === false ||
+            !error.status ||
+            error.status >= 500 ||
+            error.code === "REQUEST_TIMEOUT";
+
+          if (uncertain) {
+            state.blockedClaims.add(id);
+          }
+
+          if (currentModal()) {
+            showClaimMessage(
+              uncertain
+                ? "Your redemption could not be confirmed. Contact Card Leo support before submitting another claim."
+                : (
+                    error.message ||
+                    "Unable to redeem this offer."
+                  ),
+              "error"
+            );
+
+            button.hidden = uncertain;
+
+            button.disabled = uncertain;
+
+            button.textContent = "Redeem Offer";
+
+            $("locationSelect").disabled =
+              uncertain;
+          }
+
+        } finally {
+          state.activeClaims.delete(id);
+
+          $("closeModalButton").disabled = false;
         }
       }
 
-      // ======================================================
-      // LOAD MEMBER PORTAL AND BENEFITS
-      // ======================================================
+      // ====================================================
+      // LOAD MEMBER AND BENEFITS CATALOG
+      // ====================================================
 
       async function loadPortalBenefits() {
         if (
           state.loading ||
           state.syncing ||
-          state.redirecting
+          state.redirecting ||
+          state.activeClaims.size > 0
         ) {
           return;
         }
@@ -3896,9 +4683,14 @@
         closeModal();
 
         $("searchButton").disabled = true;
+
+        $("clearButton").disabled = true;
+
         $("refreshButton").disabled = true;
+
         $("syncMembershipButton").disabled = true;
-        $("openAccessPerksButton").hidden = true;
+
+        $("loadMoreButton").hidden = true;
 
         $("benefitsGrid").setAttribute(
           "aria-busy",
@@ -3909,12 +4701,12 @@
           makeElement(
             "div",
             "panel empty-state",
-            "Loading official Access offers..."
+            "Loading your member offers..."
           )
         );
 
         showBanner(
-          "Loading your membership and benefits..."
+          "Loading your membership benefits..."
         );
 
         try {
@@ -3932,7 +4724,10 @@
           const data = await fetchJson(
             API.portalBenefits +
             "?" +
-            params.toString()
+            params.toString(),
+            {
+              timeoutMs: 45000
+            }
           );
 
           const member =
@@ -3952,7 +4747,9 @@
             )
           ) {
             state.completedClaims.clear();
+
             state.blockedClaims.clear();
+
             state.syncBlocked = false;
           }
 
@@ -3970,32 +4767,22 @@
             data.accessPerks ||
             {};
 
-          const loaded =
-            catalog.loaded === true;
+          state.access = access;
 
-          state.access = {
-            ...access,
+          state.catalog = {
+            ...catalog,
 
-            member_identifier:
-              access.member_identifier ||
-              access.memberIdentifier ||
-              access.member_customer_identifier ||
-              member.accessMemberIdentifier ||
-              member.access_member_identifier ||
-              "",
+            loaded: catalog.loaded === true
+          };
 
-            amt_member_status:
-              access.amt_member_status ||
-              access.amtMemberStatus ||
-              member.accessMemberStatus ||
-              member.access_member_status ||
-              access.member_status ||
-              "PENDING",
+          state.redemption = {
+            ...(isObject(data.redemption)
+              ? data.redemption
+              : {}),
 
-            amt_perks_ready:
-              access.amt_perks_ready === true ||
-              member.accessPerksReady === true ||
-              member.access_perks_ready === true
+            ready:
+              catalog.loaded === true &&
+              data.redemption?.ready === true
           };
 
           const offers = [
@@ -4007,7 +4794,7 @@
 
           const unique = new Map();
 
-          if (loaded) {
+          if (state.catalog.loaded) {
             for (const offer of offers) {
               if (
                 !isObject(offer) ||
@@ -4018,122 +4805,132 @@
 
               const id = getOfferId(offer);
 
+              if (!id) {
+                continue;
+              }
+
+              const expiry =
+                offer.expiresAt || offer.endDate;
+
               if (
-                !validIdentifier(id) ||
-                unique.has(id)
+                expiry &&
+                Date.parse(expiry) <= Date.now()
               ) {
                 continue;
               }
 
-              unique.set(id, offer);
+              if (!unique.has(id)) {
+                unique.set(id, offer);
+              }
             }
           }
 
-          state.allOffers = Array.from(
-            unique.values()
-          );
+          state.allOffers = [...unique.values()];
 
-          state.catalog = {
-            ...catalog,
-
-            loaded,
-
-            count: state.allOffers.length
-          };
-
-          state.redemption = {
-            ...(isObject(data.redemption)
-              ? data.redemption
-              : {}),
-
-            ready:
-              loaded &&
-              data.redemption?.ready === true
-          };
-
-          await refreshSyncPreview();
-
-          if (state.redirecting) return;
+          renderMember();
 
           buildCategories();
 
-          if (
-            state.category &&
-            !state.categories.some(
-              item => item.slug === state.category
-            )
-          ) {
-            state.category = "";
+          applyFilters();
+
+          renderAccessStatus();
+
+          await refreshSyncPreview();
+
+          if (state.redirecting) {
+            return;
           }
 
-          renderMember();
-          renderCategories();
+          renderAccessStatus();
 
-          if (!loaded) {
+          const sync = getAccessSyncState();
+
+          if (!state.catalog.loaded) {
             showBanner(
               normalizeText(
                 catalog.message,
-                "The Access catalog is temporarily unavailable."
+                "Your offer catalog is temporarily unavailable. Please refresh or contact Card Leo support."
               ),
-              "warning"
+              "error"
             );
 
-          } else if (catalog.hitSafetyLimit) {
+          } else if (sync.pending) {
             showBanner(
-              `${state.allOffers.length} offers loaded. Additional offers may be available through Access Perks.`,
-              "warning"
+              "Your benefits enrollment is awaiting confirmation. You can continue browsing available offers."
+            );
+
+          } else if (!sync.ready) {
+            showBanner(
+              "Your benefits need verification before you can redeem eligible offers."
+            );
+
+          } else if (
+            state.catalog.hitSafetyLimit === true
+          ) {
+            showBanner(
+              "Some offers could not be loaded. Search by ZIP code to narrow your results."
             );
 
           } else if (!state.allOffers.length) {
             showBanner(
-              "No offers were returned for this location. Try another ZIP code.",
-              "warning"
-            );
-
-          } else if (!getAccessSyncState().ready) {
-            showBanner(
-              "Your catalog is available. Membership confirmation is required before redemption.",
-              "warning"
+              "No offers were returned for your current search. Try another ZIP code."
             );
 
           } else {
-            showBanner(
-              `${state.allOffers.length.toLocaleString()} member offers loaded successfully.`,
-              "success"
-            );
+            showBanner("");
           }
 
         } catch (error) {
           if (error.status === 401) {
             redirectToLogin();
+
             return;
           }
 
-          state.member = null;
-          state.access = {};
-          state.catalog = {};
-          state.redemption = {};
-          state.syncPreview = null;
+          state.catalog = {
+            loaded: false
+          };
+
+          state.redemption = {
+            ready: false
+          };
 
           state.allOffers = [];
+
           state.visibleOffers = [];
-          state.categories = [];
+
+          state.syncPreview = null;
+
+          state.access = {};
+
+          state.member = null;
 
           state.completedClaims.clear();
 
           $("memberName").textContent =
-            "Membership unavailable";
+            "Card Leo Member";
 
           $("memberEmail").textContent = "";
-          $("memberAvatar").textContent = "CL";
-          $("memberStatus").textContent = "Unverified";
-          $("memberOfferCount").textContent = "—";
 
-          renderCategories();
+          $("memberAvatar").textContent = "CL";
+
+          $("membershipType").textContent = "—";
+
+          $("membershipBadge").textContent =
+            "Verification Required";
+
+          $("membershipBadge").className =
+            "badge warning";
+
+          buildCategories();
+
+          renderOffers();
+
+          renderAccessStatus();
 
           showBanner(
             error.message ||
-            "Unable to load your benefits.",
+            "Unable to load your membership benefits.",
             "error"
           );
 
@@ -4141,6 +4938,9 @@
           state.loading = false;
 
           $("searchButton").disabled = false;
+
+          $("clearButton").disabled = false;
+
           $("refreshButton").disabled = false;
 
           $("benefitsGrid").setAttribute(
@@ -4148,113 +4948,123 @@
             "false"
           );
 
-          if (!state.redirecting) {
-            renderAccessStatus();
-            applyFilters();
-          }
+          renderAccessStatus();
         }
       }
 
-      // ======================================================
-      // SEARCH EVENTS
-      // ======================================================
+      // ====================================================
+      // SEARCH
+      // ====================================================
 
-      function runSearch() {
+      async function runSearch(event) {
+        event?.preventDefault();
+
         if (state.loading || state.syncing) {
           return;
         }
 
-        state.search = normalizeText(
-          $("searchInput").value
-        );
+        const postalCode =
+          $("postalCodeInput").value.trim();
 
-        state.category = normalizeText(
-          $("categorySelect").value
-        );
+        if (
+          postalCode &&
+          !/^\d{5}$/.test(postalCode)
+        ) {
+          showBanner(
+            "Enter a valid five-digit ZIP code.",
+            "error"
+          );
+
+          $("postalCodeInput").focus();
+
+          return;
+        }
+
+        const changedPostalCode =
+          postalCode !== state.postalCode;
+
+        state.postalCode = postalCode;
+
+        state.search =
+          $("searchInput").value.trim();
+
+        state.category =
+          $("categorySelect").value;
 
         state.quickFilter = "";
 
-        const postalCode = normalizeText(
-          $("postalCodeInput").value
-        );
+        renderCategories();
 
-        if (postalCode !== state.postalCode) {
-          state.postalCode = postalCode;
-
-          loadPortalBenefits();
+        if (
+          changedPostalCode ||
+          !state.catalog.loaded
+        ) {
+          await loadPortalBenefits();
 
         } else {
           applyFilters();
-          renderCategories();
         }
-
-        $("catalogSection").scrollIntoView({
-          behavior: "smooth",
-          block: "start"
-        });
       }
 
-      function clearSearch() {
+      async function clearSearch() {
         if (state.loading || state.syncing) {
           return;
         }
 
         const reload =
-          Boolean(state.postalCode);
+          Boolean(state.postalCode) ||
+          !state.catalog.loaded;
 
         state.search = "";
+
         state.category = "";
+
         state.postalCode = "";
+
         state.quickFilter = "";
 
         $("searchInput").value = "";
+
         $("categorySelect").value = "";
+
         $("postalCodeInput").value = "";
 
+        renderCategories();
+
         if (reload) {
-          loadPortalBenefits();
+          await loadPortalBenefits();
+
         } else {
-          renderCategories();
           applyFilters();
         }
       }
 
-      function applyQuickFilter(value) {
-        if (state.loading) return;
-
-        state.quickFilter = value;
-        state.category = "";
-        state.search = "";
-
-        $("categorySelect").value = "";
-        $("searchInput").value = "";
-
-        renderCategories();
-        applyFilters();
-
-        $("catalogSection").scrollIntoView({
-          behavior: "smooth"
-        });
-      }
-
-      // ======================================================
-      // MEMBER LOGOUT
-      // ======================================================
+      // ====================================================
+      // LOGOUT
+      // ====================================================
 
       async function logout() {
+        if (state.activeClaims.size > 0) {
+          showClaimMessage(
+            "Please wait for your redemption request to finish."
+          );
+
+          return;
+        }
+
         const button = $("logoutButton");
 
         button.disabled = true;
+
         button.textContent = "Logging Out...";
 
         try {
           const response = await fetch(
             API.logout,
-
             {
               method: "POST",
 
-              credentials: "include",
+              credentials: "same-origin",
 
               cache: "no-store",
 
@@ -4264,17 +5074,22 @@
             }
           );
 
-          if (!response.ok) {
+          if (
+            !response.ok &&
+            response.status !== 401
+          ) {
             throw new Error(
-              "Unable to log out."
+              "Unable to sign out."
             );
           }
 
-          state.redirecting = true;
-
           state.completedClaims.clear();
+
           state.blockedClaims.clear();
-          state.activeClaims.clear();
+
+          state.member = null;
+
+          state.allOffers = [];
 
           closeModal();
 
@@ -4283,24 +5098,30 @@
           );
 
         } catch {
-          button.disabled = false;
-          button.textContent = "Logout";
-
           showBanner(
-            "Unable to log out. Please try again.",
+            "Unable to sign out. Please try again.",
             "error"
           );
+
+          button.disabled = false;
+
+          button.textContent = "Logout";
         }
       }
 
-      // ======================================================
+      // ====================================================
       // EVENT LISTENERS
-      // ======================================================
+      // ====================================================
 
       function bindEvents() {
-        $("logoutButton").addEventListener(
+        $("searchForm").addEventListener(
+          "submit",
+          runSearch
+        );
+
+        $("clearButton").addEventListener(
           "click",
-          logout
+          clearSearch
         );
 
         $("refreshButton").addEventListener(
@@ -4313,43 +5134,50 @@
           syncMembership
         );
 
-        $("searchForm").addEventListener(
-          "submit",
-          event => {
-            event.preventDefault();
-            runSearch();
-          }
-        );
-
-        $("clearButton").addEventListener(
+        $("logoutButton").addEventListener(
           "click",
-          clearSearch
-        );
-
-        $("showAllButton").addEventListener(
-          "click",
-          clearSearch
-        );
-
-        $("browseOffersButton").addEventListener(
-          "click",
-          () => {
-            $("searchSection").scrollIntoView({
-              behavior: "smooth"
-            });
-          }
+          logout
         );
 
         $("categorySelect").addEventListener(
           "change",
           () => {
+            if (state.loading) {
+              return;
+            }
+
             state.category =
               $("categorySelect").value;
 
             state.quickFilter = "";
 
             renderCategories();
+
             applyFilters();
+          }
+        );
+
+        $("searchInput").addEventListener(
+          "input",
+          () => {
+            if (state.loading) {
+              return;
+            }
+
+            state.search =
+              $("searchInput").value.trim();
+
+            applyFilters();
+          }
+        );
+
+        $("postalCodeInput").addEventListener(
+          "input",
+          event => {
+            event.target.value =
+              event.target.value
+                .replace(/\D/g, "")
+                .slice(0, 5);
           }
         );
 
@@ -4357,6 +5185,7 @@
           "click",
           () => {
             state.displayCount += PAGE_SIZE;
+
             renderOffers();
           }
         );
@@ -4372,16 +5201,50 @@
           );
         });
 
-        $("modalCloseButton").addEventListener(
+        $("closeModalButton").addEventListener(
           "click",
-          closeModal
+          () => {
+            if (state.activeClaims.size > 0) {
+              return;
+            }
+
+            closeModal();
+          }
         );
 
         $("offerModal").addEventListener(
           "cancel",
           event => {
             event.preventDefault();
+
+            if (state.activeClaims.size > 0) {
+              return;
+            }
+
             closeModal();
+          }
+        );
+
+        $("offerModal").addEventListener(
+          "click",
+          event => {
+            if (
+              event.target === $("offerModal") &&
+              state.activeClaims.size === 0
+            ) {
+              const bounds =
+                $("offerModal").getBoundingClientRect();
+
+              const outside =
+                event.clientX < bounds.left ||
+                event.clientX > bounds.right ||
+                event.clientY < bounds.top ||
+                event.clientY > bounds.bottom;
+
+              if (outside) {
+                closeModal();
+              }
+            }
           }
         );
 
@@ -4404,9 +5267,9 @@
         );
       }
 
-      // ======================================================
-      // INITIALIZE MEMBER BENEFITS
-      // ======================================================
+      // ====================================================
+      // INITIALIZE
+      // ====================================================
 
       function initialize() {
         $("currentYear").textContent =
@@ -4417,7 +5280,15 @@
         loadPortalBenefits();
       }
 
-      initialize();
+      if (document.readyState === "loading") {
+        document.addEventListener(
+          "DOMContentLoaded",
+          initialize
+        );
+
+      } else {
+        initialize();
+      }
 
     })();
   </script>

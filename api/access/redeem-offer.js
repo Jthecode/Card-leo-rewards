@@ -2,38 +2,23 @@
 // ============================================================
 // CARD LEO REWARDS
 // ACCESS DEVELOPMENT DIRECT OFFER REDEMPTION
-// FILE 4
 // ============================================================
 //
-// POST /api/access/redeem-offer
+// Requires:
 //
-// Supported Access redemption methods:
-//
-// link
-// instore
-// instore_print
-// call
-//
-// Required companion files:
-//
-// lib/access-catalog.js
 // lib/access-offers.js
+// lib/access-catalog.js
 // lib/member-entitlements.js
 // lib/supabase-admin.js
 // api/access/offer.js
 //
-// The browser sends an authenticated POST to Card Leo.
+// Browser endpoint:
 //
-// Card Leo communicates with the official Access Development
-// redemption API using the GET integration in File 1.
+// POST /api/access/redeem-offer
 //
-// Never expose permanent API credentials to the browser.
+// Never accept provider credentials or member identity
+// directly from the browser.
 //
-// ============================================================
-
-
-// ============================================================
-// IMPORTS
 // ============================================================
 
 import * as access from "../../lib/access-offers.js";
@@ -52,49 +37,42 @@ import {
 // CONFIGURATION
 // ============================================================
 
-const MAX_BODY_BYTES =
-  16 * 1024;
+const VERSION = "2027-01-02.2";
 
-const BENEFITS_PAGE =
-  "/portal/benefits.html";
+const MAX_BODY_BYTES = 16 * 1024;
 
-const OFFERS_ENDPOINT =
-  "/api/access/offers";
+const BENEFITS_PAGE = "/portal/benefits.html";
+
+const OFFERS_ENDPOINT = "/api/access/offers";
 
 const REDEMPTION_ENDPOINT =
   "/api/access/redeem-offer";
 
+const LOG_PREFIX =
+  "CARDLEO_ACCESS_REDEMPTION";
+
 
 // ============================================================
-// ACTIVE REDEMPTION REQUESTS
+// INSTANCE-LOCAL CONCURRENT REQUEST PROTECTION
 // ============================================================
 //
-// Prevent simultaneous requests for the same member and offer
-// within this running server instance.
-//
-// Cross-instance protection requires persistent database
-// coordination.
+// This protects requests handled by the same running instance.
+// Durable cross-instance protection requires database support.
 //
 // ============================================================
 
-const activeRedemptions =
-  new Set();
+const activeRedemptions = new Set();
 
 
 // ============================================================
-// OFFICIAL REDEMPTION METHODS
+// SUPPORTED METHODS
 // ============================================================
 
-const SUPPORTED_METHODS = new Set([
-
+const supported = new Set([
   "link",
-
   "instore",
-
   "instore_print",
-
   "call",
-
 ]);
 
 
@@ -103,39 +81,44 @@ const SUPPORTED_METHODS = new Set([
 // ============================================================
 
 const BLOCKED_STATUSES = new Set([
-
   "BLOCKED",
-
   "BANNED",
-
   "DISABLED",
-
   "SUSPEND",
-
   "SUSPENDED",
-
   "PAUSED",
-
   "DENIED",
-
   "REJECTED",
-
   "CLOSED",
-
   "DELETED",
-
   "FRAUD",
-
   "CANCELED",
-
   "CANCELLED",
-
   "INACTIVE",
-
   "TERMINATED",
-
   "EXPIRED",
+]);
 
+
+// ============================================================
+// ACCEPTED REQUEST FIELDS
+// ============================================================
+
+const ALLOWED_FIELDS = new Set([
+  "offer_key",
+  "offerKey",
+  "offer_id",
+  "offerId",
+  "access_offer_id",
+  "accessOfferId",
+  "id",
+  "location_key",
+  "locationKey",
+  "location_id",
+  "locationId",
+  "redemption_type",
+  "redemptionType",
+  "method",
 ]);
 
 
@@ -144,68 +127,40 @@ const BLOCKED_STATUSES = new Set([
 // ============================================================
 
 function text(value) {
-
-  return String(
-    value ?? ""
-  ).trim();
-
+  return String(value ?? "").trim();
 }
-
 
 function upper(value) {
-
-  return text(value)
-    .toUpperCase();
-
+  return text(value).toUpperCase();
 }
-
 
 function lower(value) {
-
-  return text(value)
-    .toLowerCase();
-
+  return text(value).toLowerCase();
 }
-
 
 function isObject(value) {
-
   return (
-
     value !== null &&
-
     typeof value === "object" &&
-
     !Array.isArray(value)
-
   );
-
 }
-
 
 function firstScalar(...values) {
 
   for (const value of values) {
 
     if (
-
       typeof value !== "string" &&
-
       !Number.isSafeInteger(value)
-
     ) {
-
       continue;
-
     }
 
-    const result =
-      text(value);
+    const result = text(value);
 
     if (result) {
-
       return result;
-
     }
 
   }
@@ -214,148 +169,200 @@ function firstScalar(...values) {
 
 }
 
-
-// ============================================================
-// IDENTIFIER VALIDATION
-// ============================================================
-
 function validIdentifier(value) {
 
   return (
-
     typeof value === "string" &&
-
-    /^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/
-      .test(value)
-
+    /^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(value)
   );
 
 }
 
 
 // ============================================================
-// SAFE REDEMPTION URL
+// SAFE DIAGNOSTIC CODES
+// ============================================================
+
+const KNOWN_PROVIDER_ERRORS = new Set([
+  "ACCESS_REDEMPTION_CONNECTION_FAILED",
+  "ACCESS_REDEMPTION_REDIRECT",
+  "ACCESS_REDEMPTION_UNCONFIRMED",
+  "ACCESS_REDEMPTION_NOT_READY",
+  "ACCESS_REDEMPTION_DISABLED",
+  "INVALID_REDEMPTION_JSON",
+  "INVALID_REDEMPTION_OPTIONS",
+  "INVALID_REDEMPTION_FIELD",
+  "INVALID_OFFER_KEY",
+  "METHOD_UNAVAILABLE",
+  "REDEMPTION_METHOD_MISMATCH",
+  "MISSING_REDEMPTION_DETAILS",
+  "INCOMPLETE_REDEMPTION_DETAILS",
+  "INVALID_REDEMPTION_LINK",
+  "UNSAFE_REDEMPTION_LINK",
+  "UNSAFE_REDEMPTION_DETAILS",
+  "UNSUPPORTED_REDEMPTION_METHOD",
+]);
+
+function safeErrorCode(error) {
+
+  const code = text(error?.code);
+
+  if (
+    KNOWN_PROVIDER_ERRORS.has(code) ||
+    /^ACCESS_REDEMPTION_HTTP_\d{3}$/.test(code)
+  ) {
+    return code;
+  }
+
+  if (
+    error instanceof RedemptionError &&
+    /^[A-Z0-9_]{1,100}$/.test(code)
+  ) {
+    return code;
+  }
+
+  return "UNEXPECTED_REDEMPTION_ERROR";
+
+}
+
+
+// ============================================================
+// SAFE VERCEL LOGGING
+// ============================================================
+//
+// Never log:
+//
+// API tokens
+// Member keys
+// Email addresses
+// First or last names
+// Coupon codes
+// Authenticated provider URLs
+// Raw provider responses
+//
+// ============================================================
+
+function logFailure({
+  stage,
+  error,
+  submitted,
+  environment,
+  durationMs,
+}) {
+
+  const code = safeErrorCode(error);
+
+  const match =
+    /^ACCESS_REDEMPTION_HTTP_(\d{3})$/.exec(code);
+
+  console.error(
+    `${LOG_PREFIX}_FAILED`,
+    {
+
+      version: VERSION,
+
+      stage,
+
+      environment: [
+        "stage",
+        "production",
+      ].includes(environment)
+        ? environment
+        : null,
+
+      code,
+
+      providerHttpStatus:
+        match ? Number(match[1]) : null,
+
+      submitted: Boolean(submitted),
+
+      durationMs,
+
+    }
+  );
+
+}
+
+function debug(env, stage, details = {}) {
+
+  if (
+    env.ACCESS_REDEMPTION_DIAGNOSTICS !== "true"
+  ) {
+    return;
+  }
+
+  console.info(
+    `${LOG_PREFIX}_PROGRESS`,
+    {
+
+      version: VERSION,
+      stage,
+      ...details,
+
+    }
+  );
+
+}
+
+
+// ============================================================
+// SAFE HTTPS REDEMPTION URL
 // ============================================================
 
 function safeUrl(value) {
 
   if (
-
     typeof value !== "string" ||
-
     !value.trim() ||
-
     value.length > 4096
-
   ) {
-
     return null;
-
   }
 
   try {
 
-    const url =
-      new URL(value.trim());
-
+    const url = new URL(value.trim());
 
     if (
-      url.protocol !== "https:"
-    ) {
-
-      return null;
-
-    }
-
-
-    if (
-
+      url.protocol !== "https:" ||
       url.username ||
-
       url.password
-
     ) {
-
       return null;
-
     }
-
 
     const hostname =
       url.hostname.toLowerCase();
 
-
     if (
-
       hostname === "localhost" ||
-
       hostname === "127.0.0.1" ||
-
+      hostname === "0.0.0.0" ||
       hostname === "[::1]" ||
-
-      hostname === "0.0.0.0"
-
-    ) {
-
-      return null;
-
-    }
-
-
-    // Prevent hosted Deals SSO links from being
-    // treated as direct redemption material.
-
-    if (
-
       hostname === "accessperks.com" ||
-
       hostname.endsWith(".accessperks.com")
-
     ) {
-
       return null;
-
     }
 
-
-    // Never expose API credentials or member identity
-    // through a redemption link.
-
-    const prohibitedParameters = new Set([
-
+    const prohibited = new Set([
       "access_token",
-
       "api_key",
-
       "authorization",
-
       "member_key",
-
       "first_name",
-
       "last_name",
-
       "cvt",
-
     ]);
 
+    for (const key of url.searchParams.keys()) {
 
-    if (
-
-      [...url.searchParams.keys()].some(
-
-        key => prohibitedParameters.has(
-          lower(key)
-        )
-
-      )
-
-    ) {
-
-      return null;
+      if (prohibited.has(lower(key))) {
+        return null;
+      }
 
     }
-
 
     return url.toString();
 
@@ -369,41 +376,31 @@ function safeUrl(value) {
 
 
 // ============================================================
-// CONTROLLED REDEMPTION ERROR
+// CONTROLLED ERRORS
 // ============================================================
 
 class RedemptionError extends Error {
 
   constructor(
-
     status,
-
     code,
-
     message,
-
     extra = {}
-
   ) {
 
     super(message);
 
-    this.name =
-      "RedemptionError";
+    this.name = "RedemptionError";
 
-    this.status =
-      status;
+    this.status = status;
 
-    this.code =
-      code;
+    this.code = code;
 
-    this.extra =
-      extra;
+    this.extra = extra;
 
   }
 
 }
-
 
 function stop(
   status,
@@ -413,117 +410,68 @@ function stop(
 ) {
 
   throw new RedemptionError(
-
     status,
-
     code,
-
     message,
-
     extra
-
   );
 
 }
 
 
 // ============================================================
-// SECURE JSON RESPONSE
+// JSON RESPONSE
 // ============================================================
 
-function sendJson(
-  res,
-  status,
-  payload
-) {
+function sendJson(res, status, payload) {
 
   res.statusCode = status;
 
-
   res.setHeader(
-
     "Content-Type",
-
     "application/json; charset=utf-8"
-
   );
 
-
   res.setHeader(
-
     "Cache-Control",
-
     "private, no-store, max-age=0"
-
   );
 
-
   res.setHeader(
-
     "Vercel-CDN-Cache-Control",
-
     "no-store"
-
   );
 
-
   res.setHeader(
-
     "CDN-Cache-Control",
-
     "no-store"
-
   );
 
-
   res.setHeader(
-
     "Pragma",
-
     "no-cache"
-
   );
 
-
   res.setHeader(
-
     "Vary",
-
     "Cookie, Authorization, Origin"
-
   );
 
-
   res.setHeader(
-
     "X-Content-Type-Options",
-
     "nosniff"
-
   );
-
 
   res.setHeader(
-
     "Referrer-Policy",
-
     "no-referrer"
-
   );
-
 
   return res.end(
-
     JSON.stringify(payload)
-
   );
 
 }
-
-
-// ============================================================
-// ERROR RESPONSE
-// ============================================================
 
 function fail(
   res,
@@ -534,190 +482,122 @@ function fail(
 ) {
 
   return sendJson(
-
     res,
-
     status,
-
     {
 
-      success:
-        false,
+      success: false,
 
-      ok:
-        false,
+      ok: false,
 
       code,
 
-      error:
-        code,
+      error: code,
 
       message,
 
-      redemption:
-        null,
+      redemption: null,
 
-      benefitsPage:
-        BENEFITS_PAGE,
+      retryAllowed: false,
+
+      benefitsPage: BENEFITS_PAGE,
 
       links: {
-
-        benefits:
-          BENEFITS_PAGE,
-
-        offers:
-          OFFERS_ENDPOINT,
-
+        benefits: BENEFITS_PAGE,
+        offers: OFFERS_ENDPOINT,
       },
 
       ...extra,
 
     }
-
   );
 
 }
 
 
 // ============================================================
-// VERIFY REQUEST ORIGIN
+// BROWSER ORIGIN PROTECTION
 // ============================================================
 
-function allowedBrowserOrigin(
-  req,
-  env
-) {
+function allowedBrowserOrigin(req, env) {
 
   const origin =
     text(req.headers?.origin);
 
-
   const fetchSite =
-    lower(
-      req.headers?.["sec-fetch-site"]
-    );
+    lower(req.headers?.["sec-fetch-site"]);
 
-
-  if (
-    fetchSite === "cross-site"
-  ) {
-
+  if (fetchSite === "cross-site") {
     return false;
-
   }
 
-
   const allowed = new Set([
-
     "https://cardleorewards.com",
-
     "https://www.cardleorewards.com",
-
   ]);
 
-
   const configuredOrigins = [
-
     env.SITE_URL,
-
     env.APP_URL,
-
     env.PUBLIC_SITE_URL,
-
     env.CARDLEO_SITE_URL,
-
   ];
-
 
   for (const value of configuredOrigins) {
 
     if (!value) {
-
       continue;
-
     }
 
     try {
 
-      const url =
-        new URL(value);
+      const url = new URL(value);
 
       if (
-
         url.protocol === "https:" &&
-
         !url.username &&
-
         !url.password
-
       ) {
-
-        allowed.add(
-          url.origin
-        );
-
+        allowed.add(url.origin);
       }
 
     } catch {
 
-      // Ignore invalid optional origins.
+      // Ignore invalid configured origins.
 
     }
 
   }
 
-
-  // Local development only.
-
   if (
-
     env.VERCEL_ENV !== "production" &&
-
     env.NODE_ENV !== "production"
-
   ) {
 
-    allowed.add(
-      "http://localhost:3000"
-    );
+    allowed.add("http://localhost:3000");
 
-    allowed.add(
-      "http://127.0.0.1:3000"
-    );
+    allowed.add("http://127.0.0.1:3000");
 
   }
-
 
   if (!origin) {
 
     return (
-
       !req.headers?.cookie &&
-
       /^Bearer\s+\S+$/i.test(
-
-        text(
-          req.headers?.authorization
-        )
-
+        text(req.headers?.authorization)
       )
-
     );
 
   }
 
-
   try {
 
-    const parsed =
-      new URL(origin);
+    const parsed = new URL(origin);
 
     return (
-
       origin === parsed.origin &&
-
       allowed.has(parsed.origin)
-
     );
 
   } catch {
@@ -730,115 +610,71 @@ function allowedBrowserOrigin(
 
 
 // ============================================================
-// READ AND VALIDATE REQUEST BODY
+// REQUEST BODY VALIDATION
 // ============================================================
 
 function readBody(req) {
 
-  const contentType = lower(
+  const contentType =
+    lower(req.headers?.["content-type"])
+      .split(";")[0]
+      .trim();
 
-    req.headers?.["content-type"]
-
-  )
-
-    .split(";")[0]
-
-    .trim();
-
-
-  if (
-    contentType !== "application/json"
-  ) {
+  if (contentType !== "application/json") {
 
     stop(
-
       415,
-
       "JSON_REQUIRED",
-
       "Send the redemption request as JSON."
-
     );
 
   }
 
+  const contentLength =
+    Number(req.headers?.["content-length"] || 0);
 
-  const contentLength = Number(
-
-    req.headers?.["content-length"] || 0
-
-  );
-
-
-  if (
-    contentLength > MAX_BODY_BYTES
-  ) {
+  if (contentLength > MAX_BODY_BYTES) {
 
     stop(
-
       413,
-
       "REQUEST_TOO_LARGE",
-
       "The redemption request is too large."
-
     );
 
   }
-
 
   let body = req.body;
 
-
   if (Buffer.isBuffer(body)) {
 
-    if (
-      body.length > MAX_BODY_BYTES
-    ) {
+    if (body.length > MAX_BODY_BYTES) {
 
       stop(
-
         413,
-
         "REQUEST_TOO_LARGE",
-
         "The redemption request is too large."
-
       );
 
     }
 
-    body =
-      body.toString("utf8");
+    body = body.toString("utf8");
 
   }
 
-
-  if (
-    typeof body === "string"
-  ) {
+  if (typeof body === "string") {
 
     if (
-
-      Buffer.byteLength(
-        body,
-        "utf8"
-      ) > MAX_BODY_BYTES
-
+      Buffer.byteLength(body, "utf8") >
+      MAX_BODY_BYTES
     ) {
 
       stop(
-
         413,
-
         "REQUEST_TOO_LARGE",
-
         "The redemption request is too large."
-
       );
 
     }
-
 
     try {
 
@@ -847,59 +683,53 @@ function readBody(req) {
     } catch {
 
       stop(
-
         400,
-
         "INVALID_JSON",
-
         "The request contains invalid JSON."
-
       );
 
     }
 
   }
 
-
   if (!isObject(body)) {
 
     stop(
-
       400,
-
       "INVALID_REQUEST",
-
       "Select an offer to redeem."
-
     );
 
   }
 
-
   if (
-
     Buffer.byteLength(
-
       JSON.stringify(body),
-
       "utf8"
-
     ) > MAX_BODY_BYTES
-
   ) {
 
     stop(
-
       413,
-
       "REQUEST_TOO_LARGE",
-
       "The redemption request is too large."
-
     );
 
   }
 
+  for (const key of Object.keys(body)) {
+
+    if (!ALLOWED_FIELDS.has(key)) {
+
+      stop(
+        400,
+        "UNSUPPORTED_REDEMPTION_FIELD",
+        "The request contains an unsupported field."
+      );
+
+    }
+
+  }
 
   return body;
 
@@ -907,339 +737,166 @@ function readBody(req) {
 
 
 // ============================================================
-// RESOLVE REQUEST IDENTIFIER
+// VALIDATE OFFER AND LOCATION IDENTIFIERS
 // ============================================================
 
-function resolveRequestIdentifier(
+function resolveIdentifier(
   values,
   required,
   label
 ) {
 
   const supplied = values.filter(
-
     value =>
-
       value !== undefined &&
-
       value !== null
-
   );
-
 
   if (!supplied.length) {
 
     if (!required) {
-
       return null;
-
     }
 
     stop(
-
       400,
-
       "ACCESS_IDENTIFIER_REQUIRED",
-
       `A valid ${label} is required.`
-
     );
 
   }
 
-
   if (
-
     supplied.some(
-
       value =>
-
         typeof value !== "string" &&
-
         !Number.isSafeInteger(value)
-
     )
-
   ) {
 
     stop(
-
       400,
-
       "ACCESS_IDENTIFIER_INVALID",
-
       `The ${label} is invalid.`
-
     );
 
   }
-
 
   const unique = [
-
-    ...new Set(
-
-      supplied.map(text)
-
-    ),
-
+    ...new Set(supplied.map(text)),
   ];
 
-
   if (
-
     unique.length !== 1 ||
-
     !validIdentifier(unique[0])
-
   ) {
 
     stop(
-
       400,
-
       "ACCESS_IDENTIFIER_INVALID",
-
       `The ${label} is invalid or inconsistent.`
-
     );
 
   }
-
 
   return unique[0];
 
 }
 
-
-// ============================================================
-// RESOLVE OFFER IDENTIFIER
-// ============================================================
-
 function getOfferId(body) {
 
-  const offerId =
-    resolveRequestIdentifier(
+  const offerId = resolveIdentifier(
+    [
+      body.offer_key,
+      body.offerKey,
+      body.offer_id,
+      body.offerId,
+      body.access_offer_id,
+      body.accessOfferId,
+      body.id,
+    ],
+    true,
+    "offer identifier"
+  );
 
-      [
-
-        body.offer_key,
-
-        body.offerKey,
-
-        body.offer_id,
-
-        body.offerId,
-
-        body.access_offer_id,
-
-        body.accessOfferId,
-
-        body.id,
-
-      ],
-
-      true,
-
-      "offer identifier"
-
-    );
-
-
-  if (
-
-    /^access-offer-\d+$/i.test(offerId)
-
-  ) {
+  if (/^access-offer-\d+$/i.test(offerId)) {
 
     stop(
-
       400,
-
       "ACCESS_OFFER_ID_INVALID",
-
       "Select an offer with a verified Access identifier."
-
     );
 
   }
-
 
   return offerId;
 
 }
 
-
-// ============================================================
-// RESOLVE PARTICIPATING LOCATION
-// ============================================================
-
 function getLocationId(body) {
 
-  return resolveRequestIdentifier(
-
+  return resolveIdentifier(
     [
-
       body.location_key,
-
       body.locationKey,
-
       body.location_id,
-
       body.locationId,
-
     ],
-
     false,
-
     "location identifier"
-
   );
 
 }
 
 
 // ============================================================
-// ALLOWED BROWSER REQUEST FIELDS
-// ============================================================
-//
-// The browser cannot submit a different member identity,
-// provider token, member name or provider endpoint.
-//
-// ============================================================
-
-function validateRequestFields(body) {
-
-  const allowed = new Set([
-
-    "offer_key",
-
-    "offerKey",
-
-    "offer_id",
-
-    "offerId",
-
-    "access_offer_id",
-
-    "accessOfferId",
-
-    "id",
-
-    "location_key",
-
-    "locationKey",
-
-    "location_id",
-
-    "locationId",
-
-    "redemption_type",
-
-    "redemptionType",
-
-    "method",
-
-  ]);
-
-
-  for (const field of Object.keys(body)) {
-
-    if (!allowed.has(field)) {
-
-      stop(
-
-        400,
-
-        "UNSUPPORTED_REDEMPTION_FIELD",
-
-        "The request contains an unsupported field."
-
-      );
-
-    }
-
-  }
-
-}
-
-
-// ============================================================
-// NORMALIZE OFFICIAL REDEMPTION METHOD
+// REDEMPTION METHOD NORMALIZATION
 // ============================================================
 
 function normalizeMethod(value) {
 
-  const method = lower(value)
-
-    .replace(/[\s-]+/g, "_");
-
+  const method =
+    lower(value).replace(/[\s-]+/g, "_");
 
   const aliases = {
 
-    link:
-      "link",
+    link: "link",
 
-    online:
-      "link",
+    online: "link",
 
-    online_link:
-      "link",
+    online_link: "link",
 
-    online_url:
-      "link",
+    online_url: "link",
 
-    onlinelink:
-      "link",
+    onlinelink: "link",
 
-    onlineurl:
-      "link",
+    onlineurl: "link",
 
-    instore:
-      "instore",
+    instore: "instore",
 
-    in_store:
-      "instore",
+    in_store: "instore",
 
-    instore_show:
-      "instore",
+    instore_show: "instore",
 
-    instore_print:
-      "instore_print",
+    instore_print: "instore_print",
 
-    in_store_print:
-      "instore_print",
+    in_store_print: "instore_print",
 
-    print:
-      "instore_print",
+    print: "instore_print",
 
-    call:
-      "call",
+    call: "call",
 
-    phone:
-      "call",
+    phone: "call",
 
-    phone_call:
-      "call",
+    phone_call: "call",
 
   };
 
-
-  return Object.hasOwn(
-    aliases,
-    method
-  )
-
+  return Object.hasOwn(aliases, method)
     ? aliases[method]
-
     : null;
 
 }
-
-
-// ============================================================
-// GET REQUESTED REDEMPTION TYPE
-// ============================================================
 
 function getRequestedType(body) {
 
@@ -1252,78 +909,45 @@ function getRequestedType(body) {
     body.method,
 
   ].filter(
-
     value =>
-
       value !== undefined &&
-
       value !== null
-
   );
 
-
   if (!supplied.length) {
-
     return null;
-
   }
 
-
   if (
-
     supplied.some(
-
-      value =>
-        typeof value !== "string"
-
+      value => typeof value !== "string"
     )
-
   ) {
 
     stop(
-
       400,
-
       "INVALID_REDEMPTION_TYPE",
-
       "Select a valid redemption method."
-
     );
 
   }
-
 
   const methods = [
-
-    ...new Set(
-
-      supplied.map(normalizeMethod)
-
-    ),
-
+    ...new Set(supplied.map(normalizeMethod)),
   ];
 
-
   if (
-
     methods.length !== 1 ||
-
-    !SUPPORTED_METHODS.has(methods[0])
-
+    !supported.has(methods[0])
   ) {
 
     stop(
-
       400,
-
       "INVALID_REDEMPTION_TYPE",
-
       "Select a supported redemption method."
-
     );
 
   }
-
 
   return methods[0];
 
@@ -1335,126 +959,67 @@ function getRequestedType(body) {
 // ============================================================
 
 async function authenticateMember({
-
   req,
-
   authenticate,
-
   getClient,
-
 }) {
 
   let context;
 
-
   try {
 
-    context =
-      await authenticate(req);
+    context = await authenticate(req);
 
   } catch (error) {
 
-
-    if (
-      Number(error?.status) === 401
-    ) {
+    if (Number(error?.status) === 401) {
 
       stop(
-
         401,
-
         "AUTHENTICATION_REQUIRED",
-
         "Please sign in to redeem this offer."
-
       );
 
     }
 
-
-    if (
-      Number(error?.status) === 403
-    ) {
+    if (Number(error?.status) === 403) {
 
       stop(
-
         403,
-
         "CARDLEO_MEMBERSHIP_NOT_ELIGIBLE",
-
         "Your membership is not eligible for redemption."
-
       );
 
     }
 
-
     stop(
-
       503,
-
       "MEMBER_ACCESS_UNAVAILABLE",
-
       "Unable to verify your membership."
-
     );
 
   }
 
+  const identity = context?.member;
 
-  // ==========================================================
-  // VERIFIED MEMBER AND ENTITLEMENTS
-  // ==========================================================
+  const entitlements = context?.entitlements;
 
-  const identity =
-    context?.member;
-
-
-  const entitlements =
-    context?.entitlements;
-
-
-  if (
-
-    !identity?.id ||
-
-    !entitlements
-
-  ) {
+  if (!identity?.id || !entitlements) {
 
     stop(
-
       401,
-
       "AUTHENTICATION_REQUIRED",
-
       "Please sign in to redeem this offer."
-
     );
 
   }
 
-
-  const type = lower(
-
-    entitlements.membershipType
-
-  );
-
-
-  // ==========================================================
-  // VERIFY REGULAR AND FOUNDER MEMBERSHIPS
-  // ==========================================================
+  const type =
+    lower(entitlements.membershipType);
 
   if (
 
-    ![
-
-      "regular",
-
-      "founder",
-
-    ].includes(type) ||
+    !["regular", "founder"].includes(type) ||
 
     entitlements.membershipActive !== true ||
 
@@ -1465,148 +1030,84 @@ async function authenticateMember({
   ) {
 
     stop(
-
       403,
-
       "CARDLEO_MEMBERSHIP_NOT_ELIGIBLE",
-
       "An active membership is required."
-
     );
 
   }
 
-
   if (
-
     type === "founder" &&
-
     entitlements.isLifetimeFounder !== true
-
   ) {
 
     stop(
-
       403,
-
       "FOUNDER_MEMBERSHIP_NOT_ACTIVE",
-
       "An active Founder membership is required."
-
     );
 
   }
 
 
   // ==========================================================
-  // LOAD CURRENT MEMBER FROM SUPABASE
+  // VERIFY CURRENT SUPABASE MEMBERSHIP RECORD
   // ==========================================================
 
-  const client =
-    await getClient();
-
+  const client = await getClient();
 
   const {
-
     data: member,
-
     error,
-
   } = await client
-
     .from("signups")
-
     .select("*")
-
-    .eq(
-
-      "id",
-
-      identity.id
-
-    )
-
+    .eq("id", identity.id)
     .maybeSingle();
 
-
   if (
-
     error ||
-
     !member ||
-
     member.id !== identity.id
-
   ) {
 
     stop(
-
       503,
-
       "MEMBER_ACCESS_UNAVAILABLE",
-
       "Unable to load your membership."
-
     );
 
   }
 
-
-  // ==========================================================
-  // VERIFY MEMBERSHIP SNAPSHOT
-  // ==========================================================
-
   const protectedFields = [
-
     "status",
-
     "payment_status",
-
     "membership_status",
-
     "approval_status",
-
     "account_status",
-
     "access_member_status",
-
     "access_member_identifier",
-
     "member_customer_identifier",
-
     "access_member_key",
-
     "access_perks_ready",
-
     "access_sync_error",
-
   ];
-
 
   for (const field of protectedFields) {
 
     if (
-
       membershipFieldChanged(
-
         identity,
-
         member,
-
         field
-
       )
-
     ) {
 
       stop(
-
         409,
-
         "MEMBER_SNAPSHOT_CHANGED",
-
         "Your membership changed. Refresh your benefits."
-
       );
 
     }
@@ -1618,137 +1119,85 @@ async function authenticateMember({
   // VERIFY ACCESS MEMBERSHIP STATUS
   // ==========================================================
 
-  const status = upper(
-
-    member.access_member_status
-
-  );
-
+  const status =
+    upper(member.access_member_status);
 
   if (
 
     BLOCKED_STATUSES.has(status) ||
 
     BLOCKED_STATUSES.has(
-
       upper(member.account_status)
-
     ) ||
 
     BLOCKED_STATUSES.has(
-
       upper(member.membership_status)
-
     )
 
   ) {
 
     stop(
-
       403,
-
       "ACCESS_MEMBER_SUSPENDED",
-
       "Your benefits membership is inactive."
-
     );
 
   }
-
 
   if (status !== "OPEN") {
 
     stop(
-
       403,
-
       "ACCESS_MEMBER_NOT_OPEN",
-
       "Your Access membership requires confirmation."
-
     );
 
   }
 
-
-  if (
-    member.access_perks_ready !== true
-  ) {
+  if (member.access_perks_ready !== true) {
 
     stop(
-
       403,
-
       "ACCESS_PERKS_NOT_READY",
-
       "Your benefits are still being activated."
-
     );
 
   }
 
-
-  if (
-    text(member.access_sync_error)
-  ) {
+  if (text(member.access_sync_error)) {
 
     stop(
-
       409,
-
       "ACCESS_MEMBER_SYNC_REQUIRED",
-
       "Your benefits membership requires synchronization."
-
     );
 
   }
 
 
   // ==========================================================
-  // VERIFY PERMANENT ACCESS IDENTIFIER
+  // RESOLVE VERIFIED MEMBER IDENTITY
   // ==========================================================
 
-  const customerIdentifier =
-    firstScalar(
-
-      member.access_member_identifier,
-
-      member.member_customer_identifier,
-
-      member.accessMemberIdentifier,
-
-      member.memberCustomerIdentifier
-
-    );
-
+  const customerIdentifier = firstScalar(
+    member.access_member_identifier,
+    member.member_customer_identifier,
+    member.accessMemberIdentifier,
+    member.memberCustomerIdentifier
+  );
 
   const memberKey =
-    access.resolveAccessOffersMemberKey(
-      member
-    );
+    access.resolveAccessOffersMemberKey(member);
 
-
-  if (
-
-    !customerIdentifier ||
-
-    !memberKey
-
-  ) {
+  if (!customerIdentifier || !memberKey) {
 
     stop(
-
       403,
-
       "ACCESS_MEMBER_IDENTIFIER_MISSING",
-
       "Your Access membership identity is unavailable."
-
     );
 
   }
-
 
   if (
 
@@ -1761,29 +1210,16 @@ async function authenticateMember({
   ) {
 
     stop(
-
       409,
-
       "ACCESS_MEMBER_IDENTIFIER_MISMATCH",
-
       "Your Access membership identity requires verification."
-
     );
 
   }
 
+  const firstName = text(member.first_name);
 
-  // ==========================================================
-  // REQUIRED ACCESS DEVELOPMENT MEMBER NAMES
-  // ==========================================================
-
-  const firstName =
-    text(member.first_name);
-
-
-  const lastName =
-    text(member.last_name);
-
+  const lastName = text(member.last_name);
 
   if (
 
@@ -1802,17 +1238,12 @@ async function authenticateMember({
   ) {
 
     stop(
-
       409,
-
       "ACCESS_MEMBER_NAME_REQUIRED",
-
-      "Please update your first and last name before redeeming an offer."
-
+      "Please update your first and last name before redeeming."
     );
 
   }
-
 
   return {
 
@@ -1834,75 +1265,49 @@ async function authenticateMember({
 
 
 // ============================================================
-// VERIFY OFFER THROUGH FILE 3
-// ============================================================
-//
-// Reuses the existing individual offer handler.
-//
-// Only offers belonging to the authenticated member's
-// verified catalog are eligible for redemption.
-//
+// REVERIFY SELECTED OFFER USING EXISTING OFFER API
 // ============================================================
 
 async function findMemberOffer({
-
   req,
-
   context,
-
   offerId,
-
   getClient,
-
   requestAccess,
-
   env,
-
 }) {
 
-  const handler =
-    createAccessOfferHandler({
+  const handler = createAccessOfferHandler({
 
-      authenticate:
-        async () => context,
+    authenticate: async () => context,
 
-      getClient,
+    getClient,
 
-      requestAccess,
+    requestAccess,
 
-      env,
+    env,
 
-    });
-
+  });
 
   const internalRequest = {
 
-    method:
-      "GET",
+    method: "GET",
 
     headers: {
-
       ...req.headers,
-
     },
 
     query: {
-
-      offer_key:
-        offerId,
-
+      offer_key: offerId,
     },
 
   };
 
-
   let responseBody = null;
-
 
   const internalResponse = {
 
-    statusCode:
-      200,
+    statusCode: 200,
 
     setHeader() {},
 
@@ -1910,10 +1315,7 @@ async function findMemberOffer({
 
       try {
 
-        responseBody =
-          JSON.parse(
-            String(value)
-          );
+        responseBody = JSON.parse(String(value));
 
       } catch {
 
@@ -1925,15 +1327,10 @@ async function findMemberOffer({
 
   };
 
-
   await handler(
-
     internalRequest,
-
     internalResponse
-
   );
-
 
   if (
 
@@ -1946,56 +1343,30 @@ async function findMemberOffer({
   ) {
 
     const status = [
-
       400,
-
       401,
-
       403,
-
       404,
-
       409,
-
       429,
-
       502,
-
       503,
-
       504,
-
-    ].includes(
-      internalResponse.statusCode
-    )
+    ].includes(internalResponse.statusCode)
 
       ? internalResponse.statusCode
 
       : 503;
 
-
     stop(
-
       status,
-
-      responseBody?.code ||
-        "ACCESS_OFFER_VERIFICATION_FAILED",
-
-      responseBody?.message ||
-        "Unable to verify this offer."
-
+      "ACCESS_OFFER_VERIFICATION_FAILED",
+      "Unable to verify this offer. Refresh your benefits."
     );
 
   }
 
-
-  const offer =
-    responseBody.offer;
-
-
-  // ==========================================================
-  // VERIFY EXACT OFFER IDENTITY
-  // ==========================================================
+  const offer = responseBody.offer;
 
   if (
 
@@ -2006,21 +1377,12 @@ async function findMemberOffer({
   ) {
 
     stop(
-
       409,
-
       "ACCESS_OFFER_ID_MISMATCH",
-
       "The selected offer could not be verified."
-
     );
 
   }
-
-
-  // ==========================================================
-  // VERIFY DIRECT REDEMPTION READINESS
-  // ==========================================================
 
   if (
 
@@ -2033,17 +1395,12 @@ async function findMemberOffer({
   ) {
 
     stop(
-
       403,
-
       "ACCESS_OFFER_NOT_CLAIMABLE",
-
       "This offer is unavailable for direct redemption."
-
     );
 
   }
-
 
   return offer;
 
@@ -2051,95 +1408,61 @@ async function findMemberOffer({
 
 
 // ============================================================
-// VERIFY OFFER DATES AND ACTIVE STATUS
+// OFFER VALIDITY
 // ============================================================
 
 function validateOffer(offer) {
 
-  const now =
-    Date.now();
+  const now = Date.now();
 
-
-  if (
-    offer.active === false
-  ) {
+  if (offer.active === false) {
 
     stop(
-
       410,
-
       "ACCESS_OFFER_INACTIVE",
-
       "This offer is no longer active."
-
     );
 
   }
 
-
   const startsAt =
-
-    offer.startsAt ||
-
-    offer.startDate;
-
+    offer.startsAt || offer.startDate;
 
   const expiresAt =
-
-    offer.expiresAt ||
-
-    offer.endDate;
-
+    offer.expiresAt || offer.endDate;
 
   if (startsAt) {
 
-    const start =
-      Date.parse(startsAt);
+    const start = Date.parse(startsAt);
 
     if (
-
       !Number.isFinite(start) ||
-
       start > now
-
     ) {
 
       stop(
-
         409,
-
         "ACCESS_OFFER_NOT_STARTED",
-
         "This offer is not currently available."
-
       );
 
     }
 
   }
 
-
   if (expiresAt) {
 
-    const expiry =
-      Date.parse(expiresAt);
+    const expiry = Date.parse(expiresAt);
 
     if (
-
       !Number.isFinite(expiry) ||
-
       expiry <= now
-
     ) {
 
       stop(
-
         410,
-
         "ACCESS_OFFER_EXPIRED",
-
         "This offer has expired."
-
       );
 
     }
@@ -2150,7 +1473,7 @@ function validateOffer(offer) {
 
 
 // ============================================================
-// VERIFY PARTICIPATING LOCATION
+// PARTICIPATING LOCATION VERIFICATION
 // ============================================================
 
 function validateLocation(
@@ -2160,65 +1483,57 @@ function validateLocation(
 
   if (!locationId) {
 
-    return;
+    if (
+      offer.locationRequired === true ||
+      offer.requiresLocation === true
+    ) {
 
-  }
-
-
-  const locations =
-    Array.isArray(offer.locations)
-
-      ? offer.locations
-
-      : [];
-
-
-  const valid = locations.some(
-
-    location => {
-
-      const identifiers = [
-
-        location.id,
-
-        location.locationId,
-
-        location.location_id,
-
-        location.locationKey,
-
-        location.location_key,
-
-        location.accessLocationId,
-
-      ];
-
-
-      return identifiers.some(
-
-        id =>
-
-          id != null &&
-
-          text(id) === locationId
-
+      stop(
+        400,
+        "ACCESS_LOCATION_REQUIRED",
+        "Select a participating location."
       );
 
     }
 
-  );
+    return;
 
+  }
+
+  const locations =
+    Array.isArray(offer.locations)
+      ? offer.locations
+      : [];
+
+  const valid = locations.some(location => {
+
+    if (!isObject(location)) {
+      return false;
+    }
+
+    const identifiers = [
+      location.id,
+      location.locationId,
+      location.location_id,
+      location.locationKey,
+      location.location_key,
+      location.accessLocationId,
+    ];
+
+    return identifiers.some(
+      id =>
+        id != null &&
+        text(id) === locationId
+    );
+
+  });
 
   if (!valid) {
 
     stop(
-
       400,
-
       "ACCESS_LOCATION_INVALID",
-
       "Select a participating location for this offer."
-
     );
 
   }
@@ -2227,7 +1542,7 @@ function validateLocation(
 
 
 // ============================================================
-// VERIFY SHARED ACCESS REDEMPTION CONFIGURATION
+// VERIFY REDEMPTION CONFIGURATION
 // ============================================================
 
 function verifyRedemptionConfiguration(
@@ -2235,85 +1550,57 @@ function verifyRedemptionConfiguration(
   env
 ) {
 
-  if (
-
-    env.ACCESS_REDEMPTION_ENABLED !==
-      "true"
-
-  ) {
+  if (env.ACCESS_REDEMPTION_ENABLED !== "true") {
 
     stop(
-
       503,
-
       "ACCESS_REDEMPTION_DISABLED",
-
       "Direct redemption is currently unavailable."
-
     );
 
   }
 
+  const requiredFunctions = [
+    "getRedemptionStatus",
+    "listRedemptionMethods",
+    "checkOfferUses",
+    "redeemAccessOffer",
+  ];
 
-  if (
+  for (const name of requiredFunctions) {
 
-    typeof service.getRedemptionStatus !==
-      "function" ||
+    if (typeof service[name] !== "function") {
 
-    typeof service.listRedemptionMethods !==
-      "function" ||
+      stop(
+        503,
+        "ACCESS_REDEMPTION_CONFIGURATION_REQUIRED",
+        "Direct redemption requires configuration review."
+      );
 
-    typeof service.checkOfferUses !==
-      "function" ||
-
-    typeof service.redeemAccessOffer !==
-      "function"
-
-  ) {
-
-    stop(
-
-      503,
-
-      "ACCESS_REDEMPTION_CONFIGURATION_REQUIRED",
-
-      "Direct redemption requires configuration review."
-
-    );
+    }
 
   }
 
-
-  const status =
-    service.getRedemptionStatus();
-
+  const status = service.getRedemptionStatus();
 
   if (
 
     status?.ready !== true ||
 
     ![
-
       "stage",
-
       "production",
-
     ].includes(status.environment)
 
   ) {
 
     stop(
-
       503,
-
       "ACCESS_REDEMPTION_NOT_READY",
-
       "Direct redemption is temporarily unavailable."
-
     );
 
   }
-
 
   if (
 
@@ -2324,17 +1611,12 @@ function verifyRedemptionConfiguration(
   ) {
 
     stop(
-
       503,
-
       "ACCESS_REDEMPTION_ENVIRONMENT_INVALID",
-
       "The redemption environment is unavailable."
-
     );
 
   }
-
 
   return status;
 
@@ -2342,540 +1624,272 @@ function verifyRedemptionConfiguration(
 
 
 // ============================================================
-// GET AVAILABLE REDEMPTION METHODS
-// ============================================================
-//
-// Official provider request through File 1:
-//
-// GET /v1/redeem/:offer_key
-//
-// This request retrieves available redemption methods.
-//
+// DETERMINE AVAILABLE METHODS AND REMAINING USES
 // ============================================================
 
-async function choose(
+async function preflight(
   service,
   input,
-  requested
+  wanted,
+  mark
 ) {
 
-  const methods =
-    await service.listRedemptionMethods(
-      input
-    );
+  mark("options");
 
+  const raw =
+    await service.listRedemptionMethods(input);
 
-  if (
+  const methods = [
 
-    !Array.isArray(methods) ||
+    ...new Set(
 
-    !methods.length
+      Array.isArray(raw)
 
-  ) {
+        ? raw.filter(
+            method => supported.has(method)
+          )
+
+        : []
+
+    ),
+
+  ];
+
+  if (!methods.length) {
 
     stop(
-
       409,
-
       "NO_METHOD",
-
-      "No supported redemption method is available."
-
+      "No supported method is available."
     );
 
   }
 
-
-  // ==========================================================
-  // VERIFY REQUESTED REDEMPTION METHOD
-  // ==========================================================
-
   if (
-
-    requested &&
-
-    !methods.includes(requested)
-
+    wanted
+      ? !methods.includes(wanted)
+      : methods.length > 1
   ) {
 
     stop(
-
       409,
 
-      "METHOD_UNAVAILABLE",
+      wanted
+        ? "METHOD_UNAVAILABLE"
+        : "METHOD_REQUIRED",
 
-      "Choose an available redemption method.",
+      "Choose a redemption method.",
 
       {
 
         methods,
 
-        availableMethods:
-          methods,
+        availableMethods: methods,
 
-        requiresMethodSelection:
-          true,
+        requiresMethodSelection: true,
 
-        retryAllowed:
-          true,
+        retryAllowed: true,
 
       }
-
     );
 
   }
 
 
   // ==========================================================
-  // MEMBER MUST SELECT A METHOD WHEN MULTIPLE ARE AVAILABLE
+  // VERIFY REMAINING USES
   // ==========================================================
 
-  if (
-
-    !requested &&
-
-    methods.length > 1
-
-  ) {
-
-    stop(
-
-      409,
-
-      "METHOD_REQUIRED",
-
-      "Choose how to redeem this offer.",
-
-      {
-
-        methods,
-
-        availableMethods:
-          methods,
-
-        requiresMethodSelection:
-          true,
-
-        retryAllowed:
-          true,
-
-      }
-
-    );
-
-  }
-
-
-  // ==========================================================
-  // VERIFY REMAINING REDEMPTION USES
-  // ==========================================================
-  //
-  // Official provider endpoint through File 1:
-  //
-  // GET /v1/offers/:offer_key/uses_remaining
-  //
-  // ==========================================================
+  mark("usage");
 
   const usage =
-    await service.checkOfferUses(
-      input
-    );
-
+    await service.checkOfferUses(input);
 
   if (
-    usage?.available === false
+    usage?.available === false ||
+    usage?.remaining === 0
   ) {
 
     stop(
-
       409,
-
       "USES_EXHAUSTED",
-
-      "No uses remain for this offer.",
-
+      "No uses remain.",
       {
-
-        remainingUses:
-          0,
-
-        retryAllowed:
-          false,
-
+        remainingUses: 0,
       }
-
     );
 
   }
 
-
-  // Do not assume unlimited use when the provider
-  // response cannot be interpreted.
-
-  if (
-    usage?.available !== true
-  ) {
+  if (usage?.available !== true) {
 
     stop(
-
       503,
-
       "USAGE_UNKNOWN",
-
-      "Unable to confirm remaining uses for this offer."
-
+      "We could not confirm remaining uses."
     );
 
   }
 
-
-  const selectedMethod =
-
-    requested ||
-
-    methods[0];
-
-
-  if (
-    !SUPPORTED_METHODS.has(selectedMethod)
-  ) {
-
-    stop(
-
-      409,
-
-      "ACCESS_REDEMPTION_TYPE_UNAVAILABLE",
-
-      "This redemption method is unavailable."
-
-    );
-
-  }
-
-
-  return selectedMethod;
+  return wanted || methods[0];
 
 }
 
 
 // ============================================================
-// BUILD MEMBER-FACING REDEMPTION MATERIAL
-// ============================================================
-//
-// Access may provide:
-//
-// - An online merchant link.
-// - A promotional code.
-// - A digital coupon link.
-// - A printable coupon link.
-// - Telephone instructions.
-// - Required display text.
-// - Terms of use.
-//
+// BUILD SAFE REDEMPTION MATERIAL
 // ============================================================
 
 function material(
   data,
   method,
   offer,
-  key
+  offerId
 ) {
 
   if (
-
     !isObject(data) ||
-
     data.method !== method
-
   ) {
 
-    throw new Error(
-      "Redemption method mismatch."
+    stop(
+      502,
+      "REDEMPTION_METHOD_MISMATCH",
+      "The redemption result could not be verified."
     );
 
   }
 
-
   const link =
-
     data.link
-
       ? safeUrl(data.link)
-
       : null;
 
-
   const phone =
-
-    text(data.phoneNumber) ||
-
-    null;
-
+    text(data.phoneNumber) || null;
 
   const code =
-
-    text(data.promoCode) ||
-
-    null;
-
+    text(data.promoCode) || null;
 
   const display =
     text(data.display);
 
-
   const terms =
     text(data.terms);
 
-
-  // ==========================================================
-  // VERIFY REQUIRED MATERIAL
-  // ==========================================================
-
   if (
-
     method === "call"
-
       ? !phone
-
       : !link
-
   ) {
 
-    throw new Error(
-      "Required redemption details are missing."
+    stop(
+      502,
+      "INCOMPLETE_REDEMPTION_DETAILS",
+      "The provider returned incomplete redemption details."
     );
 
   }
 
-
-  // ==========================================================
-  // BUILD SUPPORTED DISPLAY TYPES
-  // ==========================================================
-
-  const types = [
-    method,
-  ];
-
+  const types = [method];
 
   if (code) {
-
-    types.push(
-      "code"
-    );
-
+    types.push("code");
   }
 
-
-  if (
-
-    link &&
-
-    method === "link"
-
-  ) {
-
-    types.push(
-      "online_url"
-    );
-
+  if (link && method === "link") {
+    types.push("online_url");
   }
-
-
-  // ==========================================================
-  // MEMBER INSTRUCTIONS
-  // ==========================================================
 
   const instructions = [
 
     display,
 
-    phone
-      ? "Call " + phone
-      : "",
+    phone ? `Call ${phone}` : "",
 
     terms,
 
-  ]
-
-    .filter(Boolean)
-
-    .join("\n\n");
-
-
-  // ==========================================================
-  // OFFER EXPIRATION
-  // ==========================================================
+  ].filter(Boolean).join("\n\n");
 
   const expiresAt =
-
     offer.expiresAt ||
-
     offer.endDate ||
-
     null;
-
-
-  // ==========================================================
-  // NORMALIZED REDEMPTION RESPONSE
-  // ==========================================================
 
   return {
 
-    ready:
-      true,
+    ready: true,
 
-    status:
-      "issued",
+    status: "issued",
 
+    id: null,
 
-    // Do not fabricate a provider redemption identifier.
+    redemptionId: null,
 
-    id:
-      null,
+    offerId,
 
-    redemptionId:
-      null,
+    offerKey: offerId,
 
-
-    offerId:
-      key,
-
-    offerKey:
-      key,
-
-    offer_key:
-      key,
-
+    offer_key: offerId,
 
     method,
 
-    type:
-      method,
+    type: method,
 
     types,
 
-
-    // ========================================================
-    // PROMOTIONAL CODE
-    // ========================================================
-
     code,
 
-    promoCode:
-      code,
+    promoCode: code,
 
-    couponCode:
-      code,
+    couponCode: code,
 
+    phoneNumber: phone,
 
-    // ========================================================
-    // TELEPHONE REDEMPTION
-    // ========================================================
+    barcode: null,
 
-    phoneNumber:
-      phone,
+    barcodeValue: null,
 
+    barcodeFormat: null,
 
-    // ========================================================
-    // PROVIDER COUPON MATERIAL
-    // ========================================================
-    //
-    // Access returns hosted coupon links for in-store
-    // and printable offers.
-    //
-    // Barcode and QR values must not be fabricated.
-    //
-    // ========================================================
+    qrCode: null,
 
-    barcode:
-      null,
-
-    barcodeValue:
-      null,
-
-    barcodeFormat:
-      null,
-
-    qrCode:
-      null,
-
-    qrCodeData:
-      null,
-
-
-    // ========================================================
-    // REDEMPTION LINKS
-    // ========================================================
+    qrCodeData: null,
 
     link,
 
-    redemptionUrl:
-      link,
-
+    redemptionUrl: link,
 
     onlineUrl:
-
       method === "link"
-
         ? link
-
         : null,
-
 
     couponUrl:
-
       method === "instore"
-
         ? link
-
         : null,
-
 
     printUrl:
-
       method === "instore_print"
-
         ? link
-
         : null,
-
-
-    // ========================================================
-    // REQUIRED INSTRUCTIONS AND TERMS
-    // ========================================================
 
     display,
 
     terms,
 
-    termsOfUse:
-      terms,
+    termsOfUse: terms,
 
     instructions,
 
-
     instructionsByType:
-
       Object.fromEntries(
-
-        types.map(
-
-          type => [
-
-            type,
-
-            instructions,
-
-          ]
-
-        )
-
+        types.map(type => [
+          type,
+          instructions,
+        ])
       ),
-
-
-    // ========================================================
-    // REDEMPTION TIMESTAMPS
-    // ========================================================
 
     expiresAt,
 
@@ -2888,106 +1902,72 @@ function material(
 
 
 // ============================================================
-// SAVE REDEMPTION HISTORY
+// SAVE SUPABASE REDEMPTION HISTORY
 // ============================================================
 //
-// Preserves the existing access_redemptions table structure.
-//
-// History is saved after the provider returns usable material.
-//
-// A history write failure cannot safely reverse a redemption
-// that may already have been issued by Access.
+// A history failure must not automatically trigger another
+// redemption request after Access has issued the material.
 //
 // ============================================================
 
 async function saveRedemptionHistory({
-
   getClient,
-
   member,
-
   memberKey,
-
   offerId,
-
   redemption,
-
-  providerStatus,
-
 }) {
 
   try {
 
-    const client =
-      await getClient();
+    const client = await getClient();
 
-
-    const now =
-      new Date().toISOString();
-
+    const now = new Date().toISOString();
 
     const record = {
 
       member_id:
         member.id,
 
-
       access_member_identifier:
         memberKey,
-
 
       access_offer_id:
         offerId,
 
-
       access_redemption_id:
         redemption.redemptionId,
-
 
       status:
         redemption.status,
 
-
       redemption_code:
         redemption.code,
-
 
       barcode_value:
         redemption.barcode,
 
-
       barcode_format:
         redemption.barcodeFormat,
-
 
       qr_code_data:
         redemption.qrCode,
 
-
       redemption_url:
         redemption.redemptionUrl,
-
 
       instructions:
         redemption.instructions,
 
-
       expires_at:
         redemption.expiresAt,
-
 
       provider:
         "access",
 
-
-      // Store safe metadata only.
-      // Never store permanent API credentials or raw
-      // authenticated provider request URLs.
-
       provider_response: {
 
-        status:
-          providerStatus || null,
+        status: null,
 
         offer_id:
           offerId,
@@ -3003,95 +1983,52 @@ async function saveRedemptionHistory({
 
       },
 
+      redeemed_at: now,
 
-      redeemed_at:
-        now,
+      created_at: now,
 
-
-      created_at:
-        now,
-
-
-      updated_at:
-        now,
+      updated_at: now,
 
     };
 
-
-    // ========================================================
-    // INSERT REDEMPTION RECORD
-    // ========================================================
-
     const {
-
       data,
-
       error,
-
     } = await client
-
       .from("access_redemptions")
-
       .insert(record)
-
       .select("id")
-
       .single();
 
+    if (error || !data?.id) {
 
-    // ========================================================
-    // HISTORY SAVE FAILURE
-    // ========================================================
-
-    if (
-
-      error ||
-
-      !data?.id
-
-    ) {
+      const databaseCode =
+        text(error?.code);
 
       console.error(
-
         "CARDLEO_ACCESS_HISTORY_SAVE_FAILED",
-
         {
 
           code:
-
-            text(error?.code) ||
-
-            "HISTORY_SAVE_FAILED",
+            /^[A-Z0-9_]{1,24}$/.test(databaseCode)
+              ? databaseCode
+              : "HISTORY_SAVE_FAILED",
 
         }
-
       );
 
-
       return {
-
-        saved:
-          false,
-
-        recordId:
-          null,
-
+        saved: false,
+        recordId: null,
       };
 
     }
 
-
-    // ========================================================
-    // HISTORY SAVE SUCCESS
-    // ========================================================
-
     return {
 
-      saved:
-        true,
+      saved: true,
 
-      recordId:
-        data.id,
+      recordId: data.id,
 
     };
 
@@ -3101,14 +2038,11 @@ async function saveRedemptionHistory({
       "CARDLEO_ACCESS_HISTORY_UNAVAILABLE"
     );
 
-
     return {
 
-      saved:
-        false,
+      saved: false,
 
-      recordId:
-        null,
+      recordId: null,
 
     };
 
@@ -3118,54 +2052,52 @@ async function saveRedemptionHistory({
 
 
 // ============================================================
-// HANDLE PROVIDER ERRORS BEFORE SUBMISSION
+// PROVIDER FAILURE RESPONSES
 // ============================================================
 
 function providerFailure(
   res,
   error,
-  offerId
+  offerId,
+  stage
 ) {
 
-  const code =
-    text(error?.code);
+  const code = safeErrorCode(error);
+
+  const status = Number(error?.status);
+
+  const extra = {
+    offerId,
+    retryAllowed: false,
+  };
 
 
-  const status =
-    Number(error?.status);
-
+  // ==========================================================
+  // RATE LIMIT
+  // ==========================================================
 
   if (
-
     status === 429 ||
-
     code === "ACCESS_REDEMPTION_HTTP_429"
-
   ) {
 
     return fail(
-
       res,
-
       429,
-
       "ACCESS_REDEMPTION_RATE_LIMITED",
-
       "Access is busy. Please try again shortly.",
-
       {
-
-        offerId,
-
-        retryAllowed:
-          true,
-
+        ...extra,
+        retryAllowed: true,
       }
-
     );
 
   }
 
+
+  // ==========================================================
+  // AUTHORIZATION
+  // ==========================================================
 
   if (
 
@@ -3176,56 +2108,70 @@ function providerFailure(
   ) {
 
     return fail(
-
       res,
-
       502,
-
       "ACCESS_REDEMPTION_PROVIDER_DENIED",
-
-      "Access could not authorize this redemption. Please contact Card Leo support.",
-
-      {
-
-        offerId,
-
-        retryAllowed:
-          false,
-
-      }
-
+      "Access could not authorize this offer. Please contact Card Leo support.",
+      extra
     );
 
   }
 
 
+  // ==========================================================
+  // OFFER OR USAGE RECORD UNAVAILABLE
+  // ==========================================================
+
+  if (code === "ACCESS_REDEMPTION_HTTP_404") {
+
+    if (stage === "usage") {
+
+      return fail(
+        res,
+        502,
+        "ACCESS_USAGE_VERIFICATION_FAILED",
+        "We could not verify the remaining uses for this offer.",
+        extra
+      );
+
+    }
+
+    return fail(
+      res,
+      404,
+      "ACCESS_REDEMPTION_NOT_FOUND",
+      "This offer is unavailable for redemption.",
+      extra
+    );
+
+  }
+
+
+  // ==========================================================
+  // PROVIDER CONNECTION
+  // ==========================================================
+
   if (
-    code === "ACCESS_REDEMPTION_HTTP_404"
+    code === "ACCESS_REDEMPTION_CONNECTION_FAILED"
   ) {
 
     return fail(
-
       res,
-
-      404,
-
-      "ACCESS_REDEMPTION_NOT_FOUND",
-
-      "This redemption is unavailable.",
-
+      503,
+      "ACCESS_REDEMPTION_CONNECTION_FAILED",
+      "The redemption service is temporarily unreachable.",
       {
-
-        offerId,
-
-        retryAllowed:
-          false,
-
+        ...extra,
+        retryAllowed: true,
       }
-
     );
 
   }
 
+
+  // ==========================================================
+  // CONFIGURATION
+  // ==========================================================
 
   if (
 
@@ -3236,95 +2182,117 @@ function providerFailure(
   ) {
 
     return fail(
-
       res,
-
       503,
-
       "ACCESS_REDEMPTION_NOT_READY",
-
       "Direct redemption is temporarily unavailable.",
-
-      {
-
-        offerId,
-
-        retryAllowed:
-          false,
-
-      }
-
+      extra
     );
 
   }
 
 
+  // ==========================================================
+  // INVALID PROVIDER RESPONSE
+  // ==========================================================
+
+  if (
+
+    code === "INVALID_REDEMPTION_JSON" ||
+
+    code === "ACCESS_REDEMPTION_REDIRECT" ||
+
+    code === "ACCESS_REDEMPTION_UNCONFIRMED"
+
+  ) {
+
+    return fail(
+      res,
+      502,
+      "ACCESS_REDEMPTION_RESPONSE_INVALID",
+      "Access could not verify this offer. Please contact Card Leo support.",
+      extra
+    );
+
+  }
+
+
+  // ==========================================================
+  // REDEMPTION METHODS
+  // ==========================================================
+
+  if (
+    code === "INVALID_REDEMPTION_OPTIONS" ||
+    stage === "options"
+  ) {
+
+    return fail(
+      res,
+      502,
+      "ACCESS_METHOD_VERIFICATION_FAILED",
+      "We could not retrieve the available redemption methods.",
+      extra
+    );
+
+  }
+
+
+  // ==========================================================
+  // REMAINING USES
+  // ==========================================================
+
+  if (stage === "usage") {
+
+    return fail(
+      res,
+      502,
+      "ACCESS_USAGE_VERIFICATION_FAILED",
+      "We could not verify the remaining uses for this offer.",
+      extra
+    );
+
+  }
+
+
+  // ==========================================================
+  // FALLBACK
+  // ==========================================================
+
   return fail(
-
     res,
-
     502,
-
     "ACCESS_REDEMPTION_PROVIDER_ERROR",
-
-    "Unable to verify this redemption right now.",
-
-    {
-
-      offerId,
-
-      retryAllowed:
-        false,
-
-    }
-
+    "The redemption service is temporarily unavailable.",
+    extra
   );
 
 }
 
 
 // ============================================================
-// CREATE CARD LEO REDEMPTION HANDLER
+// CREATE REDEMPTION HANDLER
 // ============================================================
 
 export function createRedeemOfferHandler({
 
-  authenticate =
-    getAuthenticatedMember,
+  authenticate = getAuthenticatedMember,
 
+  getClient = async () =>
+    (
+      await import("../../lib/supabase-admin.js")
+    ).supabaseAdmin,
 
-  getClient = async () => (
+  requestAccess = access.accessOffersRequest,
 
-    await import(
-      "../../lib/supabase-admin.js"
-    )
+  service = access,
 
-  ).supabaseAdmin,
-
-
-  requestAccess =
-    access.accessOffersRequest,
-
-
-  service =
-    access,
-
-
-  env =
-    process.env,
+  env = process.env,
 
 } = {}) {
 
+  return async function handler(req, res) {
 
-  // ==========================================================
-  // MAIN API HANDLER
-  // ==========================================================
-
-  return async function handler(
-    req,
-    res
-  ) {
-
+    const startedAt = Date.now();
 
     let lockKey = null;
 
@@ -3332,8 +2300,23 @@ export function createRedeemOfferHandler({
 
     let offerId = null;
 
-    let providerLookup = false;
+    let environment = null;
 
+    let stage = "request";
+
+    function mark(nextStage) {
+
+      stage = nextStage;
+
+      debug(
+        env,
+        stage,
+        {
+          environment,
+        }
+      );
+
+    }
 
     try {
 
@@ -3344,86 +2327,54 @@ export function createRedeemOfferHandler({
 
       if (req.method !== "POST") {
 
-        res.setHeader(
-
-          "Allow",
-
-          "POST"
-
-        );
-
+        res.setHeader("Allow", "POST");
 
         return fail(
-
           res,
-
           405,
-
           "METHOD_NOT_ALLOWED",
-
           "Use POST to redeem an offer."
-
         );
 
       }
 
 
       // ======================================================
-      // VERIFY BROWSER ORIGIN
+      // VERIFY REQUEST ORIGIN
       // ======================================================
 
-      if (
-
-        !allowedBrowserOrigin(
-          req,
-          env
-        )
-
-      ) {
+      if (!allowedBrowserOrigin(req, env)) {
 
         return fail(
-
           res,
-
           403,
-
           "ORIGIN_NOT_ALLOWED",
-
           "Open Benefits on Card Leo Rewards to redeem this offer."
-
         );
 
       }
 
 
       // ======================================================
-      // READ REDEMPTION REQUEST
+      // VALIDATE REQUEST
       // ======================================================
 
-      const body =
-        readBody(req);
+      mark("request_validation");
 
+      const body = readBody(req);
 
-      validateRequestFields(
-        body
-      );
+      offerId = getOfferId(body);
 
+      const locationId = getLocationId(body);
 
-      offerId =
-        getOfferId(body);
-
-
-      const locationId =
-        getLocationId(body);
-
-
-      const requestedType =
-        getRequestedType(body);
+      const requestedType = getRequestedType(body);
 
 
       // ======================================================
-      // VERIFY AUTHENTICATED MEMBER
+      // VERIFY MEMBER AUTHENTICATION
       // ======================================================
+
+      mark("authentication");
 
       const {
 
@@ -3451,128 +2402,96 @@ export function createRedeemOfferHandler({
 
 
       // ======================================================
-      // VERIFY FILE 1 CONFIGURATION
+      // VERIFY REDEMPTION CONFIGURATION
       // ======================================================
 
-      verifyRedemptionConfiguration(
+      mark("configuration");
 
-        service,
+      const configuration =
+        verifyRedemptionConfiguration(
+          service,
+          env
+        );
 
-        env
-
-      );
+      environment =
+        configuration.environment;
 
 
       // ======================================================
-      // PREVENT SIMULTANEOUS DUPLICATE REQUESTS
+      // PREVENT SIMULTANEOUS REQUESTS ON THIS INSTANCE
       // ======================================================
 
-      const candidateLock =
-        JSON.stringify([
+      mark("concurrency_check");
 
-          member.id,
+      const candidateLock = JSON.stringify([
+        member.id,
+        offerId,
+      ]);
 
-          offerId,
-
-        ]);
-
-
-      if (
-
-        activeRedemptions.has(
-          candidateLock
-        )
-
-      ) {
+      if (activeRedemptions.has(candidateLock)) {
 
         return fail(
-
           res,
-
           409,
-
           "ACCESS_REDEMPTION_IN_PROGRESS",
-
           "This offer is already being processed.",
-
           {
-
             offerId,
-
-            retryAllowed:
-              false,
-
+            retryAllowed: false,
           }
-
         );
 
       }
 
+      activeRedemptions.add(candidateLock);
 
-      activeRedemptions.add(
-        candidateLock
-      );
-
-
-      lockKey =
-        candidateLock;
+      lockKey = candidateLock;
 
 
       // ======================================================
-      // LOOK UP VERIFIED MEMBER OFFER
+      // VERIFY OFFER
       // ======================================================
 
-      const offer =
-        await findMemberOffer({
+      mark("offer_verification");
 
-          req,
+      const offer = await findMemberOffer({
 
-          context,
+        req,
 
-          offerId,
+        context,
 
-          getClient,
+        offerId,
 
-          requestAccess,
+        getClient,
 
-          env,
+        requestAccess,
 
-        });
+        env,
+
+      });
+
+      validateOffer(offer);
 
 
       // ======================================================
-      // VALIDATE OFFER AND LOCATION
+      // VERIFY PARTICIPATING LOCATION
       // ======================================================
 
-      validateOffer(
-        offer
-      );
-
+      mark("location_verification");
 
       validateLocation(
-
         offer,
-
         locationId
-
       );
 
 
       // ======================================================
-      // BUILD OFFICIAL ACCESS PROVIDER INPUT
-      // ======================================================
-      //
-      // These values come from the authenticated database
-      // record and verified offer.
-      //
-      // The API token is supplied internally by File 1.
-      //
+      // BUILD SERVER-VERIFIED MEMBER INPUT
       // ======================================================
 
       const input = {
 
-        offerKey:
-          offerId,
+        offerKey: offerId,
 
         memberKey,
 
@@ -3584,39 +2503,34 @@ export function createRedeemOfferHandler({
 
 
       // ======================================================
-      // CHECK AVAILABLE METHODS AND REMAINING USES
+      // VERIFY METHODS AND OFFER USAGE
       // ======================================================
 
-      providerLookup = true;
-
-
-      const method = await choose(
+      const method = await preflight(
 
         service,
 
         input,
 
-        requestedType
+        requestedType,
+
+        mark
 
       );
 
 
-      providerLookup = false;
+      // ======================================================
+      // BEGIN REDEMPTION
+      // ======================================================
+      //
+      // Once the redemption service has been called, any
+      // ambiguous failure must be treated as potentially issued.
+      //
+      // ======================================================
 
-
-      // ======================================================
-      // REQUEST ACTUAL REDEMPTION
-      // ======================================================
-      //
-      // File 1 builds the provider request using the
-      // official redemption endpoint and GET method.
-      //
-      // Do not automatically retry this operation.
-      //
-      // ======================================================
+      mark("claim");
 
       submitted = true;
-
 
       const data =
         await service.redeemAccessOffer({
@@ -3629,26 +2543,29 @@ export function createRedeemOfferHandler({
 
 
       // ======================================================
-      // VERIFY AND NORMALIZE REDEMPTION MATERIAL
+      // VERIFY REDEMPTION MATERIAL
       // ======================================================
 
-      const redemption =
-        material(
+      mark("material_validation");
 
-          data,
+      const redemption = material(
 
-          method,
+        data,
 
-          offer,
+        method,
 
-          offerId
+        offer,
 
-        );
+        offerId
+
+      );
 
 
       // ======================================================
-      // SAVE EXISTING SUPABASE REDEMPTION HISTORY
+      // SAVE REDEMPTION HISTORY
       // ======================================================
+
+      mark("history");
 
       const history =
         await saveRedemptionHistory({
@@ -3663,60 +2580,59 @@ export function createRedeemOfferHandler({
 
           redemption,
 
-          providerStatus:
-            null,
-
         });
 
 
       // ======================================================
-      // SUCCESSFUL REDEMPTION
+      // SUCCESS
       // ======================================================
 
-      return sendJson(
+      stage = "completed";
 
-        res,
-
-        200,
-
+      debug(
+        env,
+        stage,
         {
 
-          success:
-            true,
+          environment,
 
+          method,
 
-          ok:
-            true,
+          historySaved:
+            history.saved,
 
+          durationMs:
+            Date.now() - startedAt,
 
-          authenticated:
-            true,
+        }
+      );
 
+      return sendJson(
+        res,
+        200,
+        {
+
+          success: true,
+
+          ok: true,
+
+          authenticated: true,
 
           message:
             "Your offer is ready to use.",
 
-
           provider:
             "access",
-
 
           directRedemption:
             true,
 
-
           retryAllowed:
             false,
 
-
-          // ==================================================
-          // VERIFIED CARD LEO MEMBERSHIP
-          // ==================================================
-
           member: {
 
-            id:
-              member.id,
+            id: member.id,
 
             membershipType:
               entitlements.membershipType,
@@ -3729,60 +2645,28 @@ export function createRedeemOfferHandler({
 
           },
 
-
-          // ==================================================
-          // VERIFIED OFFER
-          // ==================================================
-
           offer: {
 
-            id:
-              offerId,
+            id: offerId,
 
-            offerKey:
-              offerId,
+            offerKey: offerId,
 
-            offer_key:
-              offerId,
+            offer_key: offerId,
 
             title:
-
-              offer.title ||
-
-              "Member Offer",
+              offer.title || "Member Offer",
 
             merchantName:
-
-              offer.merchantName ||
-
-              null,
+              offer.merchantName || null,
 
             locationId:
-
-              locationId ||
-
-              null,
+              locationId || null,
 
           },
 
-
-          // ==================================================
-          // MEMBER REDEMPTION MATERIAL
-          // ==================================================
-
           redemption,
 
-
-          // ==================================================
-          // REDEMPTION HISTORY STATUS
-          // ==================================================
-
           history,
-
-
-          // ==================================================
-          // INTERNAL CARD LEO LINKS
-          // ==================================================
 
           links: {
 
@@ -3797,80 +2681,29 @@ export function createRedeemOfferHandler({
 
           },
 
-
           redeemedAt:
-
             new Date().toISOString(),
 
         }
-
       );
-
 
     } catch (error) {
 
 
       // ======================================================
-      // UNKNOWN REDEMPTION OUTCOME
-      // ======================================================
-      //
-      // If the provider may already have issued a coupon,
-      // do not automatically submit another redemption.
-      //
-      // ======================================================
-
-      if (submitted) {
-
-        console.error(
-
-          "CARDLEO_ACCESS_REDEMPTION_UNCONFIRMED",
-
-          {
-
-            code:
-
-              error instanceof RedemptionError
-
-                ? error.code
-
-                : "PROVIDER_RESULT_UNKNOWN",
-
-          }
-
-        );
-
-
-        return fail(
-
-          res,
-
-          502,
-
-          "ACCESS_REDEMPTION_OUTCOME_UNKNOWN",
-
-          "Your redemption may have been received. Contact Card Leo support before submitting another claim.",
-
-          {
-
-            offerId,
-
-            retryAllowed:
-              false,
-
-          }
-
-        );
-
-      }
-
-
-      // ======================================================
-      // CONTROLLED VALIDATION ERRORS
+      // NORMAL METHOD SELECTION
       // ======================================================
 
       if (
 
-        error instanceof RedemptionError
+        !submitted &&
+
+        error instanceof RedemptionError &&
+
+        [
+          "METHOD_REQUIRED",
+          "METHOD_UNAVAILABLE",
+        ].includes(error.code)
 
       ) {
 
@@ -3898,18 +2731,73 @@ export function createRedeemOfferHandler({
 
 
       // ======================================================
-      // PROVIDER LOOKUP ERRORS
+      // SANITIZED SERVER DIAGNOSTICS
       // ======================================================
 
-      if (providerLookup) {
+      logFailure({
 
-        return providerFailure(
+        stage,
+
+        error,
+
+        submitted,
+
+        environment,
+
+        durationMs:
+          Date.now() - startedAt,
+
+      });
+
+
+      // ======================================================
+      // POSSIBLE PROVIDER REDEMPTION
+      // ======================================================
+
+      if (submitted) {
+
+        return fail(
+          res,
+          502,
+          "ACCESS_REDEMPTION_OUTCOME_UNKNOWN",
+          "Your redemption may have been received. Contact Card Leo support before submitting another claim.",
+          {
+
+            offerId,
+
+            retryAllowed: false,
+
+            requiresReview: true,
+
+          }
+        );
+
+      }
+
+
+      // ======================================================
+      // CONTROLLED APPLICATION ERROR
+      // ======================================================
+
+      if (error instanceof RedemptionError) {
+
+        return fail(
 
           res,
 
-          error,
+          error.status,
 
-          offerId
+          error.code,
+
+          error.message,
+
+          {
+
+            offerId,
+
+            ...error.extra,
+
+          }
 
         );
 
@@ -3917,59 +2805,57 @@ export function createRedeemOfferHandler({
 
 
       // ======================================================
-      // UNEXPECTED INTERNAL ERROR
+      // PROVIDER LOOKUP ERROR
       // ======================================================
 
-      console.error(
+      if (
+        stage === "options" ||
+        stage === "usage"
+      ) {
 
-        "CARDLEO_ACCESS_REDEMPTION_ERROR",
+        return providerFailure(
 
-        {
+          res,
 
-          code:
-            "UNEXPECTED_REDEMPTION_ERROR",
+          error,
 
-        }
+          offerId,
 
-      );
+          stage
 
+        );
+
+      }
+
+
+      // ======================================================
+      // UNEXPECTED APPLICATION ERROR
+      // ======================================================
 
       return fail(
-
         res,
-
         503,
-
         "ACCESS_REDEMPTION_ERROR",
-
         "Unable to redeem this benefit right now.",
-
         {
 
           offerId,
 
-          retryAllowed:
-            false,
+          retryAllowed: false,
 
         }
-
       );
-
 
     } finally {
 
 
       // ======================================================
-      // RELEASE ACTIVE REDEMPTION LOCK
+      // RELEASE INSTANCE-LOCAL LOCK
       // ======================================================
 
-      if (
-        lockKey !== null
-      ) {
+      if (lockKey !== null) {
 
-        activeRedemptions.delete(
-          lockKey
-        );
+        activeRedemptions.delete(lockKey);
 
       }
 
@@ -3981,7 +2867,7 @@ export function createRedeemOfferHandler({
 
 
 // ============================================================
-// VERCEL DEFAULT EXPORT
+// DEFAULT VERCEL EXPORT
 // ============================================================
 
 export default createRedeemOfferHandler();
